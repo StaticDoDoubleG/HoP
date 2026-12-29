@@ -39,28 +39,47 @@ export function outlines(map, file) {
   return map.nodes.map((n, i) => file?.shapes[n.id] ?? [filled[blank.indexOf(i)]])
 }
 
-/** 두 지역이 맞닿은 선. 떨어져 있으면 가장 가까운 두 점을 잇는다. → { line, touching } */
-export function border(a, b) {
-  const edges = new Set(), points = new Map(), next = new Map()
-  for (const ring of a) ring.forEach((p, i) => { const q = ring[(i + 1) % ring.length]; edges.add([key(p), key(q)].sort().join(' ')) })
-  for (const ring of b) ring.forEach((p, i) => {
-    const q = ring[(i + 1) % ring.length], u = key(p), v = key(q)
-    if (u === v || !edges.has([u, v].sort().join(' '))) return
-    points.set(u, p).set(v, q)
-    for (const [s, t] of [[u, v], [v, u]]) next.set(s, [...(next.get(s) ?? []), t])
-  })
-  const lines = [], left = new Set(points.keys())
-  while (left.size) {
-    const start = [...left].find(k => next.get(k).length === 1) ?? left.values().next().value, line = []
-    for (let k = start; k !== undefined; k = next.get(k).find(n => left.has(n))) { left.delete(k); line.push(points.get(k)) }
-    lines.push(line)
+const length = line => line.reduce((s, p, i) => s + (i ? distance(p, line[i - 1]) : 0), 0)
+
+/** 맞닿은 지역끼리 함께 쓰는 선을 모은다. → Map('a,b' → [선], 긴 것부터). a는 b보다 작다. */
+export function seams(rings) {
+  const first = new Map(), shared = new Map()
+  rings.forEach((list, i) => list.forEach(ring => ring.forEach((p, k) => {
+    const q = ring[(k + 1) % ring.length], u = key(p), v = key(q), edge = u < v ? `${u} ${v}` : `${v} ${u}`, other = first.get(edge)
+    if (u === v) return
+    if (other === undefined) return first.set(edge, i)
+    if (other === i) return
+    const pair = `${other},${i}`
+    if (!shared.has(pair)) shared.set(pair, [])
+    shared.get(pair).push([u, v, p, q])
+  })))
+  return new Map([...shared].map(([pair, edges]) => [pair, chain(edges).sort((a, b) => length(b) - length(a))]))
+}
+
+/** 토막 난 변을 이어 선으로 만든다. */
+function chain(edges) {
+  const next = new Map(), lines = []
+  edges.forEach(([u, v, p, q], i) => { for (const [s, t, to] of [[u, v, q], [v, u, p]]) next.set(s, [...(next.get(s) ?? []), { i, t, to }]) })
+  const used = new Set(), step = at => next.get(at).find(e => !used.has(e.i))
+  const ends = edges.flatMap(([u, v, p, q]) => [[u, p], [v, q]]).sort(([a], [b]) => next.get(a).length % 2 === next.get(b).length % 2 ? 0 : next.get(a).length % 2 ? -1 : 1)
+  for (const [start, point] of ends) {
+    const line = [point]
+    for (let at = start, e; (e = step(at)); at = e.t) { used.add(e.i); line.push(e.to) }
+    if (line.length > 1) lines.push(line)
   }
-  const length = line => line.reduce((s, p, i) => s + (i ? distance(p, line[i - 1]) : 0), 0)
-  if (lines.length) return { touching: true, line: lines.reduce((x, y) => length(y) > length(x) ? y : x) }
+  return lines
+}
+
+/** 두 지역 사이의 선 하나. 맞닿았으면 가장 긴 선, 떨어졌으면 가장 가까운 두 점을 잇는다. → { line, touching } */
+export function border(lines, a, b) {
+  if (lines?.length) return { touching: true, line: lines[0] }
   let best = [a[0][0], b[0][0]]
   for (const p of a.flat()) for (const q of b.flat()) if (distance(p, q) < distance(...best)) best = [p, q]
   return { touching: false, line: best }
 }
+
+/** 고리가 둘러싼 넓이 */
+export const area = rings => rings.reduce((s, ring) => s + Math.abs(ring.reduce((t, p, i) => { const q = ring[(i + 1) % ring.length]; return t + p[0] * q[1] - q[0] * p[1] }, 0)) / 2, 0)
 
 /** 다리를 그릴 자리와 방향. 병력 표시에 가리지 않는 곳을 고른다. */
 export function crossing({ line, touching }, tokens) {

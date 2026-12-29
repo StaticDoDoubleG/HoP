@@ -1,53 +1,77 @@
 # 한반도 맵의 경계 파일(maps/korea-draft.shape.json)을 만든다. 맵을 고칠 때만 한 번 돌리면 된다.
-# 자료: Natural Earth 1:10m Admin 1 (퍼블릭 도메인)
-#   https://naturalearth.s3.amazonaws.com/10m_cultural/ne_10m_admin_1_states_provinces.zip
-# 사용법: pip install pyshp shapely && python3 tools/korea-shape.py <압축을 푼 폴더>/ne_10m_admin_1_states_provinces
+# 자료: Overture Maps 행정구역(division_area). OpenStreetMap에서 나온 자료라 ODbL이 적용되고 출처를 밝혀야 한다.
+# 경계와 해안은 실제 모양 그대로다. 가장 크게 확대해도 1픽셀이 안 되는 굴곡만 줄인다.
+# 사용법: pip install pyarrow shapely && python3 tools/korea-shape.py [배포판, 예: 2026-12-16.0]
 import json, math, sys
 from pathlib import Path
-import shapefile, shapely
-from shapely.geometry import MultiPolygon, Point, box, shape
+import numpy as np, pyarrow.compute as pc, pyarrow.dataset as ds, pyarrow.fs as fs, shapely
 
+RELEASE = sys.argv[1] if len(sys.argv) > 1 else '2026-12-16.0'
 CODE = {
     'KP-13': 'rason', 'KP-09': 'hambuk', 'KP-10': 'ryanggang', 'KP-08': 'hamnam', 'KP-04': 'jagang', 'KP-03': 'pyongbuk',
-    'KP-02': 'pyongnam', 'KP-01': 'pyongyang', 'KP-06': 'hwangbuk', 'KP-05': 'hwangnam', 'KP-07': 'gangwon-n', 'KR-42': 'gangwon-s',
-    'KR-11': 'seoul', 'KR-28': 'incheon', 'KR-41': 'gyeonggi', 'KR-43': 'chungbuk', 'KR-44': 'chungnam', 'KR-50': 'sejong',
-    'KR-30': 'daejeon', 'KR-45': 'jeonbuk', 'KR-29': 'gwangju', 'KR-46': 'jeonnam', 'KR-47': 'gyeongbuk', 'KR-27': 'daegu',
-    'KR-48': 'gyeongnam', 'KR-31': 'ulsan', 'KR-26': 'busan', 'KR-49': 'jeju',
+    'KP-02': 'pyongnam', 'KP-01': 'pyongyang', 'KP-14': 'nampo', 'KP-15': 'kaesong', 'KP-06': 'hwangbuk', 'KP-05': 'hwangnam', 'KP-07': 'gangwon-n',
+    'KR-42': 'gangwon-s', 'KR-11': 'seoul', 'KR-28': 'incheon', 'KR-41': 'gyeonggi', 'KR-43': 'chungbuk', 'KR-44': 'chungnam', 'KR-50': 'sejong',
+    'KR-30': 'daejeon', 'KR-45': 'jeonbuk', 'KR-47': 'gyeongbuk', 'KR-27': 'daegu', 'KR-48': 'gyeongnam', 'KR-31': 'ulsan', 'KR-26': 'busan', 'KR-49': 'jeju',
 }
+GWANGJU = {'동구', '서구', '남구', '북구', '광산구'}  # 자료에서는 전남과 한 구역이라 구를 모아 나눈다
+FRAME = (112, 27, 142, 50)  # 배경으로 그릴 범위
 WEST, NORTH, SCALE = 124, 43.2, 10
-project = lambda lon, lat: ((lon - WEST) * math.cos(math.radians(38)) * SCALE, (NORTH - lat) * SCALE)
+FINE, FAR = 0.018, 0.035  # 한반도와 배경에서 줄이는 정도. 1이 약 11km다.
+SPECK = 0.0012           # 이보다 작은 섬(약 0.15km²)은 뺀다. 독도는 남긴다.
 
-def main(source):
-    land, around, frame = {}, [], box(110, 27, 141, 50)
-    for r in shapefile.Reader(source, encoding='utf-8').iterShapeRecords():
-        geom = lambda: shapely.make_valid(shape(r.shape.__geo_interface__))
-        if r.record['iso_3166_2'] in CODE: land[CODE[r.record['iso_3166_2']]] = geom()
-        elif r.shape.points and box(*r.shape.bbox).intersects(frame): around.append(geom().intersection(frame))
+def project(geom):
+    flat = lambda p: np.column_stack([(p[:, 0] - WEST) * math.cos(math.radians(38)) * SCALE, (NORTH - p[:, 1]) * SCALE])
+    return shapely.transform(geom, flat)
 
-    def cut(new, old, area):  # 자료에 없는 구획을 어림으로 나눈다
-        land[new], land[old] = land[old].intersection(area), land[old].difference(area)
-    cut('nampo', 'pyongnam', box(124, 38, 125.56, 39.02))
-    cut('kaesong', 'hwangbuk', shapely.union_all([box(126.2, 37, 127.1, 38.1), box(126.85, 38, 127.1, 38.14)]))
-    # 자료가 경기로 묶은 서해 5도와 강화 쪽 섬은 인천이다.
-    parts = list(shapely.get_parts(land['gyeonggi']))
-    isles = [p for p in parts if p.centroid.x < 126.55 and p.area < 0.1]
-    land['gyeonggi'] = MultiPolygon([p for p in parts if p not in isles])
-    land['incheon'] = shapely.union_all([land['incheon'], *isles])
+def main():
+    data = ds.dataset(f'overturemaps-us-west-2/release/{RELEASE}/theme=divisions/type=division_area/', filesystem=fs.S3FileSystem(anonymous=True, region='us-west-2'), format='parquet')
+    f, side = pc.field, lambda k: pc.field('bbox', k)
+    rows = data.to_table(columns=['country', 'region', 'subtype', 'names', 'geometry'], filter=(f('class') == 'land') & f('subtype').isin(['region', 'county'])
+        & (side('xmin') < FRAME[2]) & (side('xmax') > FRAME[0]) & (side('ymin') < FRAME[3]) & (side('ymax') > FRAME[1]) & f('country').isin(['KP', 'KR', 'CN', 'RU', 'JP', 'MN'])).to_pylist()
+    land, around, districts, joined = {}, [], [], None
+    for r in rows:
+        geom = shapely.from_wkb(r['geometry'])
+        if r['country'] not in ('KP', 'KR'):
+            if r['subtype'] == 'region': around.append(shapely.make_valid(shapely.clip_by_rect(geom, *FRAME)))
+        elif r['subtype'] == 'region': 
+            if r['region'] in CODE: land[CODE[r['region']]] = geom
+            else: joined = geom
+        elif r['region'] is None and r['names']['primary'] in GWANGJU: districts.append(geom)
+    land['gwangju'] = shapely.union_all(districts)
+    land['jeonnam'] = shapely.difference(joined, land['gwangju'])
 
     names = list(land)
-    clean = shapely.coverage_simplify(shapely.coverage_clean(list(land.values())), 0.015)
-    # 독도는 이 축척에서 점보다 작아 자료에 없다. 자리를 알 수 있게 작은 표시로 넣는다.
-    clean[names.index('gyeongbuk')] = shapely.union_all([clean[names.index('gyeongbuk')], Point(131.866, 37.241).buffer(0.03, 2)])
-    def rings(geom, least):
-        polygons = [p for p in shapely.get_parts(geom) if p.geom_type == 'Polygon' and p.area >= least]
-        return [[[round(v, 2) for v in project(*xy)] for xy in ring.coords[:-1]] for p in polygons for ring in [p.exterior, *p.interiors]]
-    shapes = {name: rings(geom, 0.0008) for name, geom in zip(names, clean)}
-    # 주변 땅은 배경일 뿐이라 거칠게 줄이고, 틈이 보이지 않게 조금 넓혀 한반도 아래에 깐다.
-    backdrop = rings(shapely.union_all(around).buffer(0.07).simplify(0.07), 0.05)
-    out = Path(__file__).parent.parent / 'maps/korea-draft.shape.json'
-    head = {'format': 'hop-shape/1', 'map': 'korea-draft', 'source': 'Natural Earth 1:10m Admin 1 (public domain). 남포·개성의 경계는 어림이다.'}
-    body = ',\n'.join(f'    {json.dumps(k)}: {json.dumps(v, separators=(",", ":"))}' for k, v in shapes.items())
-    out.write_text('{\n' + ''.join(f'  {json.dumps(k)}: {json.dumps(v, ensure_ascii=False)},\n' for k, v in head.items()) + '  "backdrop": ' + json.dumps(backdrop, separators=(',', ':')) + ',\n  "shapes": {\n' + body + '\n  }\n}\n', encoding='utf-8')
-    print({k: sum(map(len, v)) for k, v in shapes.items()}, out.stat().st_size)
+    clean = shapely.coverage_simplify(shapely.coverage_clean([project(shapely.make_valid(g)) for g in land.values()]), FINE)
+    dokdo = project(shapely.Point(131.866, 37.241)).buffer(0.5)
+    def rings(geom, digits=2, least=SPECK):
+        parts = [p for p in shapely.get_parts(geom) if p.geom_type == 'Polygon' and (p.area >= least or p.intersects(dokdo))]
+        def ring(line):
+            out = []
+            for p in shapely.get_coordinates(line)[:-1]:
+                q = [round(float(v), digits) for v in p]
+                if not out or out[-1] != q: out.append(q)
+            return out[:-1] if out and out[0] == out[-1] else out
+        return [r for p in parts for line in [p.exterior, *p.interiors] if len(r := ring(line)) > 2]
+    shapes = {n: rings(g) for n, g in zip(names, clean)}
+    # 주변 나라는 국경선에 틈이 비치지 않도록 한반도 아래로 아주 조금 넓힌다.
+    behind = shapely.coverage_simplify([shapely.union_all([project(g) for g in around], grid_size=1e-4)], FAR)[0].buffer(0.02, 1)
+    backdrop = rings(behind, 2, 0.02)
 
-if __name__ == '__main__': main(sys.argv[1])
+    dump = lambda v: json.dumps(v, ensure_ascii=False, separators=(',', ':'))
+    head = {'format': 'hop-shape/1', 'map': 'korea-draft', 'source': f'© OpenStreetMap contributors, Overture Maps Foundation {RELEASE} (ODbL)'}
+    body = ',\n'.join(f'    {dump(k)}: {dump(v)}' for k, v in shapes.items())
+    out = Path(__file__).parent.parent / 'maps/korea-draft.shape.json'
+    out.write_text('{\n' + ''.join(f'  {dump(k)}: {dump(v)},\n' for k, v in head.items()) + f'  "backdrop": {dump(backdrop)},\n  "shapes": {{\n{body}\n  }}\n}}\n', encoding='utf-8')
+    count = lambda v: sum(map(len, v))
+    print('한반도', sum(map(count, shapes.values())), '점, 고리', sum(map(len, shapes.values())), '| 배경', count(backdrop), '점 |', out.stat().st_size, '바이트')
+    game, by = json.loads((out.parent / 'korea-draft.json').read_text(encoding='utf-8')), dict(zip(names, clean))
+    for r in game['regions']:
+        if not by[r['id']].contains(shapely.Point(r['at'])): print('표시 위치가 지역 밖', r['id'])
+    for a, b, *_ in game['links']:
+        if a in by and b in by and by[a].intersection(by[b]).length < 0.3: print('이어졌지만 거의 안 맞닿음', a, b, round(by[a].distance(by[b]), 2))
+    linked = {frozenset(l[:2]) for l in game['links']}
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            if frozenset((a, b)) not in linked and (touch := by[a].intersection(by[b]).length) > 0: print('맞닿았지만 연결 없음', a, b, round(touch, 2))
+
+if __name__ == '__main__': main()

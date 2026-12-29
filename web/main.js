@@ -3,9 +3,9 @@ import { Host } from '../src/host/host.js'
 import { NEUTRAL, canBase, commandMap, createContext, createGame, income, marchPlan, movable, researchError } from '../src/core/game.js'
 import { COLORS } from '../src/core/map.js'
 import { checkShape } from './geometry.js'
-import { icon } from './icons.js'
+import { icon, iconPath } from './icons.js'
 import { createMap } from './map.js'
-import { morpher, seatName, seatShape, shapes, stretch } from './morph.js'
+import { morpher, seatName, seatShape, shapes, still, stretch, toPath } from './morph.js'
 import { routes, whyNot } from './routes.js'
 
 const $ = id => document.getElementById(id)
@@ -21,17 +21,19 @@ const [mapFile, rules, shapeFile] = await Promise.all([file(`maps/${mapName}.jso
 const shapeErrors = shapeFile ? checkShape(shapeFile, mapFile) : []
 if (shapeErrors.length) console.warn('경계 파일을 쓰지 않는다:', shapeErrors)
 
-const settings = { scenario: true, tech: true, air: true, side: 1, rivals: 4, level: 'normal', ...store.get('hop-settings') }
+const settings = { scenario: true, tech: true, air: true, side: 1, color: 'blue', rivals: 4, level: 'normal', ...store.get('hop-settings') }
 let ctx, view, me = 0, host = null, seq = 0, timer = 0
 /** 화면에서만 쓰는 상태: 고른 곳, 진격 경로, 병력, 고른 행동 */
 const ui = { sel: null, path: null, troops: 1, action: null, moving: false, panel: false, note: '', news: '', lost: [], hurry: false, home: null }
 const clear = () => Object.assign(ui, { sel: null, path: null, action: null, moving: false, note: '' })
 
 const map = createMap($('map'), { onTap: tap, onTrace: trace, canTrace: i => myTurn() && view.phase === 'ops' && !ui.panel && held()[me].has(i) && movable(ctx, view, i) > 0 })
-const face = morpher($('face').querySelector('path'))
+const face = morpher($('main').querySelector('path')), knobs = Object.fromEntries(['scenario', 'tech', 'air'].map(id => [id, morpher($(id).nextElementSibling.firstElementChild)]))
 
 const node = i => ctx.map.nodes[i]
-const color = seat => ctx.scenario?.factions[seat].color ?? COLORS[seat % COLORS.length]
+/** 시나리오는 맵이 정한 색을 쓰고, 자유 대전은 내가 고른 색부터 차례로 나눈다. */
+const color = seat => ctx.scenario?.factions[seat].color ?? COLORS[(seat + (ctx.scenario ? 0 : COLORS.indexOf(settings.color))) % COLORS.length]
+const tone = seat => `s-${color(seat)}${seat === me ? ' me' : ''}`
 const title = seat => ctx.scenario ? view.seats[seat].name : seat === me ? '나' : seatName[color(seat)]
 const myTurn = () => !!host && view.turn === me && view.phase !== 'over'
 let heldFor = null, heldMap = null
@@ -51,7 +53,8 @@ function preview() {
 }
 
 function start(saved) {
-  if (saved) me = saved.me
+  // 자유 대전의 세력 색은 내가 고른 색에서 정해지므로 저장한 판의 색으로 돌린다.
+  if (saved) { me = saved.me; settings.color = saved.color ?? settings.color }
   const count = view.seats.length
   host = new Host({ map: mapFile, rules, options: options(), seed: Date.now() >>> 0, saved: saved?.game, seats: Array.from({ length: count }, (_, i) => i === me ? 'human' : settings.level) })
   ctx = host.ctx
@@ -69,7 +72,7 @@ function loop() {
   clearTimeout(timer)
   if (!host || view.phase === 'over' || myTurn()) {
     ui.hurry = false
-    if (host) store.set('hop-save', view.phase === 'over' ? null : { me, game: host.save() })
+    if (host) store.set('hop-save', view.phase === 'over' ? null : { me, color: settings.color, game: host.save() })
     return render()
   }
   const until = performance.now() + 24
@@ -132,7 +135,11 @@ function prepare() {
 }
 
 function tap(i) {
-  if (!host) return
+  if (!host) {
+    // 시작 화면에서는 지도에서 바로 편을 고른다.
+    if (ctx.scenario && i !== null && view.owner[i] !== NEUTRAL && view.owner[i] !== me) choose('side', view.owner[i], map.where(i))
+    return
+  }
   ui.note = ''
   ui.panel = false
   const own = i !== null && view.owner[i] === me, from = ui.sel
@@ -171,7 +178,16 @@ function trace(step) {
     const at = ui.path.indexOf(step.over)
     if (at === ui.path.length - 1) return
     if (at >= 0) ui.path = ui.path.slice(0, at + 1)
-    else if (!ctx.map.near[ui.path.at(-1)].has(step.over) || !extend(step.over)) { if (!ui.note) return }
+    else if (!ctx.map.near[ui.path.at(-1)].has(step.over) || !extend(step.over)) {
+      // 더 이을 수 없으면 마지막 칸을 이곳으로 바꿔 본다. 손가락이 옆 지역을 스쳐도 길이 굳지 않는다.
+      const kept = ui.path
+      if (kept.length > 1 && ctx.map.near[kept.at(-2)].has(step.over)) {
+        ui.path = kept.slice(0, -1)
+        if (extend(step.over)) ui.note = ''
+        else ui.path = kept
+      }
+      if (ui.path === kept && !ui.note) return
+    }
   }
   render()
 }
@@ -182,15 +198,15 @@ function actions() {
   if (!myTurn() || !['deploy', 'ops'].includes(view.phase) || i === null) return list
   const mine = held()[me].has(i)
   if (mine && canBase(ctx, view, me, i, held()[me])) s.wings.forEach((w, k) => {
-    if (!w.moved && w.at !== i) list.push({ icon: 'wing', label: w.at === null ? '비행대 배치' : `${node(w.at).name} 비행대 옮기기`, cmd: { type: 'air', wing: k, region: i } })
+    if (!w.moved && w.at !== i) list.push({ icon: 'wing', verb: '비행대\n배치', label: w.at === null ? '비행대 배치' : `${node(w.at).name} 비행대 옮기기`, cmd: { type: 'air', wing: k, region: i } })
   })
   if (view.phase !== 'ops') return list
   if (mine && movable(ctx, view, i) > 0 && [...ctx.map.near[i].keys()].some(j => view.owner[j] === me)) list.push({ icon: 'move', label: '병력 옮기기', moving: true })
-  if (mine && !node(i).sea && i !== s.capital && i !== s.standby) list.push({ icon: 'standby', label: '임시 수도로', cmd: { type: 'standby', region: i }, op: true })
+  if (mine && !node(i).sea && i !== s.capital && i !== s.standby) list.push({ icon: 'standby', label: '임시 수도로', verb: '수도\n준비', cmd: { type: 'standby', region: i }, op: true })
   ctx.map.bridges.forEach((b, k) => {
     if (!b.ends.includes(i) || !b.ends.some(e => held()[me].has(e))) return
-    if (view.bridges[k].up) list.push({ icon: 'cut', label: `${b.name} 끊기`, cmd: { type: 'demolish', link: b.ends }, op: true })
-    else if (view.bridges[k].by === null) list.push({ icon: 'build', label: `${b.name} 재건`, cmd: { type: 'rebuild', link: b.ends }, op: true })
+    if (view.bridges[k].up) list.push({ icon: 'cut', label: `${b.name} 끊기`, verb: '다리\n끊기', cmd: { type: 'demolish', link: b.ends }, op: true })
+    else if (view.bridges[k].by === null) list.push({ icon: 'build', label: `${b.name} 재건`, verb: '다리\n재건', cmd: { type: 'rebuild', link: b.ends }, op: true })
   })
   return list
 }
@@ -198,17 +214,24 @@ function actions() {
 // ── 그리기 ──────────────────────────────────────────────
 
 const show = (id, on) => { $(id).hidden = !on }
+const parts = ['setup', 'research', 'plan', 'amount', 'facts', 'chips', 'aside']
 
 function render() {
   document.documentElement.dataset.accent = color(me)
   const plan = ui.path?.length > 1 ? marchPlan(ctx, view, me, ui.path, ui.troops, held()) : null
   map.draw(picture(plan?.steps))
-  for (const id of ['facts', 'chips', 'plan', 'amount', 'research', 'aside', 'setup']) show(id, false)
+  for (const id of parts) show(id, false)
+  $('sheet').className = tone(me)
   show('top', !!host)
   show('quit', !!host)
   if (host) { drawTop(); drawGame(plan?.steps) } else drawSetup()
   $('note').textContent = ui.note
   show('note', !!ui.note)
+  $('crest').className = tone(me)
+  $('crest').querySelector('path').setAttribute('d', still12(seatShape[color(me)]))
+  $('sign').textContent = host ? view.round : 'HoP'
+  $('unit').textContent = host ? '라운드' : ''
+  document.body.dataset.panel = ui.panel ? 'research' : ''
 }
 
 function picture(steps) {
@@ -216,127 +239,161 @@ function picture(steps) {
   const open = source && !steps ? routes(ctx, view, me, ui.sel) : null, results = new Map((steps ?? []).map(x => [x.to, x]))
   const nodes = view.owner.map((o, i) => {
     const n = node(i), result = results.get(i), seat = o === NEUTRAL ? null : s[o]
-    const role = i === ui.sel ? 'from' : result && !result.own ? (result.win ? 'win' : 'lose') : open?.has(i) && (view.owner[i] !== me || view.loose[i] || ui.moving) ? 'open' : ''
+    const role = i === ui.sel ? 'from' : result && !result.own ? (result.win ? 'win' : 'lose') : open?.has(i) && (view.owner[i] !== me || view.loose[i] || ui.moving) ? 'open' : result ? 'via' : ''
     const picture = {
-      color: seat && color(o), troops: view.troops[i], loose: seat ? !held()[o].has(i) && view.phase !== 'pick' : false, role,
-      capital: seat?.capital === i, standby: o === me && seat?.standby === i, wings: seat ? seat.wings.filter(w => w.at === i).length : 0,
-      dim: !!open && !role && o !== me
+      // 미리 볼 때는 결과를 그대로 그린다. 이기는 칸은 이미 내 땅이고 숫자는 남을 병력이다.
+      color: role === 'win' ? color(me) : seat && color(o), role,
+      troops: steps && role === 'from' ? view.troops[i] - ui.troops : role === 'win' ? result.stay : role === 'lose' ? view.troops[i] - result.lost[1] : result?.own ? view.troops[i] + result.stay : view.troops[i],
+      loose: seat && role !== 'win' ? !held()[o].has(i) && view.phase !== 'pick' : false,
+      capital: seat?.capital === i && role !== 'win', standby: o === me && seat?.standby === i, wings: seat ? seat.wings.filter(w => w.at === i).length : 0,
+      dim: source && !role && o !== me
     }
-    picture.label = [n.name, seat ? title(o) : n.sea ? '빈 바다' : '중립', n.sea && !seat ? '' : `병력 ${view.troops[i]}`, picture.capital ? '수도' : '', picture.loose ? '통제 밖' : ''].filter(Boolean).join(', ')
+    picture.label = [n.name, seat ? title(o) : n.sea ? '빈 바다' : '중립', n.sea && !seat ? '' : `병력 ${view.troops[i]}`, seat?.capital === i ? '수도' : '', picture.loose ? '통제 밖' : ''].filter(Boolean).join(', ')
     return picture
   })
-  return { nodes, bridges: view.bridges.map(b => ({ up: b.up, fixing: b.by !== null })), path: steps ? { nodes: ui.path, lose: steps.length < ui.path.length - 1 || !steps.at(-1).win } : null }
+  return {
+    nodes, me: color(me), fast: ui.hurry, hints: view.phase === 'pick' && !!host, bridges: view.bridges.map(b => ({ up: b.up, fixing: b.by !== null })),
+    path: steps ? { nodes: ui.path, troops: ui.troops, lose: steps.length < ui.path.length - 1 || !steps.at(-1).win } : null
+  }
 }
 
+const cache = {}
+const still12 = shape => cache[shape] ??= toPath(shapes[shape], 10)
+const mark = c => `<svg viewBox="-12 -12 24 24" aria-hidden="true"><path d="${still12(c ? seatShape[c] : 'circle')}"/></svg>`
+
+/** 세력 비중. 칸의 너비가 통제하는 지역 수다. 나는 언제나 맨 왼쪽이다. */
 function drawTop() {
-  $('round').innerHTML = `<b>${view.round}</b><small>/ ${ctx.rules.victory.maxRounds}<span>라운드</span></small>`
-  $('seats').innerHTML = view.seats.map((s, i) => `<li class="s-${color(i)}${s.alive ? '' : ' out'}${view.turn === i && view.phase !== 'over' ? ' now' : ''}" aria-label="${esc(title(i))} 지역 ${landCount(i)}">
-    <svg viewBox="-12 -12 24 24" aria-hidden="true"><path d="${still(color(i))}"/></svg><b>${landCount(i)}</b>${i === me ? `<small>/ ${goal()}</small>` : ''}</li>`).join('')
+  const counts = view.seats.map((_, i) => landCount(i)), rest = ctx.map.land.length - counts.reduce((a, b) => a + b, 0), order = [me, ...view.seats.keys()].filter((x, k) => !k || x !== me)
+  if ($('top').childElementCount !== order.length + 1) $('top').innerHTML = '<li></li>'.repeat(order.length + 1)
+  order.forEach((i, k) => {
+    const li = $('top').children[k], html = `${mark(color(i))}${counts[i]}${i === me ? `<small>/ ${goal()}</small>` : ''}`
+    li.className = `${tone(i)}${view.seats[i].alive ? '' : ' out'}${view.turn === i && view.phase !== 'over' ? ' now' : ''}`
+    li.style.flexGrow = counts[i]
+    li.setAttribute('aria-label', `${title(i)} 지역 ${counts[i]}${i === me ? `, 목표 ${goal()}` : ''}`)
+    if (li.innerHTML !== html) li.innerHTML = html
+  })
+  const last = $('top').lastElementChild
+  Object.assign(last, { className: 'free', textContent: rest, hidden: !rest })
+  last.style.flexGrow = rest
+  last.setAttribute('aria-label', `중립이거나 통제가 끊긴 지역 ${rest}`)
 }
-const stills = {}
-const still = c => { if (!stills[c]) { const p = { setAttribute(_, d) { stills[c] = d } }; morpher(p).to(shapes[seatShape[c]], 10, c) } return stills[c] }
 
-function button(id, { label, icon: name, kind = 'filled', off = false, run, dot = false }) {
-  const b = $(id)
-  b.innerHTML = `${name ? icon(name) : ''}<span>${esc(label)}</span>`
+/** 주 버튼. 모양이 할 일의 성격을 말한다: 내 세력 모양은 보통 일, 또렷한 모양은 진격, 가시 돋친 모양은 막히는 진격 */
+function main({ label, big = '', kind = 'go', off = false, say, seat = me, run }) {
+  const b = $('main'), own = seatShape[color(seat)], [name, shape] = off ? ['off', shapes.circle] : kind === 'risky' ? ['risky', shapes.burst] : kind === 'attack' ? ['attack', stretch(shapes[own], 1.5)] : ['own', shapes[own]]
+  b.querySelector('span').innerHTML = `${big === '' ? '' : `<b>${big}</b>`}${esc(label)}`
+  b.setAttribute('aria-label', say ?? `${big}${big === '' ? '' : ' '}${label.replace('\n', ' ')}`)
   b.dataset.kind = kind
-  b.classList.toggle('dot', dot)
+  b.classList.toggle('busy', kind === 'quiet' && seat !== me)
   b.disabled = off
+  b.onclick = run
+  face.to(shape, 52, `${name} ${own}`)
+}
+function aside({ label, icon: name, dot = false, run }) {
+  const b = $('aside')
+  b.innerHTML = `${icon(name)}<span>${esc(label)}</span>`
+  b.classList.toggle('dot', dot)
   b.onclick = run
   b.hidden = false
 }
 
-function setHead(name, text, seat = me, busy = false) {
+/** 색면의 색은 지금 이야기하는 세력을 따른다. */
+function head(name, text = '', seat = me) {
   $('title').textContent = name
   $('text').textContent = text
   show('text', !!text)
-  $('face').setAttribute('class', `${seat === NEUTRAL ? '' : `s-${color(seat)}`}${busy ? ' busy' : ''}`)
-  const own = seat === NEUTRAL ? 'circle' : seatShape[color(seat)]
-  face.to(busy ? stretch(shapes[own], 1.6) : shapes[own], 20, `${own}${busy}`, 'slow')
+  $('sheet').className = `${tone(seat)}${view.phase === 'over' && host ? ' over' : ''}`
 }
 
 function drawSetup() {
-  const saved = store.get('hop-save'), sc = mapFile.scenarios?.[0]
-  setHead('HoP', ctx.scenario ? sc.name : `${mapFile.name}에서 한 곳을 골라 시작`)
+  const saved = store.get('hop-save'), sc = mapFile.scenarios?.[0], levels = [['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']]
+  head(ctx.scenario ? sc.name : mapFile.name, ctx.scenario ? `${josa(title(me), '으로', '로')} 시작한다. 지도에서 바꿀 수 있다` : `${view.seats.length}세력이 한 곳씩 골라 시작한다`)
   show('setup', true)
   show('side', !!ctx.scenario)
+  show('color', !ctx.scenario)
   show('rivals', !ctx.scenario)
   $('scenario').disabled = !sc
-  $('scenario-name').textContent = sc ? `맵 제작자가 정한 ${sc.name}의 상황` : '이 맵에는 없다'
-  for (const key of ['scenario', 'tech', 'air']) $(key).checked = options()[key]
-  const group = (id, key, items) => { $(id).querySelector('.group').innerHTML = items.map(([value, label]) => `<label><input type="radio" name="${key}" value="${value}" ${String(settings[key]) === String(value) ? 'checked' : ''}><span>${esc(label)}</span></label>`).join('') }
-  if (ctx.scenario) group('side', 'side', ctx.scenario.factions.map((f, i) => [i, f.name]))
-  group('rivals', 'rivals', [1, 2, 3, 4, 5].map(n => [n, n]))
-  group('level', 'level', [['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']])
-  if (saved?.game?.state.map === `${mapFile.id}@${mapFile.rev}` && saved.game.state.rules === rules.id) button('aside', { label: '이어하기', kind: 'tonal', run: () => start(saved) })
-  button('main', { label: '새 게임 시작', run: () => start() })
+  $('scenario-name').textContent = sc ? `${sc.name}의 상황` : '이 맵에는 없다'
+  for (const [key, glyph] of [['scenario', 'standby'], ['tech', 'research'], ['air', 'wing']]) {
+    const on = options()[key], svg = $(key).nextElementSibling
+    $(key).checked = on
+    knobs[key].to(on ? shapes[seatShape[color(me)]] : shapes.circle, on ? 32 : 26, `${on} ${color(me)}`)
+    if (!svg.children[1]) svg.insertAdjacentHTML('beforeend', `<path class="glyph" d="${iconPath(glyph)}" transform="translate(-14 14) scale(.0292)"/>`)
+  }
+  const group = (id, items) => { $(id).querySelector('.group').innerHTML = items.map(([value, label, pic = '']) => `<label><input type="radio" name="${id}" value="${value}" ${String(settings[id]) === String(value) ? 'checked' : ''}><span>${pic}${label}</span></label>`).join('') }
+  if (ctx.scenario) group('side', ctx.scenario.factions.map((f, i) => [i, esc(f.name), mark(color(i))]))
+  group('color', COLORS.map(c => [c, `<span class="sr">${seatName[c]}</span>`, mark(c)]))
+  group('rivals', [1, 2, 3, 4, 5].map(n => [n, n]))
+  group('level', levels)
+  if (saved?.game?.state.map === `${mapFile.id}@${mapFile.rev}` && saved.game.state.rules === rules.id) aside({ label: '이어하기', icon: 'restart', run: () => start(saved) })
+  main({ label: '새 게임', run: () => start() })
 }
 
 function drawGame(steps) {
   const s = view.seats[me], i = ui.sel
   if (view.phase === 'over') {
     const won = view.winner === me, why = { share: `전체의 ${Math.round(ctx.rules.victory.share * 100)}% 이상을 통제했다`, last: '혼자 남았다', rounds: '마지막 라운드에 가장 많은 지역을 통제했다' }[view.reason]
-    setHead(won ? '승리' : '패배', `${title(view.winner)}: ${why}`, view.winner)
-    return button('main', { label: '시작 화면으로', run: quit })
+    head(won ? '승리' : '패배', `${view.round}라운드. ${josa(title(view.winner), '이', '가')} ${why}`, view.winner)
+    return main({ label: '처음으로', seat: view.winner, run: quit })
   }
   if (!myTurn()) {
-    setHead(s.alive ? `${title(view.turn)} 차례` : `탈락 · ${title(view.turn)} 차례`, ui.news, view.turn, true)
+    head(`${title(view.turn)} 차례`, ui.news || (s.alive ? '' : '나는 탈락했다'), view.turn)
     if (i !== null) drawFacts(i)
-    return button('main', { label: s.alive ? '건너뛰기' : '결과 보기', kind: 'tonal', run: () => { ui.hurry = true; loop() } })
+    return main({ label: s.alive ? '건너\n뛰기' : '결과\n보기', say: s.alive ? '건너뛰기' : '결과 보기', kind: 'quiet', seat: view.turn, run: () => { ui.hurry = true; loop() } })
   }
   if (ui.panel) return drawResearch()
   const gain = income(ctx, view, me)
   if (view.phase === 'pick' || view.phase === 'capital') {
     const first = view.phase === 'pick', ok = i !== null && !node(i).sea && view.owner[i] === (first ? NEUTRAL : me)
-    setHead(i === null ? (first ? '시작할 곳 선택' : '새 수도 선택') : node(i).name, i === null ? (first ? '곡창은 충원을, 산업은 연구를 늘린다' : '새 수도와 그 옆의 내 땅만 다시 통제한다') : '')
+    head(i === null ? (first ? '시작할 곳' : '새 수도') : node(i).name, i === null ? (first ? '지도에서 고른다. 곡창은 충원을, 산업은 연구를 늘린다' : '새 수도와 그 옆의 내 땅만 다시 통제한다') : ok ? '' : first ? '이미 주인이 있거나 바다다' : '내 땅에서 고른다')
     if (i !== null) drawFacts(i)
-    return button('main', { label: ok ? `${node(i).name}${first ? '에서 시작' : josa(node(i).name, '을', '를').slice(node(i).name.length) + ' 수도로'}` : '지도에서 고르기', off: !ok, run: () => send({ type: view.phase, region: i }) })
+    return main({ label: first ? '여기서\n시작' : '수도로\n정하기', off: !ok, run: () => send({ type: view.phase, region: i }) })
   }
   if (view.options.tech) {
     const ready = Object.keys(ctx.rules.tech).some(t => !researchError(ctx, view, me, t))
-    button('aside', { label: `연구 ${Math.floor(s.points)}`, icon: 'research', kind: 'tonal', dot: ready, run: () => { ui.panel = true; ui.action = null; ui.note = ''; render() } })
+    if (!steps) aside({ label: `연구 ${Math.floor(s.points)}점`, icon: 'research', dot: ready, run: () => { ui.panel = true; ui.action = null; ui.note = ''; render() } })
   }
   const list = steps ? [] : actions(), action = list.find(a => a.cmd && JSON.stringify(a.cmd) === ui.action)
   drawChips(list)
   if (view.phase === 'deploy') {
     const ok = i !== null && held()[me].has(i)
-    setHead(`충원 ${s.pool}명`, i === null ? '배치할 곳을 고른다' : ok ? `${node(i).name}에 배치` : `${node(i).name}: 통제하는 곳에만 배치한다`)
+    head(i === null ? `충원 ${s.pool}명` : node(i).name, i === null ? '배치할 곳을 고른다' : ok ? `충원 ${s.pool}명을 배치한다` : '통제하는 곳에만 배치한다')
     if (i !== null) drawFacts(i)
     if (ok && !action) drawAmount(s.pool)
-    if (action) return button('main', { label: action.label, icon: action.icon, run: () => send(action.cmd) })
-    return button('main', { label: `${ui.troops}명 배치`, off: !ok, run: () => send({ type: 'deploy', region: i, troops: ui.troops }) })
+    if (action) return main({ label: action.verb, say: action.label, run: () => send(action.cmd) })
+    return main({ big: ok ? ui.troops : '', label: '배치', off: !ok, run: () => send({ type: 'deploy', region: i, troops: ui.troops }) })
   }
   if (steps) {
     const end = steps.at(-1), lose = steps.length < ui.path.length - 1 || !end.win, move = steps.every(x => x.own), lost = steps.reduce((n, x) => n + x.lost[0], 0)
-    setHead(`${node(i).name} → ${node(ui.path.at(-1)).name}`, move ? '내 땅 안에서 옮긴다' : end.win ? `${lost}명을 잃는다` : '막힌다. 보낸 병력을 모두 잃는다')
-    drawPlan(steps)
+    head(node(ui.path.at(-1)).name, move ? `${node(i).name}에서 옮긴다` : lose ? '막힌다. 보낸 병력을 모두 잃는다' : `${node(i).name}에서 진격한다. ${lost ? `${lost}명을 잃는다` : '손실이 없다'}`)
+    if (!move) drawPlan(steps)
     drawAmount(movable(ctx, view, i))
-    return button('main', { label: `${ui.troops}명 ${move ? '이동' : '진격'}`, icon: 'move', kind: lose ? 'risky' : 'attack', run: () => send({ type: 'march', path: ui.path, troops: ui.troops }) })
+    return main({ big: ui.troops, label: move ? '이동' : '진격', kind: move ? 'go' : lose ? 'risky' : 'attack', run: () => send({ type: 'march', path: ui.path, troops: ui.troops }) })
   }
   const mine = i !== null && held()[me].has(i)
-  setHead(i === null ? `작전 ${view.opsLeft}회 남음` : node(i).name,
-    i === null ? `내 지역을 고르고 목적지를 고른다. 다음 충원 ${Math.floor(gain.troops + s.carry)}명${view.options.tech ? `, 연구 ${num(gain.points)}점` : ''}`
-      : ui.moving ? '옮길 곳을 고른다' : mine ? (movable(ctx, view, i) ? `작전 ${view.opsLeft}회 남음. 목적지를 고른다` : '더 움직일 병력이 없다')
-        : view.owner[i] === me ? '통제가 끊긴 병력이다. 병력을 보내면 되찾는다' : '내 지역을 먼저 고르면 이곳으로 진격할 수 있다', i === null ? me : view.owner[i])
+  head(i === null ? `작전 ${view.opsLeft}회` : node(i).name,
+    i === null ? `${ctx.rules.victory.maxRounds}라운드 중 ${view.round}라운드. 내 지역을 고르고 목적지를 고른다`
+      : ui.moving ? '옮길 곳을 고른다' : mine ? (movable(ctx, view, i) ? `목적지를 고른다. 작전 ${view.opsLeft}회 남음` : '더 움직일 병력이 없다')
+        : view.owner[i] === me ? '통제가 끊긴 병력이다. 병력을 보내면 되찾는다' : '내 지역을 먼저 고르면 이곳으로 진격할 수 있다')
   if (i !== null) drawFacts(i)
-  if (action) return button('main', { label: action.label, icon: action.icon, kind: action.op ? 'attack' : 'filled', run: () => send(action.cmd) })
-  button('main', { label: '턴 마치기', kind: 'tonal', run: () => send({ type: 'end' }) })
+  if (action) return main({ label: action.verb, say: action.label, run: () => send(action.cmd) })
+  main({ label: '턴\n마치기', kind: view.opsLeft ? 'quiet' : 'go', run: () => send({ type: 'end' }) })
 }
 
 function drawFacts(i) {
   const n = node(i), o = view.owner[i], pips = v => `<span class="pips" aria-hidden="true">${[1, 2, 3, 4, 5].map(k => `<i class="${k <= v ? 'on' : ''}"></i>`).join('')}</span><span class="sr">${v}</span>`
   const wings = o === NEUTRAL ? 0 : view.seats[o].wings.filter(w => w.at === i).length, rows = []
-  if (!(n.sea && o === NEUTRAL)) rows.push([o === NEUTRAL ? '중립' : esc(title(o)), `병력 ${view.troops[i]}`])
-  if (n.sea) rows.push([`${icon('sea')}바다`, n.allow.includes('carrier') ? '항모까지' : n.allow.length ? '잠수함만' : '출입 불가'])
-  else rows.push([`${icon('grain')}곡창`, pips(n.grain)], [`${icon('industry')}산업`, pips(n.industry)])
-  if (n.highland) rows.push([`${icon('highland')}고지`, view.options.tech ? '통신·화력 필요' : '제한 없음'])
-  if (wings) rows.push([`${icon('wing')}비행대 ${wings}`, `${ctx.rules.air.range}칸 안 지원`])
+  if (o !== me && !(n.sea && o === NEUTRAL)) rows.push([o === NEUTRAL ? '중립' : esc(title(o)), `병력 ${view.troops[i]}`])
+  if (n.sea) rows.push(['바다', n.allow.includes('carrier') ? '항모까지 다닌다' : n.allow.length ? '잠수함만 다닌다' : '다닐 수 없다'])
+  else rows.push(['곡창', pips(n.grain)], ['산업', pips(n.industry)])
+  if (n.highland) rows.push(['고지', view.options.tech ? '통신이나 화력이 필요하다' : '제한 없음'])
+  if (wings) rows.push([`비행대 ${wings}`, `${ctx.rules.air.range}칸 안을 지원한다`])
   $('facts').innerHTML = rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')
   show('facts', true)
 }
 
 function drawChips(list) {
-  $('chips').innerHTML = list.map((a, k) => `<button class="chip" data-k="${k}" aria-pressed="${a.moving ? ui.moving : JSON.stringify(a.cmd) === ui.action}">${icon(a.icon)}${esc(a.label)}${a.op ? '<small>작전 1</small>' : ''}</button>`).join('')
+  $('chips').innerHTML = list.map((a, k) => `<button class="chip" data-k="${k}" aria-pressed="${a.moving ? ui.moving : JSON.stringify(a.cmd) === ui.action}">${icon(a.icon)}<span>${esc(a.label)}${a.op ? ' <small>작전 1회</small>' : ''}</span></button>`).join('')
   $('chips').onclick = e => {
     const a = list[e.target.closest('[data-k]')?.dataset.k]
     if (!a) return
@@ -351,9 +408,9 @@ function drawChips(list) {
 function drawPlan(steps) {
   $('plan').innerHTML = ui.path.slice(1).map((to, k) => {
     const x = steps[k], name = esc(node(to).name)
-    if (!x) return `<li class="lose"><b>${name}</b><span>닿지 못한다</span></li>`
-    if (x.own) return `<li><b>${name}</b><span>${x.stay ? `${x.stay}명 도착` : '통과'}</span></li>`
-    return `<li class="${x.win ? 'win' : 'lose'}"><b>${name}</b><span>${x.win ? `${x.lost[0]}명 잃고 점령, ${x.stay}명 남음` : `상대는 ${x.lost[1]}명을 잃고 버틴다`}</span><small>전투력 ${x.power.map(v => v.toFixed(1)).join(' : ')}</small></li>`
+    if (!x) return `<li class="lose"><b>${name}</b>닿지 못한다</li>`
+    if (x.own) return `<li><b>${name}</b>${x.stay ? `${x.stay}명 도착` : '지나간다'}</li>`
+    return `<li class="${x.win ? 'win' : 'lose'}"><b>${name}</b><span>${x.win ? `${x.lost[0]}명 잃고 ${x.stay}명 남음` : x.lost[1] ? `상대가 ${x.lost[1]}명을 잃고 버틴다` : '상대는 손실 없이 버틴다'}</span><small>1명당 전투력 ${x.power.map(v => v.toFixed(1)).join(' 대 ')}</small></li>`
   }).join('')
   show('plan', true)
 }
@@ -367,7 +424,6 @@ function drawAmount(max) {
   r.disabled = max < 2
   $('less').disabled = ui.troops <= 1
   $('more').disabled = ui.troops >= max
-  $('count').textContent = ui.troops
   show('amount', true)
 }
 
@@ -378,25 +434,27 @@ const effects = r => ({
 })
 
 function drawResearch() {
-  const s = view.seats[me], text = effects(ctx.rules)
-  setHead('연구', `${num(s.points)}점 모음, 턴마다 ${num(income(ctx, view, me).points)}점`)
+  const s = view.seats[me], text = effects(ctx.rules), body = still12(seatShape[color(me)])
+  head(`연구 ${num(s.points)}점`, `턴마다 ${num(income(ctx, view, me).points)}점을 모은다`)
   $('research').innerHTML = Object.entries(ctx.rules.tech).filter(([id]) => view.options.air || !['air', 'carrier'].includes(id)).map(([id, t]) => {
-    const own = s.tech.includes(id), error = researchError(ctx, view, me, id)
-    const need = s.ban.includes(id) ? '가질 수 없음' : [...t.needs.filter(n => !s.tech.includes(n)).map(n => ctx.rules.tech[n].name), ...(t.holdHighland ? ['고지 보유'] : [])].join(', ')
-    return `<li><button data-tech="${id}" aria-pressed="${ui.action === id}" ${own || error ? 'disabled' : ''}>${icon(own ? 'check' : s.ban.includes(id) ? 'lock' : id === 'air' ? 'wing' : id)}<span><b>${esc(t.name)}</b><small>${esc(text[id] ?? '')}</small>${!own && need ? `<small class="need">${s.ban.includes(id) ? need : `필요: ${esc(need)}`}</small>` : ''}</span><i>${own ? '보유' : `${t.cost}점`}</i></button></li>`
+    const own = s.tech.includes(id), error = researchError(ctx, view, me, id), banned = s.ban.includes(id)
+    const need = banned ? '가질 수 없다' : [...t.needs.filter(n => !s.tech.includes(n)).map(n => ctx.rules.tech[n].name), ...(t.holdHighland ? ['고지 보유'] : [])].join(', ')
+    const full = own ? 1 : Math.min(1, s.points / t.cost), glyph = iconPath(own ? 'check' : banned ? 'lock' : id === 'air' ? 'wing' : id), top = 11 - 22 * full
+    const gauge = `<svg class="gauge" viewBox="-12 -12 24 24" aria-hidden="true"><clipPath id="g-${id}"><rect x="-12" y="${top}" width="24" height="24"/></clipPath><path class="tub" d="${body}"/><path class="glyph" d="${glyph}" transform="translate(-6 6) scale(.0125)"/><g clip-path="url(#g-${id})"><path class="fill" d="${body}"/><path class="glyph over" d="${glyph}" transform="translate(-6 6) scale(.0125)"/></g></svg>`
+    return `<li><button data-tech="${id}" class="${own || !error ? '' : 'far-off'}" aria-pressed="${ui.action === id}" ${own || error ? 'disabled' : ''}>${gauge}<span><b>${esc(t.name)}</b><small>${esc(text[id] ?? '')}</small>${!own && need ? `<small class="need">${banned ? need : `먼저 필요: ${esc(need)}`}</small>` : ''}</span><i>${own ? '' : `${t.cost}점`}</i></button></li>`
   }).join('')
   $('research').onclick = e => { const id = e.target.closest('[data-tech]')?.dataset.tech; if (id) { ui.action = ui.action === id ? null : id; render() } }
   show('research', true)
   const pick = Object.hasOwn(ctx.rules.tech, ui.action ?? '') && !researchError(ctx, view, me, ui.action) ? ui.action : null
-  button('aside', { label: '닫기', icon: 'close', kind: 'tonal', run: () => { ui.panel = false; ui.action = null; render() } })
-  button('main', { label: pick ? `${ctx.rules.tech[pick].name} 연구` : '기술 선택', off: !pick, run: () => send({ type: 'research', tech: pick }) })
+  aside({ label: '닫기', icon: 'close', run: () => { ui.panel = false; ui.action = null; render() } })
+  main({ label: '연구', off: !pick, say: pick ? `${ctx.rules.tech[pick].name} 연구` : '연구할 기술을 고른다', run: () => send({ type: 'research', tech: pick }) })
 }
 
 // ── 연결 ────────────────────────────────────────────────
 
 function quit() {
   clearTimeout(timer)
-  if (host && view.phase !== 'over' && myTurn()) store.set('hop-save', { me, game: host.save() })
+  if (host && view.phase !== 'over' && myTurn()) store.set('hop-save', { me, color: settings.color, game: host.save() })
   clear()
   document.body.dataset.screen = 'setup'
   preview()
@@ -406,17 +464,39 @@ function quit() {
 
 function inset() {
   const s = $('sheet').getBoundingClientRect(), wide = innerWidth >= 900, top = host ? $('top').getBoundingClientRect().bottom : 0
-  map.setInset(wide ? { top, left: s.right, right: 0, bottom: 0 } : { top, left: 0, right: 0, bottom: innerHeight - s.top })
+  $('credit').style.bottom = `${wide ? 8 : innerHeight - s.top + 6}px`
+  map.setInset(wide ? { top, left: s.right, right: 0, bottom: 0 } : { top, left: host ? 0 : 84, right: 0, bottom: innerHeight - s.top })
+}
+
+/** 화면의 색이 바뀔 때, 새 색이 누른 자리에서 내 세력의 모양으로 번져 나간다. */
+function repaint(change, [x, y]) {
+  if (!document.startViewTransition || still()) return change()
+  document.startViewTransition(change).ready.then(() => {
+    const shape = shapes[seatShape[color(me)]], far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)) / Math.min(...shape)
+    const cut = size => `polygon(${shape.map((r, k) => { const a = k / shape.length * Math.PI * 2; return `${x + Math.sin(a) * r * size}px ${y - Math.cos(a) * r * size}px` })})`
+    document.documentElement.animate({ clipPath: [cut(0), cut(far)] }, { duration: 650, easing: 'cubic-bezier(.3, 0, .2, 1)', pseudoElement: '::view-transition-new(root)' })
+  }).catch(() => { /* 화면이 가려져 있으면 그냥 바뀐다 */ })
+}
+
+/** 설정을 바꾼다. 내 세력이 달라지면 화면 전체의 색이 바뀐다. */
+function choose(key, value, at) {
+  const before = color(me)
+  const change = () => {
+    settings[key] = value
+    store.set('hop-settings', settings)
+    preview()
+    render()
+  }
+  const same = key === 'side' ? ctx.scenario.factions[value].color === before : key !== 'color'
+  if (same) change()
+  else repaint(change, at)
+  requestAnimationFrame(() => { inset(); map.fit({ smooth: true }) })
 }
 
 $('setup').addEventListener('change', e => {
-  const { id, name, value, checked, type } = e.target
-  if (type === 'checkbox') settings[id] = checked
-  else settings[name] = name === 'level' ? value : +value
-  store.set('hop-settings', settings)
-  preview()
-  render()
-  requestAnimationFrame(() => { inset(); map.fit({ smooth: true }) })
+  const { id, name, value, checked, type } = e.target, box = e.target.getBoundingClientRect(), focus = type === 'checkbox' ? null : [name, value]
+  choose(type === 'checkbox' ? id : name, type === 'checkbox' ? checked : ['level', 'color'].includes(name) ? value : +value, [box.x + box.width / 2, box.y + box.height / 2])
+  if (focus) document.querySelector(`[name="${focus[0]}"][value="${focus[1]}"]`)?.focus({ preventScroll: true })
 })
 $('setup').addEventListener('submit', e => e.preventDefault())
 const setTroops = n => { ui.troops = n; render() }
@@ -427,7 +507,8 @@ $('quit').addEventListener('click', quit)
 $('fit').addEventListener('click', () => { inset(); map.fit({ smooth: true }) })
 for (const [id, name] of [['less', 'remove'], ['more', 'add'], ['quit', 'restart'], ['fit', 'fit']]) $(id).innerHTML = icon(name)
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && host) { ui.panel = false; clear(); render() } })
-new ResizeObserver(() => { if (host) inset() }).observe($('sheet'))
+// 조작부가 커져서 지금 다루는 곳을 가리면 지도를 옮긴다.
+new ResizeObserver(() => { if (!host) return; inset(); if (myTurn() && !ui.panel && ui.sel !== null) map.reveal(ui.path?.at(-1) ?? ui.sel) }).observe($('sheet'))
 addEventListener('resize', () => { inset(); map.fit({ readable: !!host, focus: ui.sel ?? undefined }) })
 
 preview()

@@ -35,3 +35,7 @@ npm run sim -- korea-draft 200 hard,easy,normal,normal,easy
 | `src/host/` | 한 판의 진행자. 단독과 온라인이 함께 쓴다 |
 | `web/` | 단독 모드 화면. `index.html`에서 시작한다 |
 | `tools/` | 맵 검사, 자동 대전, 색과 경계 파일 만들기 |
+
+## 자료의 출처
+
+지도 경계(`maps/korea-draft.shape.json`)는 © OpenStreetMap contributors, Overture Maps Foundation의 자료이며 [ODbL](https://opendatacommons.org/licenses/odbl/)을 따른다.

@@ -38,14 +38,16 @@ export function toPath(shape, size) {
 
 // ── 스프링 ──────────────────────────────────────────────
 // 수치는 Material 3의 공간 스프링 토큰(감쇠 0.9)이다.
-export const stiffness = { fast: 1400, default: 700, slow: 300 }
+// pour는 땅이 물들 때만 쓰는 느린 값이다.
+export const stiffness = { fast: 1400, default: 700, slow: 300, pour: 60 }
 const running = new Map()
-const still = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
+const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
+export const still = () => !!reduced?.matches
 let last = 0
 
 /** 0에서 1로 가는 스프링. 같은 key로 다시 부르면 앞의 움직임을 대신한다. */
 export function spring(key, onStep, speed = 'default') {
-  if (still?.matches || !globalThis.requestAnimationFrame) { running.delete(key); return onStep(1) }
+  if (still() || !globalThis.requestAnimationFrame) { running.delete(key); return onStep(1) }
   if (!running.size) { last = performance.now(); requestAnimationFrame(frame) }
   running.set(key, { x: 0, v: 0, k: stiffness[speed], onStep })
 }
