@@ -1,0 +1,12 @@
+{
+  "name": "hop",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test",
+    "check-map": "node tools/check-map.js",
+    "sim": "node tools/sim.js"
+  }
+}

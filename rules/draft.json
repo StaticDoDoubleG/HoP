@@ -1,0 +1,26 @@
+{
+  "format": "hop-rules/1",
+  "id": "draft-1",
+  "victory": { "share": 0.5, "maxRounds": 40 },
+  "start": { "capitalTroops": 8, "minDistance": 4 },
+  "neutral": { "perWeight": 1 },
+  "recruit": { "perWeight": 0.5, "min": 3, "zoneRate": 0.25, "zoneTiers": [[0.6, 0.5], [1, 1]] },
+  "ops": { "min": 2, "max": 4, "regionsPerOp": 60 },
+  "march": { "reach": 3, "garrison": 1 },
+  "combat": { "baseOdds": 1.2 },
+  "terrain": {
+    "plain":    { "cost": 1, "odds": 1.0 },
+    "hill":     { "cost": 1, "odds": 0.85 },
+    "mountain": { "cost": 2, "odds": 0.7 },
+    "urban":    { "cost": 2, "odds": 0.8 },
+    "island":   { "cost": 1, "odds": 0.9 }
+  },
+  "link": {
+    "land":  { "cost": 0, "odds": 1.0 },
+    "river": { "cost": 1, "odds": 0.85 },
+    "pass":  { "cost": 1, "odds": 0.85 },
+    "sea":   { "cost": 2, "odds": 0.7 }
+  },
+  "supply": { "odds": 0.75 },
+  "capital": { "odds": 0.5, "fallKeep": 0.5 }
+}
