@@ -38,6 +38,9 @@ test('규약을 어긴 맵은 이유와 함께 거절한다', () => {
     [m => { s(m).factions[0].capital = 'busan' }, /수도는 가진/],
     [m => { s(m).factions[0].tech.push('air') }, /"signals"가 먼저/],
     [m => { s(m).factions[0].tech.push('signals', 'air', 'carrier') }, /금지된 기술 "carrier"/],
+    [m => { s(m).factions[0].color = 'pink' }, /색은 blue/],
+    [m => { s(m).factions[0].color = 'blue' }, /색이 같다/],
+    [m => { delete s(m).factions[0].color }, /모든 세력에/],
     [m => { s(m).bridgesDown = [['seoul', 'incheon']] }, /없는 다리/]
   ]
   for (const [change, pattern] of cases) assert.match(broken(change).errors.join('\n'), pattern)

@@ -1,7 +1,7 @@
 {
   "format": "hop-map/2",
   "id": "korea-draft",
-  "rev": 2,
+  "rev": 3,
   "name": "한반도",
   "note": "검증용 첫 맵. 구획과 인접 관계는 직접 작성. 가중치의 근거는 docs/KOREA_WEIGHTS.md.",
   "zones": [
@@ -10,43 +10,43 @@
     { "id": "honam", "name": "호남" }, { "id": "yeongnam", "name": "영남" }, { "id": "jeju", "name": "제주" }
   ],
   "regions": [
-    { "id": "rason",     "name": "나선",     "zone": "gwanbuk",  "at": [92, 4],   "grain": 0, "industry": 1 },
-    { "id": "hambuk",    "name": "함북",     "zone": "gwanbuk",  "at": [84, 12],  "grain": 1, "industry": 3 },
-    { "id": "ryanggang", "name": "양강",     "zone": "gwanbuk",  "at": [68, 14],  "grain": 1, "industry": 0, "highland": true },
-    { "id": "hamnam",    "name": "함남",     "zone": "gwanbuk",  "at": [60, 26],  "grain": 2, "industry": 3 },
-    { "id": "jagang",    "name": "자강",     "zone": "gwanseo",  "at": [46, 20],  "grain": 1, "industry": 2, "highland": true },
-    { "id": "pyongbuk",  "name": "평북",     "zone": "gwanseo",  "at": [30, 27],  "grain": 3, "industry": 2 },
-    { "id": "pyongnam",  "name": "평남",     "zone": "gwanseo",  "at": [38, 35],  "grain": 4, "industry": 2 },
-    { "id": "pyongyang", "name": "평양",     "zone": "gwanseo",  "at": [34, 40],  "grain": 1, "industry": 4 },
-    { "id": "nampo",     "name": "남포",     "zone": "gwanseo",  "at": [28, 42],  "grain": 2, "industry": 3 },
-    { "id": "hwangbuk",  "name": "황북",     "zone": "haeseo",   "at": [40, 45],  "grain": 3, "industry": 2 },
-    { "id": "hwangnam",  "name": "황남",     "zone": "haeseo",   "at": [28, 49],  "grain": 5, "industry": 1 },
-    { "id": "kaesong",   "name": "개성",     "zone": "haeseo",   "at": [40, 51],  "grain": 1, "industry": 1 },
-    { "id": "gangwon-n", "name": "강원(북)", "zone": "gwandong", "at": [54, 43],  "grain": 1, "industry": 1, "highland": true },
-    { "id": "gangwon-s", "name": "강원(남)", "zone": "gwandong", "at": [64, 53],  "grain": 1, "industry": 1, "highland": true },
-    { "id": "seoul",     "name": "서울",     "zone": "capital",  "at": [46, 56],  "grain": 0, "industry": 3 },
-    { "id": "incheon",   "name": "인천",     "zone": "capital",  "at": [40, 57],  "grain": 1, "industry": 3 },
-    { "id": "gyeonggi",  "name": "경기",     "zone": "capital",  "at": [49, 60],  "grain": 3, "industry": 5 },
-    { "id": "chungbuk",  "name": "충북",     "zone": "hoseo",    "at": [57, 67],  "grain": 2, "industry": 3 },
-    { "id": "chungnam",  "name": "충남",     "zone": "hoseo",    "at": [43, 70],  "grain": 5, "industry": 4 },
-    { "id": "sejong",    "name": "세종",     "zone": "hoseo",    "at": [49, 69],  "grain": 1, "industry": 1 },
-    { "id": "daejeon",   "name": "대전",     "zone": "hoseo",    "at": [51, 73],  "grain": 0, "industry": 3 },
-    { "id": "jeonbuk",   "name": "전북",     "zone": "honam",    "at": [46, 79],  "grain": 4, "industry": 2 },
-    { "id": "gwangju",   "name": "광주",     "zone": "honam",    "at": [42, 86],  "grain": 1, "industry": 2 },
-    { "id": "jeonnam",   "name": "전남",     "zone": "honam",    "at": [43, 90],  "grain": 5, "industry": 3 },
-    { "id": "gyeongbuk", "name": "경북",     "zone": "yeongnam", "at": [70, 70],  "grain": 4, "industry": 4 },
-    { "id": "daegu",     "name": "대구",     "zone": "yeongnam", "at": [68, 77],  "grain": 0, "industry": 2 },
-    { "id": "gyeongnam", "name": "경남",     "zone": "yeongnam", "at": [62, 85],  "grain": 3, "industry": 4 },
-    { "id": "ulsan",     "name": "울산",     "zone": "yeongnam", "at": [77, 81],  "grain": 1, "industry": 5 },
-    { "id": "busan",     "name": "부산",     "zone": "yeongnam", "at": [74, 86],  "grain": 0, "industry": 2 },
-    { "id": "jeju",      "name": "제주",     "zone": "jeju",     "at": [38, 104], "grain": 1, "industry": 0 }
+    { "id": "rason",     "name": "나선",     "zone": "gwanbuk",  "at": [50.6, 8],   "grain": 0, "industry": 1 },
+    { "id": "hambuk",    "name": "함북",     "zone": "gwanbuk",  "at": [43.3, 14.5],  "grain": 1, "industry": 3 },
+    { "id": "ryanggang", "name": "양강",     "zone": "gwanbuk",  "at": [33.1, 18.5],  "grain": 1, "industry": 0, "highland": true },
+    { "id": "hamnam",    "name": "함남",     "zone": "gwanbuk",  "at": [29.6, 29],  "grain": 2, "industry": 3 },
+    { "id": "jagang",    "name": "자강",     "zone": "gwanseo",  "at": [19.7, 23.5],  "grain": 1, "industry": 2, "highland": true },
+    { "id": "pyongbuk",  "name": "평북",     "zone": "gwanseo",  "at": [10.2, 31],  "grain": 3, "industry": 2 },
+    { "id": "pyongnam",  "name": "평남",     "zone": "gwanseo",  "at": [17.3, 36],  "grain": 4, "industry": 2 },
+    { "id": "pyongyang", "name": "평양",     "zone": "gwanseo",  "at": [14.6, 41.5],  "grain": 1, "industry": 4 },
+    { "id": "nampo",     "name": "남포",     "zone": "gwanseo",  "at": [10.2, 43.2],  "grain": 2, "industry": 3 },
+    { "id": "hwangbuk",  "name": "황북",     "zone": "haeseo",   "at": [19.3, 47],  "grain": 3, "industry": 2 },
+    { "id": "hwangnam",  "name": "황남",     "zone": "haeseo",   "at": [11.4, 50],  "grain": 5, "industry": 1 },
+    { "id": "kaesong",   "name": "개성",     "zone": "haeseo",   "at": [19.7, 52],  "grain": 1, "industry": 1 },
+    { "id": "gangwon-n", "name": "강원(북)", "zone": "gwandong", "at": [26.8, 44],  "grain": 1, "industry": 1, "highland": true },
+    { "id": "gangwon-s", "name": "강원(남)", "zone": "gwandong", "at": [34.3, 54.5],  "grain": 1, "industry": 1, "highland": true },
+    { "id": "seoul",     "name": "서울",     "zone": "capital",  "at": [23.6, 56.2],  "grain": 0, "industry": 3 },
+    { "id": "incheon",   "name": "인천",     "zone": "capital",  "at": [19.7, 56.5],  "grain": 1, "industry": 3 },
+    { "id": "gyeonggi",  "name": "경기",     "zone": "capital",  "at": [26.4, 60],  "grain": 3, "industry": 5 },
+    { "id": "chungbuk",  "name": "충북",     "zone": "hoseo",    "at": [30.3, 63.5],  "grain": 2, "industry": 3 },
+    { "id": "chungnam",  "name": "충남",     "zone": "hoseo",    "at": [21.3, 67],  "grain": 5, "industry": 4 },
+    { "id": "sejong",    "name": "세종",     "zone": "hoseo",    "at": [25.2, 65.8],  "grain": 1, "industry": 1 },
+    { "id": "daejeon",   "name": "대전",     "zone": "hoseo",    "at": [27.2, 69.2],  "grain": 0, "industry": 3 },
+    { "id": "jeonbuk",   "name": "전북",     "zone": "honam",    "at": [24.4, 74.5],  "grain": 4, "industry": 2 },
+    { "id": "gwangju",   "name": "광주",     "zone": "honam",    "at": [22.5, 80],  "grain": 1, "industry": 2 },
+    { "id": "jeonnam",   "name": "전남",     "zone": "honam",    "at": [24, 83.8],  "grain": 5, "industry": 3 },
+    { "id": "gyeongbuk", "name": "경북",     "zone": "yeongnam", "at": [37.4, 67.5],  "grain": 4, "industry": 4 },
+    { "id": "daegu",     "name": "대구",     "zone": "yeongnam", "at": [35.9, 73.2],  "grain": 0, "industry": 2 },
+    { "id": "gyeongnam", "name": "경남",     "zone": "yeongnam", "at": [33.1, 78.5],  "grain": 3, "industry": 4 },
+    { "id": "ulsan",     "name": "울산",     "zone": "yeongnam", "at": [41.4, 76.2],  "grain": 1, "industry": 5 },
+    { "id": "busan",     "name": "부산",     "zone": "yeongnam", "at": [39.8, 80.2],  "grain": 0, "industry": 2 },
+    { "id": "jeju",      "name": "제주",     "zone": "jeju",     "at": [20.1, 98.2], "grain": 1, "industry": 0 }
   ],
   "seas": [
-    { "id": "yellow-n", "name": "서해 북부", "at": [18, 48], "allow": ["submarine"] },
-    { "id": "yellow-s", "name": "서해 남부", "at": [28, 78], "allow": ["submarine"] },
-    { "id": "south",    "name": "남해",     "at": [56, 97], "allow": ["submarine"] },
-    { "id": "east-s",   "name": "동해 남부", "at": [90, 68], "allow": ["submarine", "carrier"] },
-    { "id": "east-n",   "name": "동해 북부", "at": [80, 34], "allow": ["submarine", "carrier"] }
+    { "id": "yellow-n", "name": "서해 북부", "at": [5.1, 40], "allow": ["submarine"] },
+    { "id": "yellow-s", "name": "서해 남부", "at": [11.8, 71], "allow": ["submarine"] },
+    { "id": "south",    "name": "남해",     "at": [30.7, 91.5], "allow": ["submarine"] },
+    { "id": "east-s",   "name": "동해 남부", "at": [48.5, 68], "allow": ["submarine", "carrier"] },
+    { "id": "east-n",   "name": "동해 북부", "at": [42.6, 36], "allow": ["submarine", "carrier"] }
   ],
   "links": [
     ["rason", "hambuk"], ["hambuk", "ryanggang", "pass"], ["hambuk", "hamnam"], ["ryanggang", "hamnam", "pass"],
@@ -87,21 +87,21 @@
       "id": "1950-06",
       "name": "1950년 6월",
       "note": "규약 검증용 연출. 병력과 기술은 게임용 값이며 실제 전력을 재현한 것이 아니다.",
-      "rules": { "victory": { "share": 0.8, "maxRounds": 30 }, "ops": { "min": 3 } },
+      "rules": { "victory": { "share": 0.8, "maxRounds": 30 }, "march": { "reach": 2 } },
       "factions": [
         {
-          "name": "북한", "capital": "pyongyang", "tech": ["artillery", "armor"], "ban": ["carrier"],
+          "name": "북한", "color": "red", "capital": "pyongyang", "tech": ["artillery", "armor"], "ban": ["carrier"],
           "holds": {
-            "pyongyang": 10, "hwangbuk": 12, "gangwon-n": 9, "hwangnam": 6, "pyongnam": 4, "nampo": 3, "pyongbuk": 2,
-            "jagang": 2, "hamnam": 3, "ryanggang": 1, "hambuk": 2, "rason": 1, "east-n": 1, "yellow-n": 1
+            "pyongyang": 14, "hwangbuk": 17, "gangwon-n": 13, "hwangnam": 8, "pyongnam": 6, "nampo": 4, "pyongbuk": 3,
+            "jagang": 3, "hamnam": 4, "ryanggang": 1, "hambuk": 3, "rason": 1, "east-n": 1, "yellow-n": 1
           }
         },
         {
-          "name": "남한", "capital": "seoul", "standby": "daejeon", "tech": ["signals", "artillery"], "points": 10,
+          "name": "남한", "color": "blue", "capital": "seoul", "standby": "daejeon", "tech": ["signals", "artillery"], "points": 10,
           "holds": {
-            "seoul": 14, "kaesong": 5, "gyeonggi": 8, "incheon": 3, "gangwon-s": 8, "chungbuk": 3, "chungnam": 3, "sejong": 2,
-            "daejeon": 6, "jeonbuk": 3, "gwangju": 2, "jeonnam": 3, "gyeongbuk": 5, "daegu": 10, "gyeongnam": 3, "ulsan": 2,
-            "busan": 14, "jeju": 2, "south": 2, "east-s": 2, "yellow-s": 1
+            "seoul": 10, "kaesong": 4, "gyeonggi": 6, "incheon": 2, "gangwon-s": 6, "chungbuk": 2, "chungnam": 2, "sejong": 1,
+            "daejeon": 4, "jeonbuk": 2, "gwangju": 1, "jeonnam": 2, "gyeongbuk": 4, "daegu": 7, "gyeongnam": 2, "ulsan": 1,
+            "busan": 10, "jeju": 1, "south": 2, "east-s": 2, "yellow-s": 1
           }
         }
       ]

@@ -83,16 +83,17 @@ const highlandsHeld = (ctx, state, seat) => [...commanded(ctx, state, seat)].fil
 export const holdings = (state, seat) => state.owner.flatMap((o, i) => o === seat ? [i] : [])
 
 /**
- * 중앙의 통제를 받는 곳. 수도에서 내 땅과 내 바다로 이어져 있고 잔류 세력이 아니어야 한다.
+ * 중앙의 통제를 받는 곳. 수도나 준비한 임시 수도에서 내 땅과 내 바다로 이어져 있고 잔류 세력이 아니어야 한다.
+ * 그래서 수도가 포위되어도 임시 수도를 준비했으면 나머지 땅은 계속 싸운다.
  * 통제 밖의 병력은 제자리 방어만 하고, 충원·연구·영토 계산에서 빠진다.
  * 지휘 통신망이 있으면 떨어져 있어도 모두 통제한다.
  */
 export function commanded(ctx, state, seat) {
-  const mine = holdings(state, seat), { capital } = state.seats[seat]
+  const mine = holdings(state, seat), { capital, standby } = state.seats[seat]
   if (has(state, seat, 'network')) return new Set(mine)
   if (capital === null) return new Set()
-  const dist = distances(ctx.map, capital, i => state.owner[i] === seat && !state.loose[i])
-  return new Set(mine.filter(i => dist[i] < Infinity))
+  const reach = [capital, standby].filter(i => i !== null).map(from => distances(ctx.map, from, i => state.owner[i] === seat && !state.loose[i]))
+  return new Set(mine.filter(i => reach.some(dist => dist[i] < Infinity)))
 }
 
 const landOf = (ctx, set) => [...set].filter(i => !ctx.map.nodes[i].sea)
@@ -179,7 +180,8 @@ export const commandMap = (ctx, state) => state.seats.map((_, seat) => commanded
 
 /**
  * 진격 계획. 실행도 이 결과를 그대로 적용하므로 미리 본 결과와 실제 결과가 항상 같다.
- * steps[k] = { to, own, def, lost: [공격, 방어], win, stay }   stay는 그곳에 남는 병력
+ * steps[k] = { to, own, def, power: [공격, 방어], lost: [공격, 방어], win, stay }
+ * power는 병력 1명당 전투력, stay는 그곳에 남는 병력이다. 내 땅을 지나는 칸에는 def와 power가 없다.
  */
 export function marchPlan(ctx, state, seat, path, troops, held = commandMap(ctx, state)) {
   const { map, rules: { march } } = ctx
@@ -201,17 +203,17 @@ export function marchPlan(ctx, state, seat, path, troops, held = commandMap(ctx,
     if (link.type === 'river' && !(link.bridge >= 0 && state.bridges[link.bridge].up)) heavy = false
     if (own) { steps.push({ to: b, own, lost: [0, 0], win: true, stay: last ? n : 0 }); continue }
     const def = state.owner[b], m = state.troops[b]
-    const ratio = defensePower(ctx, state, b, held) / strength(ctx, state, seat, a, b, heavy)
+    const power = [strength(ctx, state, seat, a, b, heavy), defensePower(ctx, state, b, held)], ratio = power[1] / power[0]
     const cost = Math.ceil(m * ratio - 1e-9), win = cost < n
     if (!win) {
-      steps.push({ to: b, own, def, lost: [n, Math.min(m - 1, Math.floor(n / ratio))], win, stay: 0 })
+      steps.push({ to: b, own, def, power, lost: [n, Math.min(m - 1, Math.floor(n / ratio))], win, stay: 0 })
       stopped = true
       continue
     }
     n -= cost
     const capital = def !== NEUTRAL && state.seats[def].capital === b
     stopped = last || capital || n <= march.garrison
-    steps.push({ to: b, own, def, lost: [cost, m], win, stay: stopped ? n : march.garrison })
+    steps.push({ to: b, own, def, power, lost: [cost, m], win, stay: stopped ? n : march.garrison })
     n -= march.garrison
   }
   return { steps }

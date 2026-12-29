@@ -190,6 +190,14 @@ test('임시 수도를 준비했으면 바로 옮겨 가고 흩어지지 않는�
   assert.deepEqual([...commanded(ctx, after, 1)].map(name).sort(), ['pyongbuk', 'pyongnam', 'pyongyang'], '이어지지 않은 곳은 통제 밖')
 })
 
+test('수도가 포위되어도 임시 수도를 준비했으면 나머지 땅을 통제한다', () => {
+  const s = scene({ gyeonggi: [0, 60], seoul: [1, 3], pyongyang: [1, 6], pyongnam: [1, 6] })
+  s.seats[1].capital = id('seoul')
+  assert.deepEqual([...commanded(ctx, s, 1)].map(name), ['seoul'])
+  s.seats[1].standby = id('pyongyang')
+  assert.deepEqual([...commanded(ctx, s, 1)].map(name).sort(), ['pyongnam', 'pyongyang', 'seoul'])
+})
+
 test('지휘 통신망이 있으면 수도를 잃어도, 떨어져 있어도 통제한다', () => {
   const s = fall(beforeFall({}, ['signals', 'network']))
   assert.ok(!s.loose.some(Boolean))

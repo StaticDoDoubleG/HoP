@@ -1,0 +1,182 @@
+/* tools/make-theme.js가 만든 파일. 직접 고치지 않는다. */
+:root {
+  --sea: light-dark(#d2e6ef, #12242b);
+  --sea-line: light-dark(#b9d0da, #223840);
+  --shelf: light-dark(#e4f3fb, #202e34);
+  --backdrop: light-dark(#ded6cb, #1c1913);
+  --land: light-dark(#fff8ef, #444034);
+  --border: light-dark(#c7c0b3, #221f17);
+  --relief: light-dark(#d5bda1, #726048);
+  --river: light-dark(#2b94cb, #3b9ed7);
+  --pass: light-dark(#8e603f, #ca9570);
+  --on-land: light-dark(#3f3b32, #e3dccf);
+  --neutral: light-dark(#e3dccf, #5e594f);
+}
+:root, [data-accent="blue"] {
+  --primary: light-dark(#405f90, #a9c7ff);
+  --on-primary: light-dark(#ffffff, #07305f);
+  --primary-container: light-dark(#d6e3ff, #264777);
+  --on-primary-container: light-dark(#264777, #d6e3ff);
+  --secondary-container: light-dark(#d9e3f9, #3e4758);
+  --on-secondary-container: light-dark(#3e4758, #d9e3f9);
+  --tertiary-container: light-dark(#f9d8fe, #563e5c);
+  --on-tertiary-container: light-dark(#563e5c, #f9d8fe);
+  --surface: light-dark(#f9f9ff, #111318);
+  --surface-container-low: light-dark(#f3f3fa, #191c20);
+  --surface-container: light-dark(#ededf4, #1d2024);
+  --surface-container-high: light-dark(#e7e8ee, #282a2f);
+  --surface-container-highest: light-dark(#e2e2e9, #33353a);
+  --on-surface: light-dark(#191c20, #e2e2e9);
+  --on-surface-variant: light-dark(#43474e, #c4c6cf);
+  --outline: light-dark(#74777f, #8e9099);
+  --outline-variant: light-dark(#c4c6cf, #43474e);
+  --error: light-dark(#ba1a1a, #ffb4ab);
+  --on-error: light-dark(#ffffff, #690005);
+  --error-container: light-dark(#ffdad6, #93000a);
+  --on-error-container: light-dark(#93000a, #ffdad6);
+}
+.s-blue {
+  --seat: light-dark(#0062be, #9fc2ff);
+  --on-seat: light-dark(#ffffff, #212429);
+  --seat-land: light-dark(#b2cdff, #2e5083);
+}
+[data-accent="red"] {
+  --primary: light-dark(#904b3f, #ffb4a7);
+  --on-primary: light-dark(#ffffff, #561e16);
+  --primary-container: light-dark(#ffdad4, #73342a);
+  --on-primary-container: light-dark(#73342a, #ffdad4);
+  --secondary-container: light-dark(#ffdad4, #5d3f3a);
+  --on-secondary-container: light-dark(#5d3f3a, #ffdad4);
+  --tertiary-container: light-dark(#fbe0a6, #564419);
+  --on-tertiary-container: light-dark(#564419, #fbe0a6);
+  --surface: light-dark(#fff8f6, #1a1110);
+  --surface-container-low: light-dark(#fff0ee, #231918);
+  --surface-container: light-dark(#fceae7, #271d1c);
+  --surface-container-high: light-dark(#f7e4e1, #322826);
+  --surface-container-highest: light-dark(#f1dfdb, #3d3230);
+  --on-surface: light-dark(#231918, #f1dfdb);
+  --on-surface-variant: light-dark(#534341, #d8c2be);
+  --outline: light-dark(#857370, #a08c89);
+  --outline-variant: light-dark(#d8c2be, #534341);
+  --error: light-dark(#ba1a1a, #ffb4ab);
+  --on-error: light-dark(#ffffff, #690005);
+  --error-container: light-dark(#ffdad6, #93000a);
+  --on-error-container: light-dark(#93000a, #ffdad6);
+}
+.s-red {
+  --seat: light-dark(#b43625, #ffac9e);
+  --on-seat: light-dark(#ffffff, #2b2120);
+  --seat-land: light-dark(#ffbcb0, #84392d);
+}
+[data-accent="yellow"] {
+  --primary: light-dark(#7a580c, #edc06c);
+  --on-primary: light-dark(#ffffff, #412d00);
+  --primary-container: light-dark(#ffdea7, #5e4200);
+  --on-primary-container: light-dark(#5e4200, #ffdea7);
+  --secondary-container: light-dark(#f7dfbb, #54452a);
+  --on-secondary-container: light-dark(#54452a, #f7dfbb);
+  --tertiary-container: light-dark(#ceebc1, #354d2e);
+  --on-tertiary-container: light-dark(#354d2e, #ceebc1);
+  --surface: light-dark(#fff8f3, #17130b);
+  --surface-container-low: light-dark(#fdf2e5, #201b13);
+  --surface-container: light-dark(#f7ecdf, #241f17);
+  --surface-container-high: light-dark(#f1e7d9, #2f2921);
+  --surface-container-highest: light-dark(#ece1d4, #3a342b);
+  --on-surface: light-dark(#201b13, #ece1d4);
+  --on-surface-variant: light-dark(#4e4639, #d1c5b4);
+  --outline: light-dark(#807667, #9a8f80);
+  --outline-variant: light-dark(#d1c5b4, #4e4639);
+  --error: light-dark(#ba1a1a, #ffb4ab);
+  --on-error: light-dark(#ffffff, #690005);
+  --error-container: light-dark(#ffdad6, #93000a);
+  --on-error-container: light-dark(#93000a, #ffdad6);
+}
+.s-yellow {
+  --seat: light-dark(#825d00, #f7b621);
+  --on-seat: light-dark(#ffffff, #28231b);
+  --seat-land: light-dark(#f2c675, #694b01);
+}
+[data-accent="green"] {
+  --primary: light-dark(#38693c, #9ed49d);
+  --on-primary: light-dark(#ffffff, #043912);
+  --primary-container: light-dark(#b9f0b7, #205026);
+  --on-primary-container: light-dark(#205026, #b9f0b7);
+  --secondary-container: light-dark(#d5e8d0, #3a4b39);
+  --on-secondary-container: light-dark(#3a4b39, #d5e8d0);
+  --tertiary-container: light-dark(#bcebf2, #1f4d53);
+  --on-tertiary-container: light-dark(#1f4d53, #bcebf2);
+  --surface: light-dark(#f7fbf2, #101410);
+  --surface-container-low: light-dark(#f1f5ec, #181d18);
+  --surface-container: light-dark(#ebefe6, #1c211b);
+  --surface-container-high: light-dark(#e6e9e1, #272b26);
+  --surface-container-highest: light-dark(#e0e4db, #313630);
+  --on-surface: light-dark(#181d18, #e0e4db);
+  --on-surface-variant: light-dark(#424940, #c2c9bd);
+  --outline: light-dark(#72796f, #8c9388);
+  --outline-variant: light-dark(#c2c9bd, #424940);
+  --error: light-dark(#ba1a1a, #ffb4ab);
+  --on-error: light-dark(#ffffff, #690005);
+  --error-container: light-dark(#ffdad6, #93000a);
+  --on-error-container: light-dark(#93000a, #ffdad6);
+}
+.s-green {
+  --seat: light-dark(#277133, #86d388);
+  --on-seat: light-dark(#ffffff, #20251f);
+  --seat-land: light-dark(#add7a9, #335835);
+}
+[data-accent="purple"] {
+  --primary: light-dark(#745086, #e2b7f4);
+  --on-primary: light-dark(#ffffff, #432254);
+  --primary-container: light-dark(#f6d9ff, #5b396d);
+  --on-primary-container: light-dark(#5b396d, #f6d9ff);
+  --secondary-container: light-dark(#f0dcf4, #504255);
+  --on-secondary-container: light-dark(#504255, #f0dcf4);
+  --tertiary-container: light-dark(#ffdad9, #663b3b);
+  --on-tertiary-container: light-dark(#663b3b, #ffdad9);
+  --surface: light-dark(#fff7fc, #161217);
+  --surface-container-low: light-dark(#faf1f8, #1e1a1f);
+  --surface-container: light-dark(#f5ebf3, #221e24);
+  --surface-container-high: light-dark(#efe5ed, #2d282e);
+  --surface-container-highest: light-dark(#e9e0e7, #383339);
+  --on-surface: light-dark(#1e1a1f, #e9e0e7);
+  --on-surface-variant: light-dark(#4b444d, #cec3ce);
+  --outline: light-dark(#7d747e, #978e98);
+  --outline-variant: light-dark(#cec3ce, #4b444d);
+  --error: light-dark(#ba1a1a, #ffb4ab);
+  --on-error: light-dark(#ffffff, #690005);
+  --error-container: light-dark(#ffdad6, #93000a);
+  --on-error-container: light-dark(#93000a, #ffdad6);
+}
+.s-purple {
+  --seat: light-dark(#8747a8, #e5acff);
+  --on-seat: light-dark(#ffffff, #272228);
+  --seat-land: light-dark(#e7bdf8, #644375);
+}
+[data-accent="teal"] {
+  --primary: light-dark(#00696d, #80d4d8);
+  --on-primary: light-dark(#ffffff, #003739);
+  --primary-container: light-dark(#9cf1f4, #004f52);
+  --on-primary-container: light-dark(#004f52, #9cf1f4);
+  --secondary-container: light-dark(#cce8e9, #324b4c);
+  --on-secondary-container: light-dark(#324b4c, #cce8e9);
+  --tertiary-container: light-dark(#d5e3ff, #354763);
+  --on-tertiary-container: light-dark(#354763, #d5e3ff);
+  --surface: light-dark(#f4fbfa, #0e1415);
+  --surface-container-low: light-dark(#eff5f4, #161d1d);
+  --surface-container: light-dark(#e9efef, #1a2121);
+  --surface-container-high: light-dark(#e3e9e9, #252b2b);
+  --surface-container-highest: light-dark(#dde4e3, #303636);
+  --on-surface: light-dark(#161d1d, #dde4e3);
+  --on-surface-variant: light-dark(#3f4949, #bec8c8);
+  --outline: light-dark(#6f7979, #899393);
+  --outline-variant: light-dark(#bec8c8, #3f4949);
+  --error: light-dark(#ba1a1a, #ffb4ab);
+  --on-error: light-dark(#ffffff, #690005);
+  --error-container: light-dark(#ffdad6, #93000a);
+  --on-error-container: light-dark(#93000a, #ffdad6);
+}
+.s-teal {
+  --seat: light-dark(#006f72, #6cd0d4);
+  --on-seat: light-dark(#ffffff, #1e2525);
+  --seat-land: light-dark(#a4d5d7, #265759);
+}

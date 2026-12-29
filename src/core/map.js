@@ -5,6 +5,8 @@ const isNum = x => typeof x === 'number' && Number.isFinite(x)
 const isGrade = x => Number.isInteger(x) && x >= 0 && x <= 5
 const pair = (a, b) => [a, b].sort().join('|')
 const NAVY = ['submarine', 'carrier']
+/** 세력을 나타내는 색. 화면은 색마다 고유한 모양을 함께 쓴다. 시나리오가 정하지 않으면 이 순서대로 쓴다. */
+export const COLORS = ['blue', 'red', 'yellow', 'green', 'purple', 'teal']
 
 /** 기본 규칙 위에 맵이나 시나리오가 바꾼 값만 덮어쓴다. 없는 항목이나 다른 종류의 값은 거절한다. */
 export function mergeRules(base, change = {}, where = 'rules') {
@@ -108,6 +110,10 @@ function checkScenario(s, { land, sea, spans, rules, mapBan, errors }) {
       else for (const need of rules.tech[t].needs) if (!tech.includes(need)) errors.push(`${who}: "${t}"에는 "${need}"가 먼저 필요하다`)
     }
   }
+  const colors = s.factions.flatMap(f => f.color ?? [])
+  for (const c of colors) if (!COLORS.includes(c)) errors.push(`${at}: 색은 ${COLORS.join(', ')} 중 하나다 ("${c}")`)
+  if (new Set(colors).size !== colors.length) errors.push(`${at}: 두 세력의 색이 같다`)
+  if (colors.length && colors.length !== s.factions.length) errors.push(`${at}: 색은 모든 세력에 정하거나 모두 비운다`)
   for (const ends of s.bridgesDown ?? []) if (!Array.isArray(ends) || !spans.has(pair(...ends))) errors.push(`${at}: 없는 다리 "${ends}"`)
   try { mergeRules(rules, s.rules, `${at} rules`) } catch (e) { errors.push(e.message) }
 }

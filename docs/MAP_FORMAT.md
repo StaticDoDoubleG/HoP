@@ -14,6 +14,7 @@
 | 세력이 가질 수 없는 것 | `ban` | |
 | 권장 시나리오 | `scenarios` | |
 | 맵에 맞는 게임 속도 | `rules` | |
+| 지역 경계의 모양 | 별도 파일 | |
 
 가장 작은 맵은 지역 두 개와 연결 하나다. 나머지는 필요할 때 더한다.
 
@@ -104,9 +105,9 @@
   "rules": { "victory": { "share": 0.8 } },
   "bridgesDown": [["seoul", "gyeonggi"]],
   "factions": [
-    { "name": "북한", "capital": "pyongyang", "tech": ["artillery", "armor"], "ban": ["carrier"],
+    { "name": "북한", "color": "red", "capital": "pyongyang", "tech": ["artillery", "armor"], "ban": ["carrier"],
       "holds": { "pyongyang": 10, "hwangbuk": 12, "east-n": 1 } },
-    { "name": "남한", "capital": "seoul", "standby": "daejeon", "tech": ["signals"], "points": 10,
+    { "name": "남한", "color": "blue", "capital": "seoul", "standby": "daejeon", "tech": ["signals"], "points": 10,
       "holds": { "seoul": 14, "daejeon": 6 } }
   ]
 }]
@@ -116,6 +117,7 @@
 |---|---|---|
 | `holds` | ○ | 처음부터 가진 지역과 바다, 그곳의 병력. 적지 않은 곳은 중립이다 |
 | `capital` | ○ | 수도 |
+| `color` | | 세력색. `blue`, `red`, `yellow`, `green`, `purple`, `teal` 중 하나. 정하려면 모든 세력에 서로 다르게 적는다 |
 | `standby` | | 준비된 임시 수도 |
 | `tech`, `points` | | 처음부터 가진 기술과 연구 점수 |
 | `ban` | | 이 세력이 가질 수 없는 것 |
@@ -128,6 +130,28 @@
 
 `npm run check-map -- 맵이름`은 잘못된 등급, 중복된 연결, 끊긴 지역, 강이 아닌 곳의 다리, 두 세력이 함께 가진 지역, 순서가 맞지 않는 기술 등을 알려 준다.
 
-## 아직 정하지 않은 것
+경계 파일이 있으면 함께 검사한다. 화면에서 보려면 `npm start`를 실행하고 `http://localhost:5173/?map=맵이름`을 연다.
 
-지역 경계의 모양은 이 파일에 넣지 않는다. 엔진과 서버에는 필요 없고 용량이 크기 때문이다. 화면을 만들 때 별도 파일로 정한다. 맵을 배포하려면 자료의 출처와 이용 조건을 `note`에 남긴다.
+## 지역 경계 `hop-shape/1`
+
+경계의 모양은 `maps/맵이름.shape.json`에 따로 둔다. 규칙 엔진과 서버에는 필요 없고 용량이 크기 때문이다. **없어도 된다.** 경계 파일이 없거나 빠진 지역이 있으면 화면은 `at`을 기준으로 나눈 칸을 그린다. 그래서 구획과 가중치를 먼저 시험하고 경계는 나중에 그릴 수 있다.
+
+```json
+{
+  "format": "hop-shape/1", "map": "mini", "source": "직접 그림",
+  "backdrop": [[[2, -3], [5, -3], [5, 3], [2, 3]]],
+  "shapes": {
+    "west": [[[-1, -1], [0.5, -1], [0.5, 1], [-1, 1]]],
+    "east": [[[0.5, -1], [2, -1], [2, 1], [0.5, 1]]]
+  }
+}
+```
+
+| 항목 | 필수 | 뜻 |
+|---|---|---|
+| `map` | ○ | 맵의 `id` |
+| `source` | ○ | 자료의 출처와 이용 조건 |
+| `shapes` | ○ | 지역 id마다 고리의 목록. 고리는 점의 목록이고 좌표는 `at`과 같다. 섬과 구멍도 고리로 적는다 |
+| `backdrop` | | 게임에 쓰지 않는 주변 땅 |
+
+이웃한 지역은 경계의 점을 똑같이 써야 한다. 화면은 두 지역이 함께 쓰는 점을 찾아 강과 고개를 그린다.
