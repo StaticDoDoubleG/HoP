@@ -6,18 +6,21 @@ import { gridMap, loadMap, loadRules } from '../tools/load.js'
 const map = loadMap(), rules = loadRules()
 const finish = host => { let n = 0; while (host.tick()) assert.ok(++n < 50000, '게임이 끝나지 않는다'); return host.state }
 
-test('AI끼리 어떤 맵에서도 끝까지 간다', () => {
-  for (const m of [map, gridMap(6, 5), gridMap(10, 8)]) for (let seed = 1; seed <= 5; seed++) {
-    assert.equal(finish(new Host({ map: m, rules, seats: ['easy', 'normal', 'hard'], seed })).phase, 'over')
+test('AI끼리 어떤 맵과 설정에서도 끝까지 간다', () => {
+  const seats = ['easy', 'normal', 'hard']
+  for (const m of [map, gridMap(6, 5), gridMap(10, 8)]) for (const options of [{}, { tech: false }, { air: false }, { tech: false, air: false }]) {
+    for (let seed = 1; seed <= 3; seed++) assert.equal(finish(new Host({ map: m, rules, seats, seed, options })).phase, 'over')
   }
+  assert.equal(finish(new Host({ map, rules, seats: ['hard', 'normal'], options: { scenario: true } })).phase, 'over')
+  assert.throws(() => new Host({ map, rules, seats, options: { scenario: true } }), /세력 수/)
 })
 
 test('저장한 뒤 이어도 결과가 같다', () => {
-  const host = new Host({ map, rules, seats: ['normal', 'hard', 'easy'], seed: 9 })
+  const host = new Host({ map, rules, seats: ['normal', 'hard', 'easy'], seed: 9, options: { air: false } })
   for (let k = 0; k < 40; k++) host.tick()
   const saved = JSON.parse(JSON.stringify(host.save()))
   assert.deepEqual(finish(new Host({ map, rules, saved })), finish(host))
-  assert.throws(() => new Host({ map: { ...map, rev: 2 }, rules, saved }), /다른 맵/)
+  assert.throws(() => new Host({ map: { ...map, rev: 99 }, rules, saved }), /다른 맵/)
 })
 
 test('두 사람이 메시지만으로 한 판을 진행한다 (온라인 뼈대)', () => {
@@ -39,7 +42,7 @@ test('두 사람이 메시지만으로 한 판을 진행한다 (온라인 뼈대
   assert.equal(host.tick(), true, 'AI가 자기 차례를 진행한다')
   assert.equal(host.tick(), false, '사람 차례에는 멈춘다')
   assert.equal(last(0).view.phase, 'deploy')
-  assert.ok(inbox.flat().every(m => !JSON.stringify(m).includes('rng')), '난수가 새지 않는다')
+  assert.ok(inbox.flat().every(m => !JSON.stringify(m).includes('rng')), 'AI의 난수가 새지 않는다')
 
   host.setSeat(0, 'normal')
   host.setSeat(1, 'normal')

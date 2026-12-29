@@ -1,26 +1,22 @@
 {
-  "format": "hop-rules/1",
-  "id": "draft-1",
+  "format": "hop-rules/2",
+  "id": "draft-2",
   "victory": { "share": 0.5, "maxRounds": 40 },
-  "start": { "capitalTroops": 8, "minDistance": 4 },
-  "neutral": { "perWeight": 1 },
-  "recruit": { "perWeight": 0.5, "min": 3, "zoneRate": 0.25, "zoneTiers": [[0.6, 0.5], [1, 1]] },
+  "start": { "capitalTroops": 8, "neutralTroops": 2 },
+  "recruit": { "min": 3, "perRegion": 0.3, "perGrain": 0.25, "zoneTiers": [[0.6, 0.1], [1, 0.25]] },
+  "research": { "min": 1, "perIndustry": 0.25 },
   "ops": { "min": 2, "max": 4, "regionsPerOp": 60 },
   "march": { "reach": 3, "garrison": 1 },
-  "combat": { "baseOdds": 1.2 },
-  "terrain": {
-    "plain":    { "cost": 1, "odds": 1.0 },
-    "hill":     { "cost": 1, "odds": 0.85 },
-    "mountain": { "cost": 2, "odds": 0.7 },
-    "urban":    { "cost": 2, "odds": 0.8 },
-    "island":   { "cost": 1, "odds": 0.9 }
-  },
-  "link": {
-    "land":  { "cost": 0, "odds": 1.0 },
-    "river": { "cost": 1, "odds": 0.85 },
-    "pass":  { "cost": 1, "odds": 0.85 },
-    "sea":   { "cost": 2, "odds": 0.7 }
-  },
-  "supply": { "odds": 0.75 },
-  "capital": { "odds": 0.5, "fallKeep": 0.5 }
+  "combat": { "defense": 1.2, "capital": 1.25, "armor": 1.4, "artilleryOnHighland": 1.25, "airPerWing": 0.25, "airMax": 2, "carrier": 1.5 },
+  "bridge": { "rebuildTurns": 2 },
+  "air": { "range": 2, "industryPerWing": 12, "maxWings": 3 },
+  "command": { "afterFall": 1 },
+  "tech": {
+    "signals":   { "name": "통신",       "cost": 6,  "needs": [] },
+    "artillery": { "name": "화력",       "cost": 8,  "needs": [] },
+    "armor":     { "name": "기갑",       "cost": 12, "needs": [] },
+    "air":       { "name": "공군",       "cost": 14, "needs": ["signals"] },
+    "network":   { "name": "지휘 통신망", "cost": 14, "needs": ["signals"], "holdHighland": 1 },
+    "carrier":   { "name": "항모전단",    "cost": 16, "needs": ["air"] }
+  }
 }

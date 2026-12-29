@@ -5,15 +5,17 @@
 //                 { t: 'events', seq, events, view }        상태가 바뀔 때마다 모두에게
 //                 { t: 'reject', seq, reason }              잘못된 명령을 낸 사람에게만
 // seq는 상태 번호다. 옛 화면을 보고 낸 명령(두 번 누르기, 지연)은 번호가 달라 거절된다.
-import { compileMap } from '../core/map.js'
-import { apply, createGame, viewFor } from '../core/game.js'
-import { next } from '../core/rng.js'
+import { apply, createContext, createGame, viewFor } from '../core/game.js'
 import { decide } from '../ai/ai.js'
+import { next } from '../ai/rng.js'
 
 export class Host {
-  /** seats: ['human', 'easy' | 'normal' | 'hard', ...] */
-  constructor({ map, rules, seats, seed, saved }) {
-    this.ctx = { map: compileMap(map, rules), rules }
+  /**
+   * seats: ['human', 'easy' | 'normal' | 'hard', ...]. 시나리오를 켜면 시나리오의 세력 수와 같아야 한다.
+   * options: { tech, air, scenario }. seed는 AI의 판단에만 쓰인다.
+   */
+  constructor({ map, rules, seats, seed = 1, options, saved }) {
+    this.ctx = createContext({ map, rules, options: saved ? saved.state.options : options })
     this.links = new Map()
     if (saved) {
       if (saved.state.map !== `${map.id}@${map.rev}` || saved.state.rules !== rules.id) throw new Error('다른 맵이나 규칙의 저장이다')
@@ -22,7 +24,7 @@ export class Host {
       this.seats = [...seats]
       this.seq = 0
       this.ai = { rng: (seed ^ 0x5bd1e995) >>> 0 }
-      this.state = createGame(this.ctx, { seats: seats.length, seed })
+      this.state = createGame(this.ctx, { seats: seats.length })
     }
   }
 
