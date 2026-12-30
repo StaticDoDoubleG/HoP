@@ -318,6 +318,27 @@ test('비행단을 두고 빼며, 땅과 기술이 바뀌면 함께 맞춘다', 
   fine(one.map)
 })
 
+test('연구 거점과 항공유를 정한다', () => {
+  const map = structuredClone(field), hub = id => map.regions.find(r => r.id === id).hub, [f] = map.scenarios[0].factions
+  edit.setHub(map, ['home', 'hill'], 'armor', true)
+  edit.setHub(map, ['home'], 'air', true)
+  edit.setHub(map, ['home'], 'armor', true)
+  edit.setHub(map, ['plain'], 'armor', false)
+  assert.deepEqual([hub('home'), hub('hill'), hub('plain')], [['air', 'armor'], ['armor'], undefined])
+  fine(map)
+  edit.setHub(map, ['hill'], 'armor', false)
+  assert.equal('hub' in map.regions.find(r => r.id === 'hill'), false)
+  // 합치면 분야도 합친다.
+  edit.setHub(map, ['hill'], 'signals', true)
+  edit.mergeRegions(map, null, ['home', 'hill'], 'hill')
+  assert.deepEqual([...hub('hill')].sort(), ['air', 'armor', 'signals'])
+  edit.setFuel(f, 0)
+  assert.equal(f.fuel, 0)
+  fine(map)
+  edit.setFuel(f, null)
+  assert.equal('fuel' in f, false)
+})
+
 test('규칙은 바꾼 값만 적는다', () => {
   const map = structuredClone(field)
   edit.setRule(map, 'march.reach', 4, rules.march.reach)

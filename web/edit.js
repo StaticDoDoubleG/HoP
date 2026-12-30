@@ -29,7 +29,7 @@ function drop(f, id) {
 
 /**
  * 여러 지역을 keep 하나로 합치고 새 경계를 돌려준다. 이름과 등급은 keep의 것을 쓴다.
- * 바깥 이웃과는 가장 건너기 쉬운 길로 잇고, 병력은 더하고 비행단은 하나만 남긴다. 한 이웃과 다리가 여럿이면 하나만 남기고, 모두 끊긴 시나리오에서만 끊는다. 두 세력이 나눠 가진 곳은 수도가 있거나 더 많이 가진 쪽이 갖는다.
+ * 바깥 이웃과는 가장 건너기 쉬운 길로 잇고, 병력과 연구 거점은 더하고 비행단은 하나만 남긴다. 한 이웃과 다리가 여럿이면 하나만 남기고, 모두 끊긴 시나리오에서만 끊는다. 두 세력이 나눠 가진 곳은 수도가 있거나 더 많이 가진 쪽이 갖는다.
  */
 export function mergeRegions(map, shape, ids, keep = ids[0]) {
   const all = new Set(ids), ways = new Map(), ease = ['land', 'river', 'pass']
@@ -45,7 +45,9 @@ export function mergeRegions(map, shape, ids, keep = ids[0]) {
     return { s, f, troops: f && parts[best].reduce((n, id) => n + f.holds[id], 0), capital: f && all.has(f.capital), standby: f && all.has(f.standby), wing: f?.wings?.some(id => all.has(id)), down: [...spans].filter(([, list]) => list.every(b => (s.bridgesDown ?? []).some(e => joins(e, ...b.between)))).map(([out]) => out) }
   })
   for (const id of ids) forget(map, id)
+  const hubs = new Set(map.regions.filter(r => all.has(r.id)).flatMap(r => r.hub ?? []))
   map.regions = map.regions.filter(r => r.id === keep || !all.has(r.id))
+  for (const tech of hubs) setHub(map, [keep], tech, true)
   for (const [out, type] of ways) map.links.push(type === 'land' ? [keep, out] : [keep, out, type])
   for (const [out, [b]] of spans) map.bridges.push({ ...b, between: [keep, out] })
   for (const { s, f, troops, capital, standby, wing, down } of wars) {
@@ -76,6 +78,14 @@ export function removeRegions(map, shape, ids) {
 /** 등급을 바꾼다. value가 null이면 지방의 등급을 따른다. */
 export function setGrade(map, ids, key, value) {
   for (const r of map.regions) if (ids.includes(r.id)) { if (value === null && map.zones?.some(z => z.id === r.zone && z[key] !== undefined)) delete r[key]; else if (value !== null) r[key] = value }
+}
+
+/** 지역이 맡는 연구 분야를 더하거나 뺀다. tech는 기술 id다. */
+export function setHub(map, ids, tech, on) {
+  for (const r of map.regions) if (ids.includes(r.id)) {
+    r.hub = [...(r.hub ?? []).filter(x => x !== tech), ...(on ? [tech] : [])]
+    trim(r, 'hub')
+  }
 }
 
 /** 지방에 넣는다. zone이 null이면 지방에서 빼고, 물려받던 등급을 지역에 적어 둔다. */
@@ -214,6 +224,9 @@ export function setWing(f, id, on) {
   f.wings = [...(f.wings ?? []).filter(x => x !== id), ...(on ? [id] : [])]
   trim(f, 'wings')
 }
+
+/** 한 턴에 띄울 수 있는 편대 수를 정한다. null이면 제한이 없고, 0이면 뜨지 못한다. */
+export function setFuel(f, count) { if (count === null) delete f.fuel; else f.fuel = count }
 
 /**
  * 시작 기술의 단계를 정한다. 0이면 뺀다. 먼저 필요한 기술은 1단계로 함께 넣고, 이 기술이 있어야 하는 기술은 함께 뺀다.
