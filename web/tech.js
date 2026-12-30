@@ -11,7 +11,7 @@ const items = {
   highland: [1, (was, now) => `고지 전투력 ${from(was, now, '배')}`],
   sea: [1, (was, now) => `깊은 바다 전투력 ${from(was, now, '배')}`],
   wings: [0, (was, now) => `비행단 ${now ? from(was || null, now, '개') : was ? `${was}개${ARROW}산업만큼` : '산업만큼'}`],
-  strike: [1, (was, now) => `공습 피해 ${from(was, now, '배')}`],
+  strike: [1, (was, now) => `폭격 피해 ${from(was, now, '배')}`],
   range: [0, (was, now) => `거리 ${plus(was, now, '칸')}`],
   afterFall: [0, (was, now) => `수도를 옮긴 뒤 통제 ${plus(was, now, '칸')}`],
   free: [0, () => '수도를 잃거나 길이 끊겨도 모두 통제']
@@ -19,7 +19,7 @@ const items = {
 /** 0이 '제한 없음'인 항목 */
 const LIMITS = ['wings']
 /** 단계의 숫자와 상관없이 1단계부터 할 수 있는 일 */
-const opens = { signals: '고지와 고개 점령', artillery: '고지와 고개 점령', air: '가까운 적 공습', carrier: '깊은 바다에 비행단 배치' }
+const opens = { signals: '고지와 고개 점령', artillery: '고지와 고개 점령', air: '가까운 적 폭격', carrier: '깊은 바다에 비행단 배치' }
 
 /**
  * 한 기술의 단계가 was에서 now로 오를 때 달라지는 점. was가 0이면 새로 생기는 효과를 모두 적는다.

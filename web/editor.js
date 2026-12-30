@@ -16,7 +16,7 @@ const RULES = [
   ['start.capitalTroops', '수도의 첫 병력', { min: 1 }], ['start.neutralTroops', '중립 병력', {}], ['start.lateTroops', '후공이 더 받는 병력', {}],
   ['recruit.min', '최소 충원', { min: 1 }], ['recruit.perRegion', '지역마다 충원', { step: 0.01 }], ['recruit.perGrain', '곡창 1등급마다 충원', { step: 0.01 }], ['research.perIndustry', '산업 1등급마다 연구', { step: 0.01 }],
   ['march.reach', '내 땅에서 옮기는 칸', { min: 1 }], ['march.garrison', '남기는 병력', { min: 1 }],
-  ['air.strike', '공습 한 번의 피해', { min: 0.5, step: 0.5 }], ['air.intercept', '요격당한 공습의 피해(%)', { percent: true, min: 1, max: 100 }], ['air.range', '비행단이 닿는 칸', {}], ['air.industryPerWing', '비행단마다 필요한 산업', { min: 1 }], ['air.maxWings', '최대 비행단(0은 제한 없음)', {}],
+  ['air.strike', '폭격 한 번의 병력 피해', { min: 0.5, step: 0.5 }], ['air.intercept', '요격당한 폭격의 피해(%)', { percent: true, min: 1, max: 100 }], ['air.range', '비행단이 닿는 칸', {}], ['air.industryPerWing', '비행단마다 필요한 산업', { min: 1 }], ['air.maxWings', '최대 비행단(0은 제한 없음)', {}],
   ['bridge.rebuildTurns', '다리 복구 턴', { min: 1 }], ['command.afterFall', '수도를 옮긴 뒤 통제 칸', {}]
 ]
 
@@ -361,7 +361,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
     ] }
   }
 
-  const moreRules = () => ({ id: 'more', type: 'rows', pick: () => go({ rules: true })(), items: [{ name: '규칙', sub: '충원, 공습, 승리 조건', end: 'next' }] })
+  const moreRules = () => ({ id: 'more', type: 'rows', pick: () => go({ rules: true })(), items: [{ name: '규칙', sub: '충원, 폭격, 승리 조건', end: 'next' }] })
   /** 덮어쓸 규칙. owner는 맵이나 시나리오를, base는 비워 두었을 때의 값을 돌려준다. */
   function rulesPanel(owner, text, base) {
     return { title: '규칙', text, fields: RULES.map(([path, label, { percent, ...limits }]) => {
