@@ -4,7 +4,7 @@ import { COLORS, mergeRules, pickScenario, sketchMap, startTech } from '../src/c
 import * as ops from './edit.js'
 import { exportMap, rename } from './library.js'
 import { $, aside, esc, form, group, head, josa, main } from './panel.js'
-import { banned } from './tech.js'
+import { banned, holds } from './tech.js'
 import { colorName } from './theme.js'
 
 const TABS = [['region', '지역'], ['link', '연결'], ['sea', '바다'], ['war', '시나리오'], ['map', '맵']]
@@ -14,16 +14,16 @@ const DEPTH = [['', '막힘'], ['submarine', '잠수함'], ['carrier', '항모']
 const RULES = [
   ['victory.share', '이기는 땅(%)', { percent: true, min: 1, max: 100 }], ['victory.maxRounds', '라운드 제한', { min: 1 }],
   ['start.capitalTroops', '수도의 첫 병력', { min: 1 }], ['start.neutralTroops', '중립 병력', {}], ['start.lateTroops', '후공이 더 받는 병력', {}],
-  ['recruit.min', '최소 충원', { min: 1 }], ['recruit.perRegion', '지역마다 충원', { step: 0.01 }], ['recruit.perGrain', '곡창 1등급마다 충원', { step: 0.01 }], ['research.perIndustry', '산업 1등급마다 연구', { step: 0.01 }],
+  ['recruit.min', '최소 충원', { min: 1 }], ['recruit.perRegion', '지역마다 충원', { step: 0.01 }], ['recruit.perGrain', '곡창 1등급마다 충원', { step: 0.01 }], ['research.perIndustry', '산업 1등급마다 연구', { step: 0.01 }], ['research.hub', '거점마다 연구 할인(%)', { percent: true, max: 100 }],
   ['march.reach', '내 땅에서 옮기는 칸', { min: 1 }], ['march.garrison', '남기는 병력', { min: 1 }],
-  ['air.strike', '폭격 한 번의 병력 피해', { min: 0.5, step: 0.5 }], ['air.refill', '한 턴에 채우는 비행기', {}], ['air.range', '비행단이 닿는 칸', {}], ['air.industryPerWing', '비행단마다 필요한 산업', { min: 1 }], ['air.maxWings', '최대 비행단(0은 제한 없음)', {}],
+  ['air.strike', '한 편대의 병력 피해', { min: 0.5, step: 0.5 }], ['air.range', '편대가 닿는 칸', {}], ['air.refill', '한 턴에 채우는 비행기', {}], ['air.kill', '공중전 격추율(%)', { percent: true, max: 100 }], ['air.industryPerWing', '비행단마다 필요한 산업', { min: 1 }], ['air.maxWings', '최대 비행단(0은 제한 없음)', {}],
   ['bridge.rebuildTurns', '다리 복구 턴', { min: 1 }], ['command.afterFall', '수도를 옮긴 뒤 통제 칸', {}]
 ]
 
 /** look은 지도에 쓰는 색, leave는 편집을 마쳤을 때, play는 편집 중인 시나리오로 시험 플레이를 시작할 때 부른다. */
 export function createEditor({ map, rules, library, look, accent, redraw, leave, play }) {
   let doc = null, sketch = null, past = [], later = [], last = null, touched = false, wrong = null, timer = 0, note = '', bad = false, strokes = 0, stroke = null, seen = ''
-  const fresh = () => ({ tab: 'region', view: 'zone', zone: null, picks: [], many: false, a: null, b: null, sea: null, war: null, seat: null, spot: null, mode: null, erase: false, troops: 2, whole: false, rules: null })
+  const fresh = () => ({ tab: 'region', view: 'zone', zone: null, picks: [], many: false, a: null, b: null, sea: null, war: null, seat: null, spot: null, mode: null, erase: false, troops: 2, whole: false, rules: null, cap: false })
   let at = fresh()
 
   const index = id => sketch.index.get(id), node = id => sketch.nodes[index(id)], zoneOf = id => doc.map.zones?.find(z => z.id === id), region = id => doc.map.regions.find(r => r.id === id)
@@ -58,6 +58,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
     if (!wars().some(s => s.id === at.war)) at.war = null
     if (!at.war) at.spot = null
     if (at.tab === 'war' && !at.war) at.rules = null
+    if (at.seat === null) at.cap = false
     if (!at.war || !war().factions[at.seat]) at.seat = null
     if (at.mode === 'zone' && !at.zone || at.mode === 'coast' && !at.sea || at.mode === 'give' && at.seat === null || at.mode === 'move' && !at.sea && !at.picks.length) at.mode = null
     clearTimeout(timer)
@@ -158,6 +159,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
     else if (at.tab === 'link' && at.a) { if (at.b) at.b = null; else at.a = null }
     else if (at.tab === 'sea' && at.sea) at.sea = null
     else if (at.tab === 'war' && at.spot) at.spot = null
+    else if (at.tab === 'war' && at.cap) at.cap = false
     else if (at.tab === 'war' && at.seat !== null) at.seat = null
     else if (at.rules) at.rules = null
     else if (at.tab === 'war' && at.war) at.war = null
@@ -238,6 +240,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
           grade('grain', '곡창'), grade('industry', '산업'),
           { id: 'garrison', type: 'number', label: '중립 병력', value: all(r => r.garrison), hint: all(r => r.garrison ?? '') === undefined ? '여러 값' : `기본 ${ruleNow('start.neutralTroops')}`, set: v => change(x => { for (const r of x.regions) if (ids.includes(r.id)) { if (v === null) delete r.garrison; else r.garrison = v } }, `garrison ${key}`) },
           { id: 'highland', type: 'switch', label: '고지', sub: '통신이나 화력 기술이 있어야 점령합니다', value: list.every(r => r.highland), set: on => change(x => { for (const r of x.regions) if (ids.includes(r.id)) { if (on) r.highland = true; else delete r.highland } }) },
+          { id: 'hub', type: 'chips', label: '연구 거점', items: Object.entries(rules.tech).map(([id, t]) => { const on = list.every(r => r.hub?.includes(id)); return { label: t.name, on, run: () => change(x => ops.setHub(x, ids, id, !on)) } }) },
           { id: 'acts', type: 'chips', items: [chip('select', '함께 고르기', go({ many: !at.many, picks: at.many ? ids.slice(0, 1) : ids }), at.many), ...one ? [chip('move', '표시 위치 옮기기', go({ mode: 'move' }))] : [chip('merge', '합치기', () => { at.many = false; at.picks = [ids[0]]; change(x => ops.mergeRegions(x, doc.shape, ids, ids[0])) })],
             ...m.regions.length - ids.length > 1 ? [chip('delete', '맵에서 빼기', () => { at.many = false; at.picks = []; change(x => ops.removeRegions(x, doc.shape, ids)) })] : []] }
         ]
@@ -328,8 +331,10 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
     ] }
   }
   function seatPanel(s) {
-    const m = doc.map, k = at.seat, f = s.factions[k], me = x => war(x).factions[k], own = Object.keys(f.holds).filter(id => !node(id).sea), bans = [...(m.ban ?? []), ...(f.ban ?? [])]
-    const now = rulesNow(s), all = Object.entries(now.tech), tech = startTech(f), capital = f.capital && node(f.capital).name
+    const k = at.seat, f = s.factions[k], me = x => war(x).factions[k], own = Object.keys(f.holds).filter(id => !node(id).sea)
+    const now = rulesNow(s), all = Object.entries(now.tech), tech = startTech(f)
+    if (at.cap) return capPanel(f, now, me)
+    const capital = f.capital && node(f.capital).name
     return { title: f.name, text: own.length ? `지역 ${own.length}곳${capital ? `, 수도 ${capital}` : ''}` : '영토를 칠하면 처음 칠한 곳이 수도가 됩니다', fields: [
       { id: 'acts', type: 'chips', items: [chip('brush', '영토 칠하기', go({ mode: 'give', erase: false })), ...s.factions.length > 2 ? [chip('delete', '세력 지우기', () => { at.seat = null; change(x => war(x).factions.splice(k, 1)) })] : []] },
       { id: 'name', type: 'text', label: '이름', value: f.name, set: v => change(x => { me(x).name = v }, `seat ${s.id} ${k}`) },
@@ -337,7 +342,8 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
       { id: 'tech', type: 'title', label: '시작 기술' },
       ...all.map(([id, t]) => techField(id, t, tech[id] ?? 0, me, now)),
       { id: 'points', type: 'number', label: '연구 점수', value: f.points ?? null, hint: '0', set: v => change(x => { if (v) me(x).points = v; else delete me(x).points }, `points ${s.id} ${k}`) },
-      { id: 'ban', type: 'chips', label: '쓸 수 없는 것', items: [...all.map(([id, t]) => [id, t.name]), ['navy', '해군']].filter(([id]) => !m.ban?.includes(id)).map(([id, name]) => ({ label: name, on: bans.includes(id), run: () => change(x => ops.setBan(x, me(x), id, !bans.includes(id), rules)) })) }
+      { id: 'fuel', type: 'number', label: '한 턴에 띄울 편대', value: f.fuel ?? null, hint: '제한 없음', set: v => change(x => ops.setFuel(me(x), v), `fuel ${s.id} ${k}`) },
+      { id: 'cap', type: 'rows', pick: () => go({ cap: true })(), items: [{ name: '연구 한계', sub: [f.ban?.length && `금지 ${f.ban.length}`, f.limit && `한계 ${Object.keys(f.limit).length}`].filter(Boolean).join(', ') || '모두 끝까지 연구합니다', end: 'next' }] }
     ] }
   }
   /** 맵과 시나리오가 덮어쓴 규칙. 틀린 규칙은 '고칠 곳'에서 따로 알리므로 여기서는 기본 규칙을 쓴다. */
@@ -346,7 +352,21 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
   function techField(id, t, now, me, rules) {
     const ban = doc.map.ban ?? [], shut = banned(id, rules.tech, { bans: ban, map: ban })
     const levels = t.levels.map((_, n) => [n + 1, n + 1]).filter(([n]) => !shut || !now || n === now)
-    return { id: `tech-${id}`, type: 'group', label: t.name, sub: shut ?? '', off: !!shut && !now, items: [[0, '없음'], ...levels], value: now, set: n => change(x => ops.setTech(me(x), id, n, rules)) }
+    return { id: `tech-${id}`, type: 'group', label: t.name, sub: shut ?? (id === 'airdef' ? holds(id, t, now, rules.air.kinds) : ''), off: !!shut && !now, items: [[0, '없음'], ...levels], value: now, set: n => change(x => ops.setTech(me(x), id, n, rules)) }
+  }
+  /** 세력마다 기술을 어디까지 연구할 수 있는지. 0이면 금지고, 마지막 단계면 제한이 없다. */
+  function capPanel(f, rules, me) {
+    const ban = doc.map.ban ?? []
+    return { title: `${f.name}의 연구 한계`, text: '마지막 단계를 고르면 끝까지 연구합니다', fields: [
+      ...Object.entries(rules.tech).map(([id, t]) => {
+        const shut = banned(id, rules.tech, { bans: ban, map: ban }), top = t.levels.length
+        return { id: `tech-${id}`, type: 'group', label: t.name, sub: shut ?? '', off: !!shut, items: [[0, '금지'], ...t.levels.map((_, n) => [n + 1, n + 1])], value: shut || f.ban?.includes(id) ? 0 : f.limit?.[id] ?? top, set: n => change(x => {
+          ops.setBan(x, me(x), id, !n, rules)
+          if (n) ops.setLimit(me(x), id, n, rules)
+        }) }
+      }),
+      ...ban.includes('navy') ? [] : [{ id: 'navy', type: 'switch', label: '해군', sub: '끄면 바다로 나가지 못합니다', value: !f.ban?.includes('navy'), set: on => change(x => ops.setBan(x, me(x), 'navy', !on, rules)) }]
+    ] }
   }
   function spotPanel(s) {
     const id = at.spot, k = s.factions.findIndex(f => Object.hasOwn(f.holds, id)), f = s.factions[k], owner = [['', '중립'], ...s.factions.map((x, i) => [String(i), x.name])]
@@ -384,7 +404,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
   }
   /** 고칠 곳으로 데려간다. */
   function visit({ ids, scenario, seat = null }) {
-    if (scenario !== undefined) return go({ tab: 'war', war: scenario, seat, spot: null, mode: null, rules: null })()
+    if (scenario !== undefined) return go({ tab: 'war', war: scenario, seat, spot: null, mode: null, rules: null, cap: false })()
     if (!ids) return
     go({ tab: 'link', a: ids[0], b: null, mode: null })()
     // 외딴 바다만 비추면 어디인지 알 수 없으므로 전체를 보여 준다.
@@ -394,7 +414,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
   function draw() {
     const { title, text, fields } = panel(), wrongs = faults().length
     // 다른 것을 고르면 처음부터 보여 준다. 여러 곳을 고르는 동안에는 보던 자리를 지킨다.
-    const now = [at.tab, at.zone, at.picks.length === 1 ? at.picks[0] : at.many, at.a, at.b, at.sea, at.war, at.seat, at.spot, at.mode, at.rules].join()
+    const now = [at.tab, at.zone, at.picks.length === 1 ? at.picks[0] : at.many, at.a, at.b, at.sea, at.war, at.seat, at.spot, at.mode, at.rules, at.cap].join()
     if (now !== seen) { seen = now; $('content').scrollTop = 0 }
     group('tabs', TABS, at.tab)
     $('undo').disabled = !past.length
@@ -408,7 +428,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
     else main({ label: '시험 플레이', run: async () => { const next = touched ? await seal() : doc; play(next, war(next.map)) } })
   }
 
-  $('tabs').addEventListener('change', e => { e.stopPropagation(); Object.assign(at, { tab: e.target.value, mode: null, many: false, rules: null }); if (at.tab === 'war' && wars().length === 1) at.war = wars()[0].id; note = ''; redraw() })
+  $('tabs').addEventListener('change', e => { e.stopPropagation(); Object.assign(at, { tab: e.target.value, mode: null, many: false, rules: null, cap: false }); if (at.tab === 'war' && wars().length === 1) at.war = wars()[0].id; note = ''; redraw() })
   $('undo').addEventListener('click', undo)
   $('redo').addEventListener('click', redo)
   document.addEventListener('visibilitychange', () => { if (document.hidden) save() })

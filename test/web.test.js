@@ -93,19 +93,22 @@ test('찾은 길은 모두 엔진의 진격 계획과 같고, 금방 찾는다',
 
 test('연구 화면은 다음 단계에서 달라지는 점만 적는다', () => {
   const plain = text => text.replaceAll('\u00a0', ' ')
-  const air = { levels: [{ cost: 1, wings: 3, strike: 1.5 }, { cost: 1, wings: 6, strike: 1.5, range: 1 }, { cost: 1, wings: 0, strike: 1.5, range: 3 }] }
-  assert.equal(plain(gains('air', air, 0, 1)), '가까운 적 폭격, 비행단 3개, 폭격 피해 1.5배')
-  assert.equal(plain(gains('air', air, 1, 2)), '비행단 3 → 6개, 거리 +1칸')
-  assert.equal(plain(gains('air', air, 2, 3)), '비행단 6개 → 산업만큼, 거리 +2칸')
-  assert.equal(plain(holds('air', air, 3)), '가까운 적 폭격, 비행단 산업만큼, 폭격 피해 1.5배, 거리 +3칸')
-  assert.equal(holds('air', air, 0), '')
-  assert.equal(plain(gains('air', { levels: [{ cost: 1, strike: 1.5 }, { cost: 1, strike: 2 }] }, 1, 2)), '폭격 피해 1.5 → 2배')
+  const kinds = { low: { name: '저고도 폭격' }, mid: { name: '중고도 폭격' }, stealth: { name: '스텔스' } }
+  const air = { levels: [{ cost: 1, wings: 3, flights: 1, kinds: ['low'] }, { cost: 1, wings: 6, flights: 1, kinds: ['low', 'mid'] }, { cost: 1, wings: 0, flights: 2, kinds: ['low', 'mid', 'stealth'] }] }
+  assert.equal(plain(gains('air', air, 0, 1, kinds)), '비행단 3개, 비행단마다 1편대, 저고도 폭격')
+  assert.equal(plain(gains('air', air, 1, 2, kinds)), '비행단 3 → 6개, 중고도 폭격')
+  assert.equal(plain(gains('air', air, 2, 3, kinds)), '비행단 6개 → 산업만큼, 비행단마다 1 → 2편대, 스텔스')
+  assert.equal(plain(holds('air', air, 3, kinds)), '비행단 산업만큼, 비행단마다 2편대, 저고도 폭격, 중고도 폭격, 스텔스')
+  assert.equal(holds('air', air, 0, kinds), '')
+  const airdef = { levels: [{ cost: 1, block: { low: 0.5 } }, { cost: 1, block: { low: 0.75, mid: 0.5 } }, { cost: 1, block: { low: 0.75, mid: 0.75 } }] }
+  assert.equal(gains('airdef', airdef, 1, 2, kinds), '저고도 75%, 중고도 50% 피해 감소')
+  assert.equal(gains('airdef', airdef, 2, 3, kinds), '중고도 75% 피해 감소')
   const network = { levels: [{ cost: 1, afterFall: 3 }, { cost: 1, free: 1 }] }
   assert.equal(gains('network', network, 1, 2), '수도를 잃거나 길이 끊겨도 모두 통제')
 })
 
 test('규칙에 있는 단계마다 달라지는 점이 있고, 금지된 까닭을 알려 준다', () => {
-  for (const [id, t] of Object.entries(rules.tech)) t.levels.forEach((_, n) => assert.ok(gains(id, t, n, n + 1) && gains(id, t, n, n + 1) !== '달라지는 점 없음', `${t.name} ${n + 1}단계`))
+  for (const [id, t] of Object.entries(rules.tech)) t.levels.forEach((_, n) => assert.ok(gains(id, t, n, n + 1, rules.air.kinds) && gains(id, t, n, n + 1, rules.air.kinds) !== '달라지는 점 없음', `${t.name} ${n + 1}단계`))
   assert.equal(banned('air', rules.tech, { bans: ['air'], map: ['air'] }), '이 맵에서는 쓸 수 없습니다')
   assert.equal(banned('air', rules.tech, { bans: ['air'], map: [] }), '이 시나리오에서는 쓸 수 없습니다')
   assert.match(banned('carrier', rules.tech, { bans: ['air'], map: [] }), /^공군 기술을 쓸 수 없어/)
