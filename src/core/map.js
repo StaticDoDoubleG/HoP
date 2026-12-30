@@ -69,8 +69,9 @@ const EFFECTS = {
 }
 /** 비행 편대의 종류에 적을 수 있는 항목. name과 strike는 꼭 적는다. */
 const KIND = { name: [isText, '이름을 적어야 합니다'], strike: POSITIVE, range: COUNT, spread: COUNT, hidden: FLAG }
-/** 그 기술에서만 쓰는 효과. 다른 기술에 적으면 게임에서 아무 일도 하지 않는다. */
-const ONLY = { wings: 'air', flights: 'air', score: 'air', kinds: 'air', block: 'airdef' }
+/** 그 기술에서만 쓰는 효과. 다른 기술에 적으면 게임에서 아무 일도 하지 않는다. 여기 없는 효과는 공군과 방공망이 아닌 모든 기술에서 쓴다. */
+const ONLY = { wings: 'air', flights: 'air', score: 'air', kinds: 'air', block: 'airdef' }, COMMON = ['cost', 'note', 'name', 'perks']
+const idle = (id, key) => Object.hasOwn(ONLY, key) ? ONLY[key] !== id : !COMMON.includes(key) && Object.values(ONLY).includes(id)
 export const MAX_LEVEL = 5
 
 /** 단계에 적은 효과 하나가 왜 틀렸는지. kinds는 비행 편대의 종류다. */
@@ -123,7 +124,7 @@ function applyRules(base, change, at, errors, warnings) {
     errors.push(...wrong)
     if (wrong.length) return base
     for (const id of Object.keys(change?.tech ?? {})) if (change.tech[id].levels) rules.tech[id].levels.forEach((level, i) => {
-      for (const key of Object.keys(level)) if (Object.hasOwn(ONLY, key) && ONLY[key] !== id) warnings.push(`${at}: ${rules.tech[id].name} ${i + 1}단계의 "${key}" 효과는 쓰이지 않습니다`)
+      for (const key of Object.keys(level)) if (idle(id, key)) warnings.push(`${at}: ${rules.tech[id].name} ${i + 1}단계의 "${key}" 효과는 쓰이지 않습니다`)
     })
     return rules
   } catch (e) {
