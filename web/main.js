@@ -57,9 +57,9 @@ const screen = () => document.body.dataset.screen, at = (...names) => names.incl
 /**
  * 화면에서만 쓰는 상태: 고른 곳, 진격 경로, 병력, 고른 행동.
  * placing은 새 비행단을 지을 곳을 고르는 중인지, kind는 직접 고른 편대 종류(없으면 가장 알맞은 것), hit는 방금 친 곳, lead는 그곳을 치는 주 버튼(폭격, 포격, 미사일),
- * joint는 합동 공격을 고르는 중일 때의 { to, out }(out은 뺀 부대), dropping은 작전 중에 남은 충원을 놓는 중인지, order는 연구 화면의 순서, began은 지금 차례가 시작된 때다.
+ * joint는 합동 공격을 고르는 중일 때의 { to, out }(out은 뺀 부대), dropping은 작전 중에 남은 충원을 놓는 중인지, order는 연구 화면의 순서, began은 지금 차례가 시작된 때, arrive는 내 턴이 막 시작됐는지다.
  */
-const ui = { sel: null, path: null, troops: 1, fill: 100, action: null, moving: false, filling: false, placing: false, kind: null, hit: null, lead: null, joint: null, dropping: false, order: null, began: 0, panel: false, note: '', news: '', lost: [], hurry: false, home: null }
+const ui = { sel: null, path: null, troops: 1, fill: 100, action: null, moving: false, filling: false, placing: false, kind: null, hit: null, lead: null, joint: null, dropping: false, order: null, began: 0, panel: false, note: '', news: '', lost: [], hurry: false, home: null, arrive: false }
 const clear = () => Object.assign(ui, { sel: null, path: null, action: null, moving: false, filling: false, placing: false, kind: null, hit: null, joint: null, dropping: false, note: '' })
 
 map = createMap($('map'), {
@@ -109,7 +109,7 @@ function start(saved, test = false) {
   host = new Host({ map: doc.map, rules, options: ctx.options, seed: Date.now() >>> 0, saved: saved?.game, seats: Array.from({ length: count }, (_, i) => i === me ? 'human' : level) })
   ctx = host.ctx
   clear()
-  Object.assign(ui, { panel: false, news: '', lost: [], hurry: false, home: null })
+  Object.assign(ui, { panel: false, news: '', lost: [], hurry: false, home: null, arrive: false })
   host.join(me, receive)
   prepare()
   document.body.dataset.screen = 'game'
@@ -127,7 +127,11 @@ function loop() {
     ui.hurry = false
     if (host && view.phase === 'over') requestAnimationFrame(() => { inset(); map.fit({ smooth: true }) })
     if (host && !trial) store.set('hop-save', view.phase === 'over' ? null : { me, color: settings.color, game: host.save() })
-    return render()
+    render()
+    // 상대 차례 동안 지도를 옮겼어도 내 턴에 고른 곳이 보이게 한다.
+    if (ui.arrive && host && ui.sel !== null) requestAnimationFrame(() => { inset(); if (ui.sel !== null) map.reveal(ui.sel) })
+    ui.arrive = false
+    return
   }
   // 하나씩 보여 주되 갈수록 빨라져서 한 세력의 차례가 PACE를 넘지 않는다.
   const now = performance.now(), left = PACE - (now - ui.began), fast = ui.hurry || left < 300, seat = view.turn
@@ -164,9 +168,11 @@ function happen(e) {
   const tell = (text, wait = 700) => { ui.news = text; ui.wait = Math.max(ui.wait ?? 0, wait) }
   if (e.type === 'turn') ui.began = performance.now()
   if (e.type === 'turn' && e.seat === me) {
-    const names = ui.lost.map(place)
-    ui.note = !names.length ? '' : names.length > 3 ? `${names.slice(0, 2).join(', ')} 등 ${names.length}곳을 빼앗겼습니다` : `${josa(names.join(', '), '을', '를')} 빼앗겼습니다`
+    // 남북에 이름이 같은 곳이 있다. 겹치는 이름은 한 번만 쓰고 수로 알린다.
+    const count = ui.lost.length, names = [...new Set(ui.lost.map(place))]
+    ui.note = !count ? '' : count > 3 || names.length < count ? `${names.slice(0, 2).join(', ')} 등 ${count}곳을 빼앗겼습니다` : `${josa(names.join(', '), '을', '를')} 빼앗겼습니다`
     ui.lost = []
+    ui.arrive = true
     prepare()
   } else if (e.type === 'battle') {
     if (!ui.hurry) map.bump(e.to)
@@ -357,11 +363,11 @@ function actions() {
   if (!myTurn() || !['deploy', 'ops'].includes(view.phase)) return list
   if (i === null) return s.unbuilt && !free() ? [{ icon: 'wing', label: `비행단 ${s.unbuilt}개 짓기`, placing: true, at: null }] : list
   const raid = going && raidOn(ui.path.find(j => view.owner[j] !== me && view.troops[j] > 0))
-  if (raid?.hit) list.push({ icon: 'wing', label: `${ui.path.length > 2 ? `${node(raid.to).name} ` : ''}${raid.kinds.length > 1 ? kindOf(raid.kind).name : '폭격'}, ${harm(raid.hit)}`, now: raid.cmd })
+  if (raid?.hit) list.push({ icon: 'wing', label: `${ui.path.length > 2 ? `${node(raid.to).name} ` : ''}${raid.kinds.length > 1 ? kindOf(raid.kind).name : '폭격'} ${raid.hit.lost}명 피해`, now: raid.cmd })
   if (view.owner[i] !== me) {
     if (!going) for (const id of Object.keys(fires)) if (leadOn(i) !== id) {
       const fire = fireOn(id, i)
-      if (fire) list.push({ icon: FIRE[id].icon, label: `${FIRE[id].name}, ${harm(fire.hit)}`, now: fire.cmd })
+      if (fire) list.push({ icon: FIRE[id].icon, label: `${FIRE[id].name} ${fire.hit.lost}명 피해`, now: fire.cmd })
     }
     if (together(i)) list.push({ icon: 'merge', label: `합동 공격 ${together(i)}명`, joint: i })
   }

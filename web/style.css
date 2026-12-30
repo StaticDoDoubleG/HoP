@@ -179,7 +179,7 @@ input[type=range]:disabled { opacity: .38 }
 #steps b { flex: 1 }
 #steps span { color: var(--on-surface-variant); text-align: right }
 #steps .lose span { color: var(--error) }
-#techs li { display: flex; align-items: center; gap: 16px; min-height: 72px; padding: 8px 0 }
+#techs li { display: flex; align-items: center; gap: 16px; min-height: 60px; padding: 6px 0 }
 #techs li > .icon { color: var(--on-surface-variant) }
 #techs li.own > .icon { color: var(--primary) }
 #techs span { flex: 1 }
@@ -213,7 +213,7 @@ input[type=range]:disabled { opacity: .38 }
   #content { display: flex; flex-direction: column }
   #content > * { flex-shrink: 0 }
   #steps, #amount { order: 1 }
-  body[data-screen=game] #content:has(#form:not([hidden])) #tags { display: none }
+  body[data-screen=game]:has(#form:not([hidden])) :is(#seats, #tags) { display: none }
   /* 연구 화면은 길어서 세력 목록 자리까지 쓴다. */
   body[data-panel] #seats { display: none }
   #zoom { flex-direction: row }

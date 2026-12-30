@@ -10,12 +10,12 @@ const items = {
   reach: [0, (was, now) => `내 땅에서 이동 ${plus(was, now, '칸')}`],
   power: [1, (was, now) => `지상 전투력 ${from(was, now, '배')}`],
   highland: [1, (was, now) => `고지 전투력 ${from(was, now, '배')}`],
-  sea: [1, (was, now) => `깊은 바다 전투력 ${from(was, now, '배')}`],
+  sea: [1, (was, now) => `바다 전투력 ${from(was, now, '배')}`],
   wings: [0, (was, now) => `비행단 ${now ? from(was || null, now, '개') : was ? `${was}개${ARROW}산업만큼` : '산업만큼'}`],
   flights: [0, (was, now) => `비행단당 ${from(was, now, '편대')}`],
   score: [0, (was, now) => `공중전 ${from(was, now, '점')}`],
   afterFall: [0, (was, now) => `수도를 옮긴 뒤 통제 ${plus(was, now, '칸')}`],
-  free: [0, () => '수도를 잃거나 길이 끊겨도 모두 통제']
+  free: [0, () => '수도를 잃어도 모두 통제']
 }
 /** 0이 '제한 없음'인 항목 */
 const LIMITS = ['wings']
@@ -40,7 +40,7 @@ export function gains(id, { levels }, was, now, kinds = {}) {
   const fresh = (next.kinds ?? []).filter(k => !old.kinds?.includes(k)).map(k => kinds[k]?.name ?? k).filter(name => name !== stepName(next))
   const guard = Object.entries(next.block ?? {}).filter(([k, x]) => x !== old.block?.[k]).map(([k, x]) => `${short(kinds[k]?.name ?? k)} ${Math.round(x * 100)}%`)
   if (fresh.length) list.push(fresh.join(', '))
-  if (guard.length) list.push(`${guard.join(', ')} 피해 감소`)
+  if (guard.length) list.push(`${guard.join(', ')} 막음`)
   const text = [...(next.perks ?? []).map(p => PERKS[p]?.text ?? p), list.join(', ')].filter(Boolean).join('. ')
   return [stepName(next), text].filter(Boolean).join(': ') || (was ? '달라지는 점 없음' : '')
 }
