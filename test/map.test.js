@@ -28,7 +28,7 @@ test('지역에 적은 등급이 지방의 등급보다 먼저다', () => {
 })
 
 test('규약을 어긴 맵은 이유와 함께 거절한다', () => {
-  const s = m => m.scenarios[0], [home, base] = [m => s(m).factions[0], m => s(m).factions[1]], cases = [
+  const s = m => m.scenarios[0], [home, base] = [m => s(m).factions[0], m => s(m).factions[1]], fly = (m, wings) => Object.assign(home(m), { tech: { signals: 1, air: 1 }, wings }), cases = [
     [m => { m.format = 'x' }, /format/],
     [m => { m.regions[0].zone = 'none' }, /zone "none"/],
     [m => { m.regions[1].id = m.regions[0].id }, /중복/],
@@ -84,7 +84,17 @@ test('규약을 어긴 맵은 이유와 함께 거절한다', () => {
     [m => { s(m).factions = Array(7).fill(home(m)) }, /2~6개/],
     [m => { m.seas[0].allow = [] }, /들어갈 수 없는 바다 "bay"/],
     [m => { m.rules = { march: { reach: 1.5 } } }, /march\.reach: 1 이상의 정수/],
-    [m => { m.rules = { ops: { max: 0 } } }, /ops\.max: 1 이상의 정수/],
+    [m => { m.rules = { victory: { maxRounds: 0 } } }, /victory\.maxRounds: 1 이상의 정수/],
+    [m => { m.rules = { tech: { air: { levels: [{ cost: 5, strike: 0 }] } } } }, /1단계 strike: 0보다 큰 수/],
+    [m => { m.rules = { tech: { signals: { levels: [{ cost: 5, reach: 0.5 }] } } } }, /1단계 reach: 0 이상의 정수/],
+    [m => { fly(m, 'home') }, /war 남: wings는/],
+    [m => { fly(m, ['mars']) }, /wings에 없는 지역 "mars"/],
+    [m => { fly(m, ['base']) }, /비행단을 둔 "base"를 가지고 있지 않습니다/],
+    [m => { fly(m, ['home', 'home']) }, /"home"에 비행단을 두 번/],
+    [m => { fly(m, ['bay']) }, /항모를 띄울 수 없는 바다 "bay"/],
+    [m => { home(m).holds.deep = 1; fly(m, ['deep']) }, /항모를 띄울 수 없는 바다 "deep"/],
+    [m => { home(m).wings = ['home'] }, /"air" 기술이 필요/],
+    [m => { Object.assign(home(m).holds, { hill: 1 }); fly(m, ['home', 'plain', 'valley', 'hill']) }, /비행단이 4개입니다\. 공군 1단계에서는 3개까지/],
     [m => { m.rules = { victory: { share: 1.2 } } }, /victory\.share: 0보다 크고 1 이하/],
     [m => { m.rules = { recruit: { zoneTiers: [0.6, 0.1] } } }, /zoneTiers/],
     [m => { m.rules = null }, /맵 rules: 값의 종류/],
@@ -157,6 +167,26 @@ test('기술이 쓰지 않는 효과를 적으면 어디인지 주의를 준다'
   assert.deepEqual(unused(m => { m.scenarios[0].rules = signals }), ['시나리오 war rules: 통신 2단계의 "power" 효과는 쓰이지 않습니다'])
   // 기본 규칙의 단계를 그대로 적으면 주의가 없다.
   assert.deepEqual(unused(m => { m.rules = { tech: Object.fromEntries(Object.entries(rules.tech).map(([id, { levels }]) => [id, { levels }])) } }), [])
+})
+
+test('비행단을 처음부터 기지에 둔다', () => {
+  const put = (tech, wings) => broken(m => { const [f] = m.scenarios[0].factions; f.holds.deep = 1; Object.assign(f, { tech, wings }) })
+  for (const [tech, wings] of [[{ signals: 1 }, []], [['signals', 'air'], ['home', 'plain', 'valley']], [{ signals: 1, air: 3 }, ['home', 'plain', 'valley', 'isle']], [{ signals: 1, air: 1, carrier: 1 }, ['home', 'deep']]]) assert.deepEqual([put(tech, wings).errors, put(tech, wings).warnings.filter(w => w.includes('wings'))], [[], []])
+})
+
+test('공군 작전 규칙이 든 규칙 파일도 받고, 없앤 규칙은 예전 맵에서 버린다', () => {
+  const next = structuredClone(rules)
+  delete next.ops
+  delete next.combat.airPerWing
+  Object.assign(next.air, { strike: 4, intercept: 0.5 })
+  next.tech.air.levels = [{ cost: 14, wings: 3, strike: 1 }]
+  next.tech.signals.levels = [{ cost: 6 }, { cost: 10, reach: 1 }]
+  const look = change => checkMap({ ...structuredClone(field), rules: change }, next).errors
+  assert.deepEqual(look({ ops: { max: 5 }, combat: { airPerWing: 0.3, defense: 1.3 }, march: { reach: 4 } }), [])
+  assert.deepEqual(mergeRules(next, { ops: { max: 5 }, combat: { airPerWing: 0.3, defense: 1.3 } }).combat, { ...next.combat, defense: 1.3 })
+  assert.match(look({ air: { strike: 0 } }).join(), /air\.strike: 0보다 크게/)
+  assert.match(look({ air: { intercept: 1.5 } }).join(), /air\.intercept: 0보다 크고 1 이하/)
+  assert.match(look({ opz: 1 }).join(), /opz: 바꿀 수 없는/)
 })
 
 test('맵은 규칙의 일부만 바꿀 수 있다', () => {
