@@ -12,6 +12,7 @@ const items = {
   sea: [1, (was, now) => `깊은 바다 전투력 ${from(was, now, '배')}`],
   wings: [0, (was, now) => `비행단 ${now ? from(was || null, now, '개') : was ? `${was}개${ARROW}산업만큼` : '산업만큼'}`],
   flights: [0, (was, now) => `비행단마다 ${from(was, now, '편대')}`],
+  score: [0, (was, now) => `공중전 점수 ${from(was, now, '점')}`],
   afterFall: [0, (was, now) => `수도를 옮긴 뒤 통제 ${plus(was, now, '칸')}`],
   free: [0, () => '수도를 잃거나 길이 끊겨도 모두 통제']
 }

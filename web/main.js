@@ -253,7 +253,7 @@ const damage = hit => `${harm(hit)}, ${hit.left ? `${hit.left}명 남음` : '남
 function raidRows({ kind, hit, duel, around }) {
   const def = hit ? hit.def : NEUTRAL, block = def !== NEUTRAL && held()[def].has(hit.at) ? effect(ctx, view, def, 'airdef', 'block', {})[kind] ?? 0 : 0
   return [
-    ...duel ? [['공중전', `우리 ${duel.lost}기, 상대 ${duel.killed}기 손실`, !hit]] : [],
+    ...duel && hit ? [['공중전', `우리 ${duel.lost}기, 상대 ${duel.killed}기 손실`]] : [],
     ...block ? [['상대 방공망', `피해 ${Math.round(block * 100)}% 감소`]] : [],
     ...around.length ? [[`맞닿은 ${around.length}곳`, `지상 병력 ${around.reduce((n, h) => n + h.lost, 0)}명 피해`]] : []
   ]
@@ -501,7 +501,7 @@ function drawGame(steps) {
   drawTags(i)
   const raid = view.owner[i] === me ? null : raidOn(i), struck = ui.hit === i
   if (!action && (raid || struck)) {
-    head(node(i).name, ...note(!raid ? view.troops[i] ? noRaid(i) : '비었습니다. 맞닿은 내 부대를 누르면 싸우지 않고 들어갑니다' : raid.hit ? damage(raid.hit) : '모두 격추되어 폭격하지 못합니다', !!raid && !raid.hit))
+    head(node(i).name, ...note(!raid ? view.troops[i] ? noRaid(i) : '비었습니다. 맞닿은 내 부대를 누르면 싸우지 않고 들어갑니다' : raid.hit ? damage(raid.hit) : `공중전: 우리 ${raid.duel.lost}기 모두 격추, 상대 ${raid.duel.killed}기 손실. 폭격하지 못합니다`, !!raid && !raid.hit))
     if (raid?.kinds.length > 1) form([{ id: 'kind', type: 'group', label: '편대 종류', bare: true, items: raid.kinds.map(k => [k, esc(short(kindOf(k).name))]), value: raid.kind, set: k => { ui.kind = k; ui.note = ''; render() } }])
     if (raid) drawRows(raidRows(raid))
     // 연달아 누르다가 턴이 끝나지 않도록, 더 칠 수 없으면 버튼을 끈 채로 둔다.

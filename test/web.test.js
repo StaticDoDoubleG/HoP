@@ -94,11 +94,11 @@ test('찾은 길은 모두 엔진의 진격 계획과 같고, 금방 찾는다',
 test('연구 화면은 다음 단계에서 달라지는 점만 적는다', () => {
   const plain = text => text.replaceAll('\u00a0', ' ')
   const kinds = { low: { name: '저고도 폭격' }, mid: { name: '중고도 폭격' }, stealth: { name: '스텔스' } }
-  const air = { levels: [{ cost: 1, wings: 3, flights: 1, kinds: ['low'] }, { cost: 1, wings: 6, flights: 1, kinds: ['low', 'mid'] }, { cost: 1, wings: 0, flights: 2, kinds: ['low', 'mid', 'stealth'] }] }
-  assert.equal(plain(gains('air', air, 0, 1, kinds)), '비행단 3개, 비행단마다 1편대, 저고도 폭격')
-  assert.equal(plain(gains('air', air, 1, 2, kinds)), '비행단 3 → 6개, 중고도 폭격')
+  const air = { levels: [{ cost: 1, wings: 3, flights: 1, score: 3, kinds: ['low'] }, { cost: 1, wings: 6, flights: 1, score: 6, kinds: ['low', 'mid'] }, { cost: 1, wings: 0, flights: 2, score: 6, kinds: ['low', 'mid', 'stealth'] }] }
+  assert.equal(plain(gains('air', air, 0, 1, kinds)), '비행단 3개, 비행단마다 1편대, 공중전 점수 3점, 저고도 폭격')
+  assert.equal(plain(gains('air', air, 1, 2, kinds)), '비행단 3 → 6개, 공중전 점수 3 → 6점, 중고도 폭격')
   assert.equal(plain(gains('air', air, 2, 3, kinds)), '비행단 6개 → 산업만큼, 비행단마다 1 → 2편대, 스텔스')
-  assert.equal(plain(holds('air', air, 3, kinds)), '비행단 산업만큼, 비행단마다 2편대, 저고도 폭격, 중고도 폭격, 스텔스')
+  assert.equal(plain(holds('air', air, 3, kinds)), '비행단 산업만큼, 비행단마다 2편대, 공중전 점수 6점, 저고도 폭격, 중고도 폭격, 스텔스')
   assert.equal(holds('air', air, 0, kinds), '')
   const airdef = { levels: [{ cost: 1, block: { low: 0.5 } }, { cost: 1, block: { low: 0.75, mid: 0.5 } }, { cost: 1, block: { low: 0.75, mid: 0.75 } }] }
   assert.equal(gains('airdef', airdef, 1, 2, kinds), '저고도 75%, 중고도 50% 피해 감소')
