@@ -1,271 +1,374 @@
 // 지도 그리기와 손짓. 게임 규칙은 모르고, main.js가 넘긴 그림 정보를 그대로 그린다.
-import { area, border, crossing, outlines, seams } from './geometry.js'
+// 지역이 수백 곳이어도 끌고 확대하는 동안 끊기지 않도록 캔버스에 그리고, 배율에 맞는 굵기의 경계만 쓴다.
+import { clearance, crossing, nearest, outlines, seams, topology, weights } from './geometry.js'
 import { iconPath } from './icons.js'
-import { morpher, seatShape, shapes, spring, still, stopSpring, stretch, toPath } from './morph.js'
+import { spring, stopSpring } from './motion.js'
 
-const el = (parent, name, attrs = {}) => {
-  const node = parent.appendChild(document.createElementNS('http://www.w3.org/2000/svg', name))
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v)
-  return node
-}
-const ringPath = rings => rings.map(r => `M${r.map(p => p.join(' ')).join('L')}Z`).join('')
-const linePath = points => `M${points.map(p => p.join(' ')).join('L')}`
 const clamp = (x, a, b) => Math.min(Math.max(x, a), Math.max(a, b))
-const between = (a, b, t) => a + (b - a) * t
-const sharp = { circle: shapes.circle }
-for (const kind of Object.values(seatShape)) sharp[kind] = stretch(shapes[kind], 1.5)
-/** 병력이 많을수록 0에서 1로. 숫자의 크기, 굵기, 너비가 이 값을 따른다. */
-const heft = troops => clamp(Math.log(Math.max(1, troops)) / Math.log(30), 0, 1)
+const mix = (a, b, t) => a + (b - a) * t
+/** 배율이 k일 때 화면에서 0.3픽셀보다 작은 굴곡은 눈에 보이지 않으므로 뺀다. */
+const DETAIL = [0.16, 0.08, 0.04, 0.02, 0.01, 0]
+const detailFor = k => { const i = DETAIL.findIndex(d => d * k <= 0.3); return i < 0 ? DETAIL.length - 1 : i }
+const NAME = 14, COUNT = 14 // 지도 글자의 크기(픽셀)
 
-export function createMap(svg, { onTap, onTrace, canTrace }) {
-  let map = null, parts = null, cam = { x: 0, y: 0, k: 1 }, inset = { top: 0, right: 0, bottom: 0, left: 0 }, limits = null, drawn = null, going = null
+export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
+  const c2d = canvas.getContext('2d')
+  let map = null, geo = null, cam = { x: 0, y: 0, k: 1 }, going = null, inset = { top: 0, right: 0, bottom: 0, left: 0 }
+  let view = { w: 0, h: 0, dpr: 1 }, drawn = null, theme = null, dirty = false, cursor = null
+  const fades = new Map() // 주인이 바뀐 지역 → { from, t }
+  const pulses = new Map()
 
   // ── 만들기 ────────────────────────────────────────────
+
   function load(compiled, file) {
     map = compiled
-    svg.replaceChildren()
-    const rings = outlines(map, file), tokens = map.nodes.map(n => n.at), shared = seams(rings), paths = rings.map(ringPath)
-    const defs = el(svg, 'defs'), hole = el(el(defs, 'clipPath', { id: 'flood' }), 'path', { 'clip-rule': 'evenodd' })
-    const stripes = Object.keys(seatShape).map(color => {
-      const p = el(defs, 'pattern', { id: `stripe-${color}`, width: 6, height: 6, patternUnits: 'userSpaceOnUse' }), g = el(p, 'g')
-      el(g, 'rect', { width: 6, height: 6, class: 'stripe-0' })
-      el(g, 'rect', { width: 2.6, height: 6, class: 'stripe-1' })
-      return { color, p, g }
-    })
-    const world = el(svg, 'g'), screen = el(svg, 'g'), sea = el(world, 'g')
-    if (file?.backdrop) el(world, 'path', { d: ringPath(file.backdrop), class: 'far' })
-    const land = el(world, 'g'), flood = el(world, 'path', { 'clip-path': 'url(#flood)' }), lines = el(world, 'g', { class: 'lines' })
-    const areas = map.nodes.map((n, i) => el(n.sea ? sea : land, 'path', { d: paths[i], class: 'area', 'data-node': i }))
-    // 멀리서 1픽셀이 안 되는 섬에는 같은 색의 테를 둘러 사라지지 않게 한다. 땅 전체에 두르면 지도를 끌 때 느려진다.
-    const islets = rings.map((list, i) => { const tiny = map.nodes[i].sea ? [] : list.filter(r => area([r]) < 0.12); return tiny.length ? el(land, 'path', { d: ringPath(tiny) }) : null })
-
-    // 경계: 같은 편끼리는 가는 선, 다른 편과는 굵은 전선. 강과 고개는 그 위에 그린다.
-    const fronts = [], over = el(world, 'g', { class: 'lines' }), spans = map.bridges.map(() => null)
-    for (const [pair, list] of shared) {
-      const [a, b] = pair.split(',').map(Number)
-      if (map.nodes[a].sea || map.nodes[b].sea) continue
-      const d = list.map(linePath).join(''), type = map.near[a].get(b)?.type
-      fronts.push({ a, b, wide: type !== undefined && type !== 'land', path: el(lines, 'path', { d }), pass: type === 'pass' ? el(over, 'path', { d }) : null })
+    const rings = outlines(map, file), land = map.land.map(i => rings[i]), topo = topology(land), shared = seams(topo)
+    const heavy = topo.arcs.map(a => weights(a.points)), back = (file?.backdrop ?? []).map(r => [...r, r[0]]), far = back.map(weights)
+    const box = list => list.reduce((b, r) => r.reduce((c, [x, y]) => [Math.min(c[0], x), Math.min(c[1], y), Math.max(c[2], x), Math.max(c[3], y)], b), [Infinity, Infinity, -Infinity, -Infinity])
+    const all = box(land.flat())
+    geo = {
+      rings, topo, shared, heavy, back, far, tokens: map.nodes.map(n => n.at),
+      boxes: rings.map(box), room: map.nodes.map((n, i) => n.sea ? 0 : clearance(n.at, rings[i])),
+      limits: { x0: all[0], y0: all[1], x1: all[2], y1: all[3] },
+      levels: DETAIL.map(() => null),
+      spans: map.bridges.map(({ ends: [a, b] }) => {
+        const arcs = shared.get([a, b].sort((x, y) => x - y).join())
+        if (arcs) return crossing(topo.arcs[arcs[0]].points)
+        const [p, q] = nearest(rings[a], rings[b])
+        return { at: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], angle: Math.atan2(q[1] - p[1], q[0] - p[0]), over: [p, q] }
+      })
     }
-    map.near.forEach((links, a) => links.forEach(({ type, bridge }, b) => {
-      if (a > b || map.nodes[a].sea || map.nodes[b].sea) return
-      const list = shared.get(`${a},${b}`)
-      if (type === 'river' && list) el(over, 'path', { d: list.map(linePath).join(''), class: 'river' })
-      if (!list && file) el(over, 'path', { d: linePath([tokens[a], tokens[b]]), class: 'link' })
-      if (bridge >= 0) spans[bridge] = crossing(border(list, rings[a], rings[b]), tokens)
-    }))
-    const bridges = map.bridges.map((b, i) => {
-      const g = el(screen, 'g', { class: 'bridge' }), body = el(g, 'g', { transform: `rotate(${(spans[i].angle * 180 / Math.PI).toFixed(1)})` })
-      for (const side of ['left', 'right']) el(body, 'rect', { x: side === 'left' ? -9 : 0, y: -3, width: 9, height: 6, class: side })
-      el(g, 'title').textContent = b.name
-      return { g, at: spans[i].at }
-    })
-    const flow = el(screen, 'g', { class: 'flow' }), sizes = map.land.map(i => area(rings[i])).sort((a, b) => a - b), middle = sizes[sizes.length >> 1]
-    const nodes = map.nodes.map((n, i) => {
-      const g = el(screen, 'g', { class: 'node', 'data-node': i, role: 'button', tabindex: 0 })
-      const body = el(g, 'g'), ring = el(body, 'path', { class: 'ring' }), path = el(body, 'path', { class: 'plate' }), num = el(body, 'text', { class: 'num', dy: '.36em' })
-      const label = el(g, 'g', { class: 'label' }), name = el(label, 'text', { class: 'name', dy: '.36em' }), tags = el(label, 'g', { class: 'tags' })
-      name.textContent = n.name
-      // 좁은 곳(도시)과 바다는 세력 모양 위에, 넓은 땅은 땅 위에 바로 숫자를 쓴다.
-      const small = n.sea || area(rings[i]) < middle * 0.4
-      return { g, body, ring: morpher(ring), plate: morpher(path), num, label, name, tags, small, half: 12, tone: null, tagKey: null, width: [...n.name].reduce((s, c) => s + (c > '\u0fff' ? 12.5 : 6), 0) }
-    })
-    const xs = tokens.map(p => p[0]), ys = tokens.map(p => p[1])
-    limits = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }
-    limits.gap = Math.min(...tokens.flatMap((p, i) => tokens.slice(i + 1).map(q => Math.hypot(p[0] - q[0], p[1] - q[1]))))
-    parts = { world, areas, islets, paths, rings, shared, stripes, flood, hole, fronts, bridges, nodes, flow, tokens }
+    geo.sizes = geo.room.filter(Boolean).sort((a, b) => a - b)
+    geo.middle = geo.sizes[geo.sizes.length >> 1]
+    fades.clear(); pulses.clear()
     drawn = null
+    ground.stale = true
     fit()
   }
 
+  /** 한 배율에서 쓸 경로. 이웃한 지역은 같은 선에서 같은 점을 빼므로 틈이 생기지 않는다. */
+  function level(k) {
+    if (geo.levels[k]) return geo.levels[k]
+    const least = DETAIL[k], arcs = geo.topo.arcs.map((a, i) => a.points.filter((_, j) => geo.heavy[i][j] >= least))
+    const line = points => { const p = new Path2D(); points.forEach(([x, y], i) => i ? p.lineTo(x, y) : p.moveTo(x, y)); return p }
+    const areas = geo.topo.rings.map(list => {
+      const p = new Path2D()
+      for (const ring of list) {
+        let first = true
+        for (const [k, flip] of ring) {
+          const points = arcs[k], n = points.length
+          for (let i = first ? 0 : 1; i < n; i++) { const [x, y] = points[flip ? n - 1 - i : i]; first ? p.moveTo(x, y) : p.lineTo(x, y); first = false }
+        }
+        p.closePath()
+      }
+      return p
+    })
+    const back = new Path2D()
+    geo.back.forEach((r, i) => { r.filter((_, j) => geo.far[i][j] >= least).forEach(([x, y], j) => j ? back.lineTo(x, y) : back.moveTo(x, y)); back.closePath() })
+    return geo.levels[k] = { areas, lines: arcs.map(line), back }
+  }
+
   // ── 카메라 ────────────────────────────────────────────
+
   const toScreen = ([x, y]) => [(x - cam.x) * cam.k, (y - cam.y) * cam.k]
-  const size = () => { const r = svg.getBoundingClientRect(); return [r.width, r.height] }
-  const room = () => { const [w, h] = size(); return { w: Math.max(80, w - inset.left - inset.right), h: Math.max(80, h - inset.top - inset.bottom) } }
-  const fitScale = () => { const { w, h } = room(); return Math.min((w - 56) / Math.max(1, limits.x1 - limits.x0), (h - 64) / Math.max(1, limits.y1 - limits.y0)) }
-  const shrink = () => clamp(limits.gap * cam.k / 24, 0.56, 1)
+  const room = () => ({ w: Math.max(80, view.w - inset.left - inset.right), h: Math.max(80, view.h - inset.top - inset.bottom) })
+  const fitScale = () => { const { w, h } = room(), l = geo.limits; return Math.min((w - 32) / (l.x1 - l.x0), (h - 32) / (l.y1 - l.y0)) }
+  /** 가장 작은 지역의 이름까지 읽을 수 있는 배율 */
+  const maxScale = () => Math.max(fitScale() * 2, 30 / geo.sizes[0])
 
-  function place() {
-    const f = fitScale(), { w, h } = room()
-    cam.k = clamp(cam.k, Math.min(f, 6) * 0.8, Math.max(f, 30 / limits.gap) * 3)
+  function keep() {
+    const { w, h } = room(), l = geo.limits
+    cam.k = clamp(cam.k, fitScale() * 0.85, maxScale())
     // 지도의 끝이 화면 가운데를 넘어가지 않게 한다.
-    cam.x = clamp(cam.x, limits.x0 - (inset.left + w / 2) / cam.k, limits.x1 - (inset.left + w / 2) / cam.k)
-    cam.y = clamp(cam.y, limits.y0 - (inset.top + h / 2) / cam.k, limits.y1 - (inset.top + h / 2) / cam.k)
-    parts.world.setAttribute('transform', `matrix(${cam.k} 0 0 ${cam.k} ${-cam.x * cam.k} ${-cam.y * cam.k})`)
-    for (const { p } of parts.stripes) p.setAttribute('patternTransform', `rotate(45) scale(${1 / cam.k})`)
-    // 멀리서 볼 때는 숫자를 줄여 겹치지 않게 한다.
-    const s = shrink().toFixed(3)
-    parts.nodes.forEach((n, i) => n.g.setAttribute('transform', `translate(${toScreen(parts.tokens[i]).map(v => v.toFixed(1)).join(' ')}) scale(${s})`))
-    parts.bridges.forEach(b => b.g.setAttribute('transform', `translate(${toScreen(b.at).map(v => v.toFixed(1)).join(' ')}) scale(${s})`))
-    drawFlow()
-    labels()
+    cam.x = clamp(cam.x, l.x0 - (inset.left + w / 2) / cam.k, l.x1 - (inset.left + w / 2) / cam.k)
+    cam.y = clamp(cam.y, l.y0 - (inset.top + h / 2) / cam.k, l.y1 - (inset.top + h / 2) / cam.k)
+    ask()
   }
-
-  /** 이름을 겹치지 않는 자리에 놓는다. 고른 곳과 수도가 먼저다. 자리가 없으면 숨기고, 가까이 보면 다시 나타난다. */
-  function labels() {
-    if (!drawn) return
-    const s = shrink(), spots = parts.tokens.map(toScreen)
-    const taken = spots.map(([x, y], i) => { const h = parts.nodes[i].half * s; return [x - h, y - h * 0.8, x + h, y + h * 0.8] })
-    const rank = i => { const p = drawn.nodes[i]; return ['from', 'win', 'lose'].includes(p.role) ? 0 : p.capital ? 1 : map.nodes[i].sea ? 3 : 2 }
-    for (const i of spots.map((_, i) => i).sort((a, b) => rank(a) - rank(b))) {
-      const n = parts.nodes[i], [x, y] = spots[i], width = n.width + n.tags.childElementCount * 14, half = width / 2, h = n.half * (n.small ? 1 : 0.72)
-      const places = !n.half ? [[0, 0]] : [[0, h + 9], [half + n.half + 4, 0], [-half - n.half - 4, 0], [0, -h - 9]]
-      const box = ([dx, dy]) => [x + (dx - half) * s, y + (dy - 7) * s, x + (dx + half) * s, y + (dy + 7) * s]
-      // 아주 멀리서 볼 때는 수도와 고른 곳의 이름만 남긴다.
-      const free = (s > 0.62 || rank(i) < 2) && places.find(p => { const b = box(p); return taken.every((t, j) => j === i || b[2] < t[0] || b[0] > t[2] || b[3] < t[1] || b[1] > t[3]) })
-      n.label.style.display = free ? '' : 'none'
-      if (!free) continue
-      taken.push(box(free))
-      n.label.setAttribute('transform', `translate(${free.map(v => v.toFixed(1)).join(' ')})`)
-      n.name.setAttribute('x', (width - n.width) / 2)
-      n.tags.setAttribute('transform', `translate(${(-half - 1).toFixed(1)} 0)`)
-    }
-  }
-
+  const halt = () => { going = null; stopSpring('camera') }
   function glide(goal) {
     const from = { ...cam }
     going = goal
-    spring('camera', t => { if (t === 1) going = null; cam = { x: between(from.x, goal.x, t), y: between(from.y, goal.y, t), k: between(from.k, goal.k, t) }; place() })
+    spring('camera', t => { if (t === 1) going = null; cam = { x: mix(from.x, goal.x, t), y: mix(from.y, goal.y, t), k: mix(from.k, goal.k, t) }; keep() })
   }
-  const halt = () => { going = null; stopSpring('camera') }
   const centered = (x, y, k) => { const { w, h } = room(); return { k, x: x - (inset.left + w / 2) / k, y: y - (inset.top + h / 2) / k } }
 
-  /** 지도 전체를 보여 준다. readable이면 숫자가 겹치지 않을 만큼은 확대한다. */
-  function fit({ smooth = false, readable = false, focus } = {}) {
-    if (!parts) return
-    const f = fitScale(), k = readable ? clamp(27 / limits.gap, f, f * 2) : f
-    const [x, y] = k > f * 1.05 && focus !== undefined ? parts.tokens[focus] : [(limits.x0 + limits.x1) / 2, (limits.y0 + limits.y1) / 2]
-    const goal = centered(x, y, k)
+  /** 지도 전체를 보여 준다. */
+  function fit({ smooth = false } = {}) {
+    if (!geo || !view.w) return
+    const l = geo.limits, goal = centered((l.x0 + l.x1) / 2, (l.y0 + l.y1) / 2, fitScale())
     if (smooth) glide(goal)
-    else { halt(); cam = goal; place() }
+    else { halt(); cam = goal; keep() }
+  }
+
+  /** 고른 곳들이 한눈에 들어오게 다가간다. 지역 이름이 읽히는 거리보다 더 다가가지는 않는다. */
+  function frame(nodes, { smooth = true } = {}) {
+    if (!geo || !nodes.length || !view.w) return fit({ smooth })
+    const p = nodes.map(i => geo.tokens[i]), xs = p.map(q => q[0]), ys = p.map(q => q[1]), { w, h } = room()
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+    const k = clamp(Math.min(w * 0.7 / (x1 - x0 + 0.1), h * 0.7 / (y1 - y0 + 0.1)), fitScale(), Math.max(fitScale(), Math.min(21 / geo.middle, maxScale())))
+    const goal = centered((x0 + x1) / 2, (y0 + y1) / 2, k)
+    if (smooth) glide(goal)
+    else { halt(); cam = goal; keep() }
   }
 
   /** 가려진 곳이면 보이는 자리로 옮긴다. 손가락이 지도를 움직이거나 길을 그리는 동안에는 건드리지 않는다. */
   function reveal(i) {
-    if (!parts || gesture && gesture.kind !== 'press') return
-    const c = going ?? cam, [x, y] = [(parts.tokens[i][0] - c.x) * c.k, (parts.tokens[i][1] - c.y) * c.k], { w, h } = room(), pad = 44
+    if (!geo || gesture && gesture.kind !== 'press') return
+    // 숫자도 읽기 어려울 만큼 멀리 있으면 그 둘레로 다가간다.
+    if (!map.nodes[i].sea && geo.room[i] * (going ?? cam).k < 8) return frame([i, ...map.near[i].keys()].filter(j => !map.nodes[j].sea))
+    const c = going ?? cam, [x, y] = [(geo.tokens[i][0] - c.x) * c.k, (geo.tokens[i][1] - c.y) * c.k], { w, h } = room(), pad = 56
     const dx = x - clamp(x, inset.left + pad, inset.left + w - pad), dy = y - clamp(y, inset.top + pad, inset.top + h - pad)
     if (dx || dy) glide({ k: c.k, x: c.x + dx / c.k, y: c.y + dy / c.k })
   }
 
   // ── 그리기 ────────────────────────────────────────────
-  // picture = { me, fast, hints, nodes: [{ color, troops, loose, capital, standby, wings, role, dim, label }], bridges: [{ up, fixing }], path: { nodes, troops, lose } | null }
-  // color는 칠할 색이다. 진격을 미리 볼 때는 이기는 칸을 이미 내 색으로 넘긴다.
-  const toneOf = color => color ? `s-${color}${color === drawn.me ? ' me' : ''}` : 'free'
+  // picture = { fast, nodes: [{ color, troops, quiet, major, far, loose, capital, standby, wings, role }], bridges: [{ up, fixing }], path: { nodes, lose } | null }
+  // role: from 고른 곳, open 진격할 수 있는 곳, via 지나는 곳, win·lose 진격 결과. far는 이번에 닿지 못하는 남의 땅, quiet는 병력이 남겨 두는 수와 같아 숫자를 쓰지 않는 곳
+
+  function ask() { if (!dirty) { dirty = true; requestAnimationFrame(paint) } }
 
   function draw(picture) {
     const before = drawn
     drawn = picture
-    for (const { color, g } of parts.stripes) g.setAttribute('class', toneOf(color))
-    picture.nodes.forEach((p, i) => {
-      const n = parts.nodes[i], sea = map.nodes[i].sea, tone = toneOf(p.color), flags = `${p.loose ? ' loose' : ''}${p.role ? ` ${p.role}` : ''}${p.dim ? ' dim' : ''}`
-      parts.areas[i].setAttribute('class', `area ${sea ? 'sea' : 'land'}${map.nodes[i].highland ? ' high' : ''} ${tone}${flags}`)
-      parts.islets[i]?.setAttribute('class', `islet ${tone}${flags}`)
-      parts.areas[i].style.fill = p.loose && !sea && p.role !== 'from' ? `url(#stripe-${p.color})` : ''
-      if (n.tone && n.tone !== tone && p.color && !picture.fast && before?.me === picture.me && before.nodes[i].role !== 'win') pour(i, n.tone, tone, sea)
-      n.tone = tone
-      n.g.setAttribute('class', `node ${tone}${flags}${n.small ? ' small' : ''}${sea ? ' sea' : ''}${sea && !p.color ? ' empty' : ''}`)
-      n.g.setAttribute('aria-label', p.label)
-
-      const h = heft(p.troops), own = p.color ? seatShape[p.color] : 'circle', hidden = sea && !p.color, plated = (n.small || p.capital || ['from', 'via', 'win', 'lose'].includes(p.role) && picture.path) && !hidden
-      // 고른 곳의 모양은 또렷해지고, 막히는 칸은 뾰족해진다.
-      const [kind, shape] = p.role === 'lose' ? ['lose', shapes.burst] : p.role === 'from' ? ['from', sharp[own]] : ['own', shapes[own]]
-      const radius = plated ? between(12, 17, h) + (p.capital ? 2 : 0) + (p.role === 'lose' ? 2 : 0) : 0
-      n.plate.to(shape, radius, `${kind} ${own} ${radius}`)
-      n.ring.to(shape, p.capital ? radius + 4.5 : 0, `${kind} ${own} ${radius} ${p.capital}`)
-      const font = plated ? between(14, 19, h) : between(17, 32, h)
-      n.half = hidden ? 0 : plated ? radius : font * (p.troops > 9 ? 0.72 : 0.46)
-      n.num.textContent = hidden ? '' : p.troops
-      n.num.style.cssText = `font-size:${font.toFixed(1)}px;font-variation-settings:"ROND" 100,"wght" ${Math.round(between(460, 1000, h))},"wdth" ${Math.round(plated ? between(70, 100, h) : between(76, 132, h))}`
-      drawTags(n, i, p)
+    if (before && before.nodes.length === picture.nodes.length && !picture.fast) picture.nodes.forEach((p, i) => {
+      const old = before.nodes[i]
+      if (old.color === p.color && old.loose === p.loose || map.nodes[i].sea || p.role || old.role) return
+      fades.set(i, { from: old, t: 0 })
+      spring(`fade ${i}`, t => { t === 1 ? fades.delete(i) : fades.set(i, { from: old, t: clamp(t, 0, 1) }); ground.stale = true; ask() }, 'slow')
     })
-    for (const { a, b, wide, path, pass } of parts.fronts) {
-      const same = n => `${picture.nodes[n].color}${picture.nodes[n].loose}`
-      const inner = same(a) === same(b)
-      path.setAttribute('class', inner ? `inner ${toneOf(picture.nodes[a].color)}` : `front${wide ? ' wide' : ''}`)
-      pass?.setAttribute('class', `pass ${inner ? toneOf(picture.nodes[a].color) : ''}`)
-    }
-    picture.bridges.forEach((b, i) => parts.bridges[i].g.setAttribute('class', `bridge${b.up ? '' : ' down'}${b.fixing ? ' fixing' : ''}`))
-    drawFlow()
+    geo.groups = null
+    ground.stale = true
+    ask()
+  }
+
+  function bump(i) { spring(`pulse ${i}`, t => { t === 1 ? pulses.delete(i) : pulses.set(i, t); ask() }, 'slow') }
+
+  const fillOf = p => !p.color ? theme.land : p.loose ? theme.seats[p.color].loose : theme.seats[p.color].fill
+  const inkOf = p => !p.color ? theme.onLand : p.loose ? theme.seats[p.color].onLoose : theme.seats[p.color].on
+
+  /** 색이 같은 지역을 한 경로로 묶는다. 경계선은 같은 편 사이, 지방 사이, 다른 편 사이로 나눈다. */
+  function group(k) {
+    if (geo.groups?.k === k) return geo.groups
+    const { areas, lines } = level(k), fills = new Map(), inner = new Path2D(), zone = new Path2D(), front = new Path2D()
+    map.land.forEach(i => { const f = fillOf(drawn.nodes[i]); if (!fills.has(f)) fills.set(f, new Path2D()); fills.get(f).addPath(areas[i]) })
+    geo.topo.arcs.forEach(({ nodes }, n) => {
+      if (nodes.length < 2) return
+      const [a, b] = nodes.map(i => drawn.nodes[i]), split = a.color !== b.color || a.loose !== b.loose
+      ;(split ? front : map.nodes[nodes[0]].zone !== map.nodes[nodes[1]].zone ? zone : inner).addPath(lines[n])
+    })
+    return geo.groups = { k, fills, inner, zone, front }
+  }
+
+  /**
+   * 땅은 화면보다 조금 넓게 그려 두고, 지도를 끄는 동안에는 그 그림을 옮겨 쓴다.
+   * 움직이는 동안에는 거칠게, 멈추면 다시 또렷하게 그린다.
+   */
+  const ground = { canvas: document.createElement('canvas'), cam: null, w: 0, h: 0, sharp: false, stale: true }
+  let settle = 0
+  const MARGIN = 0.3
+  function terrain(moving) {
+    const { w, h, dpr } = view, g = ground, ratio = g.cam ? cam.k / g.cam.k : 0
+    const covers = g.cam && g.cam.x <= cam.x + 1e-9 && g.cam.y <= cam.y + 1e-9 && g.cam.x + g.w / g.cam.k >= cam.x + w / cam.k - 1e-9 && g.cam.y + g.h / g.cam.k >= cam.y + h / cam.k - 1e-9
+    const usable = !g.stale && covers && ratio > 0.7 && ratio < 1.6
+    if (usable && (moving || g.sharp && ratio === 1)) return
+    const scale = moving ? Math.min(dpr, 1.25) : dpr, pad = moving || !fades.size ? MARGIN : 0
+    const at = { k: cam.k, x: cam.x - w * pad / cam.k, y: cam.y - h * pad / cam.k }
+    Object.assign(g, { cam: at, w: w * (1 + 2 * pad), h: h * (1 + 2 * pad), sharp: !moving, stale: false })
+    const [cw, ch] = [Math.round(g.w * scale), Math.round(g.h * scale)]
+    if (g.canvas.width !== cw || g.canvas.height !== ch) { g.canvas.width = cw; g.canvas.height = ch }
+    const c = g.canvas.getContext('2d', { alpha: false }), k = detailFor(at.k * scale), { areas, lines, back } = level(k), groups = group(k)
+    const stroke = strokeOn(c)
+    c.setTransform(1, 0, 0, 1, 0, 0)
+    c.fillStyle = theme.sea
+    c.fillRect(0, 0, cw, ch)
+    c.setTransform(at.k * scale, 0, 0, at.k * scale, -at.x * at.k * scale, -at.y * at.k * scale)
+    c.lineJoin = c.lineCap = 'round'
+    c.fillStyle = theme.outside
+    c.fill(back)
+    // 같은 색으로 가늘게 둘러 이웃한 면 사이의 실금을 없앤다. 멀리서 1픽셀이 안 되는 섬도 이 선 덕분에 보인다.
+    for (const [color, path] of groups.fills) { c.fillStyle = color; c.fill(path, 'evenodd'); stroke(path, color, 0.8) }
+    for (const [i, { from, t }] of fades) { c.globalAlpha = 1 - t; c.fillStyle = fillOf(from); c.fill(areas[i], 'evenodd') }
+    c.globalAlpha = 1
+    const near = closeness()
+    stroke(groups.inner, theme.line, mix(0.6, 1.1, near))
+    stroke(groups.zone, theme.zone, mix(0.9, 1.6, near))
+    stroke(groups.front, theme.front, mix(1.8, 2.6, near))
+    rivers(lines, stroke, near)
+  }
+  const strokeOn = c => (path, color, width) => { c.strokeStyle = color; c.lineWidth = width / cam.k; c.stroke(path) }
+  /** 얼마나 가까이 보고 있는지. 0이면 전체, 1이면 시군 이름이 다 보이는 거리다. */
+  const closeness = () => clamp((cam.k * geo.middle - 7) / 12, 0, 1)
+
+  function paint() {
+    dirty = false
+    if (!geo || !drawn || !theme || !view.w) return
+    const { w, h, dpr } = view, moving = gesture?.kind === 'pan' || gesture?.kind === 'pinch' || going !== null || rolling
+    terrain(moving)
+    c2d.setTransform(dpr, 0, 0, dpr, 0, 0)
+    c2d.fillStyle = theme.sea
+    c2d.fillRect(0, 0, w, h)
+    const g = ground, r = cam.k / g.cam.k
+    c2d.drawImage(g.canvas, (g.cam.x - cam.x) * cam.k, (g.cam.y - cam.y) * cam.k, g.w * r, g.h * r)
+    c2d.setTransform(cam.k * dpr, 0, 0, cam.k * dpr, -cam.x * cam.k * dpr, -cam.y * cam.k * dpr)
+    c2d.lineJoin = c2d.lineCap = 'round'
+    marks(level(detailFor(cam.k * dpr)).areas, strokeOn(c2d))
+    route(1 / cam.k)
+    c2d.setTransform(dpr, 0, 0, dpr, 0, 0)
     labels()
+    clearTimeout(settle)
+    if (moving) settle = setTimeout(() => { rolling = false; ask() }, 140)
+  }
+  let rolling = false // 휠로 확대하는 중
+
+  /** 큰 강이 가르는 경계와 바다를 건너는 다리 */
+  function rivers(lines, stroke, close) {
+    geo.rivers ??= map.near.flatMap((links, a) => [...links].filter(([b, l]) => a < b && l.type === 'river' && geo.shared.has(`${a},${b}`)).flatMap(([b]) => geo.shared.get(`${a},${b}`)))
+    for (const n of geo.rivers) stroke(lines[n], theme.river, mix(1.5, 3.5, close))
+    const long = clamp(cam.k * 0.28, 5, 12)
+    geo.spans.forEach((s, i) => {
+      const { up, fixing } = drawn.bridges[i]
+      if (s.over && (!up || close > 0.2)) { const p = new Path2D(); p.moveTo(...s.over[0]); p.lineTo(...s.over[1]); stroke(p, up ? theme.bridge : theme.broken, 2) }
+      if (close < 0.35 && up || s.over) return
+      const p = new Path2D(), dx = Math.cos(s.angle) * long / 2 / cam.k, dy = Math.sin(s.angle) * long / 2 / cam.k
+      if (up) { p.moveTo(s.at[0] - dx, s.at[1] - dy); p.lineTo(s.at[0] + dx, s.at[1] + dy) }
+      else for (const e of [-1, 1]) { p.moveTo(s.at[0] + dx * e * 1.2, s.at[1] + dy * e * 1.2); p.lineTo(s.at[0] + dx * e * 0.45, s.at[1] + dy * e * 0.45) }
+      stroke(p, theme.halo, 5.5)
+      stroke(p, up ? theme.bridge : fixing ? theme.primary : theme.broken, 3)
+    })
   }
 
-  /** 점령: 새 주인의 모양이 넘어온 경계에서 번져 나가며 땅을 덮는다. */
-  function pour(i, from, to, sea) {
-    if (sea || still()) return
-    const { flood, hole, paths, rings, shared, tokens, nodes } = parts
-    const source = [...map.near[i].keys()].filter(j => toneOf(drawn.nodes[j].color) === to).sort((a, b) => (nodes[a].tone === to ? 0 : 1) - (nodes[b].tone === to ? 0 : 1))[0]
-    const line = source === undefined ? null : shared.get(`${Math.min(i, source)},${Math.max(i, source)}`)?.[0]
-    const [x, y] = line ? line[line.length >> 1] : tokens[i], shape = shapes[seatShape[drawn.nodes[i].color]]
-    const reach = Math.max(...rings[i].flat().map(p => Math.hypot(p[0] - x, p[1] - y))) / Math.min(...shape)
-    flood.setAttribute('d', paths[i])
-    flood.setAttribute('class', `area land pouring ${from}${map.nodes[i].highland ? ' high' : ''}`)
-    hole.setAttribute('transform', `translate(${x} ${y})`)
-    spring('flood', t => {
-      hole.setAttribute('d', `M-999-999H999V999H-999Z${toPath(shape, Math.max(0.01, reach * t))}`)
-      if (t === 1) flood.setAttribute('d', '')
-    }, 'pour')
+  /** 고른 곳, 갈 수 있는 곳, 싸움이 난 곳 */
+  function marks(areas, stroke) {
+    const role = name => map.land.filter(i => drawn.nodes[i].role === name)
+    const from = role('from')
+    // 진격할 곳을 고르는 동안에는 갈 수 없는 남의 땅을 흐리게 한다.
+    if (drawn.nodes.some(n => n.far)) { const p = new Path2D(); map.land.forEach(i => { if (drawn.nodes[i].far) p.addPath(areas[i]) }); c2d.fillStyle = theme.veil; c2d.fill(p, 'evenodd') }
+    for (const i of from) { stroke(areas[i], theme.halo, 5); stroke(areas[i], theme.primary, 3) }
+    for (const i of role('lose')) stroke(areas[i], theme.error, 3)
+    for (const [i, t] of pulses) { c2d.globalAlpha = clamp(1 - t, 0, 1) * 0.6; c2d.fillStyle = theme.primary; if (!map.nodes[i].sea) c2d.fill(areas[i], 'evenodd') }
+    c2d.globalAlpha = 1
+    if (cursor !== null && !map.nodes[cursor].sea) { c2d.setLineDash([4 / cam.k, 4 / cam.k]); stroke(areas[cursor], theme.primary, 2); c2d.setLineDash([]) }
   }
 
-  /** 이름 앞의 작은 표시: 수도, 임시 수도, 비행대. 시작할 곳을 고를 때는 으뜸가는 곡창과 산업지도 알려 준다. */
-  function drawTags(n, i, p) {
-    const list = [...(p.capital ? ['capital'] : []), ...(p.standby ? ['standby'] : []), ...(p.wings ? Array(p.wings).fill('wing') : []), ...(drawn.hints && map.nodes[i].grain >= 4 ? ['grain'] : []), ...(drawn.hints && map.nodes[i].industry >= 4 ? ['industry'] : [])], tagKey = list.join()
-    if (tagKey === n.tagKey) return
-    n.tagKey = tagKey
-    n.tags.replaceChildren()
-    list.forEach((name, k) => el(el(n.tags, 'svg', { x: k * 14, y: -6.5, width: 13, height: 13, viewBox: '0 -960 960 960', class: name }), 'path', { d: iconPath(name) }))
-  }
-
-  /** 진격: 고른 곳에서 지나는 곳을 이어 흐르는 줄기. 병력이 많을수록 굵다. */
-  function drawFlow() {
-    const { flow, tokens } = parts, path = drawn?.path
-    flow.replaceChildren()
+  /** 진격로. 지나는 곳을 부드럽게 잇고 끝에 화살촉을 단다. */
+  function route(px) {
+    const path = drawn.path
     if (!path || path.nodes.length < 2) return
-    flow.setAttribute('class', `flow ${toneOf(drawn.me)}`)
-    const p = path.nodes.map(i => toScreen(tokens[i])), width = between(4, 11, heft(path.troops)) * shrink()
-    const pieces = p.slice(1).map((b, k) => ({ d: `M${p[k]}L${b}`, bad: path.lose && k === p.length - 2 }))
-    for (const edge of [true, false]) for (const { d, bad } of pieces) el(flow, 'path', { d, 'stroke-width': (width + (edge ? 6 : 0)).toFixed(1), class: `${edge ? 'edge' : 'core'}${bad ? ' bad' : ''}` })
+    const p = path.nodes.map(i => geo.tokens[i]), color = path.lose ? theme.error : theme.primary, tip = p.at(-1), prev = p.at(-2)
+    const len = Math.hypot(tip[0] - prev[0], tip[1] - prev[1]) || 1, u = [(tip[0] - prev[0]) / len, (tip[1] - prev[1]) / len], stop = Math.min(len * 0.45, 16 * px)
+    const end = [tip[0] - u[0] * stop, tip[1] - u[1] * stop], line = new Path2D(), head = new Path2D(), a = 7 * px
+    const start = [mix(p[0][0], p[1][0], Math.min(0.4, 14 * px / (Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]) || 1))), mix(p[0][1], p[1][1], Math.min(0.4, 14 * px / (Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]) || 1)))]
+    line.moveTo(...start)
+    for (let i = 1; i < p.length - 1; i++) { const m = i === p.length - 2 ? end : [(p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2]; line.quadraticCurveTo(...p[i], ...m) }
+    if (p.length === 2) line.lineTo(...end)
+    head.moveTo(end[0] - u[0] * a - u[1] * a, end[1] - u[1] * a + u[0] * a); head.lineTo(...end); head.lineTo(end[0] - u[0] * a + u[1] * a, end[1] - u[1] * a - u[0] * a)
+    for (const [ink, extra] of [[theme.halo, 4], [color, 0]]) for (const path2 of [line, head]) { c2d.strokeStyle = ink; c2d.lineWidth = (3.5 + extra) * px; c2d.stroke(path2) }
   }
 
-  /** 싸움이 난 곳을 튕겨 보여 준다. */
-  function bump(i) {
-    const { body } = parts.nodes[i]
-    spring(body, t => body.setAttribute('transform', t === 1 ? '' : `scale(${(1.6 - 0.6 * t).toFixed(3)})`), 'slow')
+  const widths = new Map()
+  const textWidth = (text, font) => { const key = font + text; if (!widths.has(key)) { c2d.font = font; widths.set(key, c2d.measureText(text).width) } return widths.get(key) }
+
+  /**
+   * 숫자와 이름은 자기 지역 안에 들어갈 때만 쓰므로 서로 겹치지 않는다.
+   * 멀리서 볼 때는 수도와 큰 부대만 쓴다. 고른 곳과 진격할 곳은 언제나 쓴다.
+   */
+  function labels() {
+    c2d.textAlign = 'center'
+    c2d.textBaseline = 'middle'
+    const nameFont = `500 ${NAME}px ${theme.font}`, countFont = `600 ${COUNT}px ${theme.font}`, close = cam.k * geo.middle >= 10, taken = []
+    const free = (x, y, w, h) => { const b = [x - w / 2, y - h / 2, x + w / 2, y + h / 2]; if (taken.some(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1])) return false; taken.push(b); return true }
+    const order = map.nodes.map((_, i) => i).sort((a, b) => rank(b) - rank(a) || drawn.nodes[b].troops - drawn.nodes[a].troops)
+    const later = []
+    for (const i of order) {
+      const n = map.nodes[i], p = drawn.nodes[i], [x, y] = toScreen(geo.tokens[i])
+      if (x < -80 || x > view.w + 80 || y < -40 || y > view.h + 40) continue
+      if (n.sea) { sea(i, x, y, nameFont, countFont); continue }
+      const r = geo.room[i] * cam.k, count = String(p.troops), picked = ['from', 'win', 'lose'].includes(p.role), ink = inkOf(p)
+      const wide = textWidth(n.name, nameFont) / 2, named = r >= 19 && wide <= r * 1.25
+      if (p.capital || p.standby) { free(x, y, 60, 30); later.push(() => { badge(x, y - (named ? 10 : 0), p); if (named) text(n.name, x, y + 15, nameFont, ink) }); continue }
+      const inside = close && r >= Math.max(8.5, textWidth(count, countFont) / 2 + 1)
+      if (picked && !named) { free(x, y, 40, 26); later.push(() => pill(count, x, y, p, countFont)); continue }
+      // 한 명만 지키는 곳은 숫자를 쓰지 않는다. 숫자가 보이면 부대가 있는 곳이다.
+      const counted = (inside || !close && p.major && cam.k * geo.middle >= 8) && (!p.quiet || picked), extra = p.wings && r >= 22 ? 'wing' : n.highland && r >= 28 ? 'highland' : '', dim = p.far ? 0.5 : 1
+      if (!counted && !named || !free(x, y, textWidth(count, countFont) + 2, 14)) continue
+      const low = counted || extra
+      if (named) text(n.name, x, y - (low ? 9 : 0), nameFont, ink, 0.85 * dim)
+      if (counted) text(count, x - (extra ? 9 : 0), y + (named ? 8 : 0.5), countFont, ink, dim)
+      if (extra) glyph(extra, x + (counted ? textWidth(count, countFont) / 2 + 2 : 0), y + (named ? 8 : 0), 15, ink)
+    }
+    // 수도와 고른 곳은 맨 위에 그린다.
+    later.reverse().forEach(f => f())
+  }
+  const rank = i => { const p = drawn.nodes[i]; return p.role === 'from' || p.role === 'lose' || p.role === 'win' ? 3 : p.capital || p.standby ? 2 : map.nodes[i].sea ? 0 : 1 }
+  const text = (s, x, y, font, color, alpha = 1) => { c2d.font = font; c2d.globalAlpha = alpha; c2d.fillStyle = color; c2d.fillText(s, x, y); c2d.globalAlpha = 1 }
+  const round = (x, y, w, h, r, color) => { c2d.beginPath(); c2d.roundRect(x - w / 2, y - h / 2, w, h, r); c2d.fillStyle = color; c2d.fill() }
+  const glyphs = new Map()
+  function glyph(name, x, y, size, color) {
+    if (!glyphs.has(name)) glyphs.set(name, new Path2D(iconPath(name)))
+    c2d.save(); c2d.translate(x - size / 2, y + size / 2); c2d.scale(size / 960, size / 960); c2d.fillStyle = color; c2d.fill(glyphs.get(name)); c2d.restore()
+  }
+  function pill(count, x, y, p, font) {
+    const w = Math.max(24, textWidth(count, font) + 14), s = p.color ? theme.seats[p.color] : null
+    round(x, y, w + 3, 25, 13, theme.halo)
+    round(x, y, w, 22, 11, s ? s.strong : theme.neutral)
+    text(count, x, y + 0.5, font, s ? s.onStrong : theme.onNeutral)
+  }
+  /** 수도와 임시 수도: 세력색 알약에 표시와 병력을 함께 담는다. */
+  function badge(x, y, p) {
+    const s = theme.seats[p.color], font = `600 ${COUNT}px ${theme.font}`, count = String(p.troops), w = textWidth(count, font) + 34
+    round(x, y, w + 3, 29, 14.5, theme.halo)
+    round(x, y, w, 26, 13, s.strong)
+    glyph(p.capital ? 'capital' : 'standby', x - w / 2 + 14, y, 16, s.onStrong)
+    text(count, x + 9, y + 0.5, font, s.onStrong)
+  }
+  function sea(i, x, y, nameFont, countFont) {
+    const n = map.nodes[i], p = drawn.nodes[i], near = cam.k * geo.middle >= 12
+    if (near || p.role) text(n.name, x, y - (p.color ? 18 : 0), nameFont, theme.onSea)
+    if (p.color && (near || p.role)) pill(String(p.troops), x, y, p, countFont)
+    if (p.role === 'from' || p.role === 'open') { c2d.beginPath(); c2d.arc(x, y, 22, 0, 7); c2d.strokeStyle = theme.primary; c2d.lineWidth = p.role === 'from' ? 3 : 1.5; c2d.stroke() }
   }
 
-  // ── 손짓 ──────────────────────────────────────────────
+  // ── 손짓과 글쇠 ───────────────────────────────────────
+
   const fingers = new Map()
   let gesture = null
-  const local = e => { const r = svg.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
+  const local = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
 
-  /** 손끝에서 가장 가까운 병력 표시를 먼저 보고, 없으면 그 아래의 땅을 고른다. */
-  function hit([x, y], reach = 24) {
-    let best = null, near = reach
-    parts.tokens.forEach((p, i) => { const [a, b] = toScreen(p), d = Math.hypot(a - x, b - y); if (d < near) { near = d; best = i } })
-    if (best !== null) return best
-    const r = svg.getBoundingClientRect(), under = document.elementsFromPoint(x + r.left, y + r.top).find(n => n.dataset?.node !== undefined)
-    return under && svg.contains(under) ? +under.dataset.node : null
+  /** 누른 자리의 지역. 바다는 표시 근처를 눌러야 고른다. 작은 지역과 섬은 조금 빗나가도 받아 준다. */
+  function hit([x, y]) {
+    const at = [x / cam.k + cam.x, y / cam.k + cam.y], full = level(DETAIL.length - 1).areas
+    const near = (list, reach) => list.reduce((best, i) => { const [a, b] = toScreen(geo.tokens[i]), d = Math.hypot(a - x, b - y); return d < (best?.d ?? reach) ? { i, d } : best }, null)?.i
+    const badge = drawn && near(map.land.filter(i => drawn.nodes[i].capital || drawn.nodes[i].standby), 16)
+    if (badge !== undefined && badge !== null) return badge
+    c2d.setTransform(1, 0, 0, 1, 0, 0)
+    const over = map.land.find(i => { const b = geo.boxes[i]; return at[0] >= b[0] && at[0] <= b[2] && at[1] >= b[1] && at[1] <= b[3] && c2d.isPointInPath(full[i], at[0], at[1], 'evenodd') })
+    if (over !== undefined) return over
+    const small = near(map.land.filter(i => geo.room[i] * cam.k < 14), 18)
+    if (small !== undefined) return small
+    // 해안 바로 앞을 누르면 땅을, 그보다 멀면 바다를 고른다.
+    return near(map.nodes.flatMap((n, i) => n.sea ? [i] : []), 44) ?? null
   }
+
   function zoom([x, y], by) {
     halt()
-    const k = cam.k, mx = x / k + cam.x, my = y / k + cam.y
-    cam.k *= by
-    place()
+    const mx = x / cam.k + cam.x, my = y / cam.k + cam.y
+    cam.k = clamp(cam.k * by, fitScale() * 0.85, maxScale())
     cam.x = mx - x / cam.k
     cam.y = my - y / cam.k
-    place()
+    keep()
   }
 
-  svg.addEventListener('pointerdown', e => {
-    if (!parts || e.button > 0) return
-    svg.setPointerCapture(e.pointerId)
+  canvas.addEventListener('pointerdown', e => {
+    if (!geo || e.button > 0) return
+    canvas.setPointerCapture(e.pointerId)
+    cursor = null
     const p = local(e)
     fingers.set(e.pointerId, p)
     if (fingers.size > 1) { if (gesture?.kind === 'trace') onTrace(null); gesture = { kind: 'pinch' }; return }
     const from = hit(p)
     gesture = { kind: 'press', start: p, from, trace: from !== null && canTrace(from) }
   })
-  svg.addEventListener('pointermove', e => {
+  canvas.addEventListener('pointermove', e => {
     const old = fingers.get(e.pointerId)
     if (!old || !gesture) return
     const p = local(e)
@@ -281,8 +384,8 @@ export function createMap(svg, { onTap, onTrace, canTrace }) {
         halt()
         if (gesture.trace) onTrace({ start: gesture.from })
       }
-      if (gesture.kind === 'trace') { const over = hit(p, 20); if (over !== null) { gesture.over = over; onTrace({ over }) } }
-      if (gesture.kind === 'pan') { cam.x -= (p[0] - old[0]) / cam.k; cam.y -= (p[1] - old[1]) / cam.k; place() }
+      if (gesture.kind === 'trace') { const over = hit(p); if (over !== null && over !== gesture.over) { gesture.over = over; onTrace({ over }) } }
+      if (gesture.kind === 'pan') { cam.x -= (p[0] - old[0]) / cam.k; cam.y -= (p[1] - old[1]) / cam.k; keep() }
     }
     fingers.set(e.pointerId, p)
   })
@@ -292,15 +395,43 @@ export function createMap(svg, { onTap, onTrace, canTrace }) {
     if (fingers.size) return
     const traced = gesture?.kind === 'trace' ? gesture.over : undefined
     gesture = null
+    ask()
     if (traced !== undefined) reveal(traced)
   }
-  svg.addEventListener('pointerup', release)
-  svg.addEventListener('pointercancel', release)
-  svg.addEventListener('wheel', e => { e.preventDefault(); if (parts) zoom(local(e), Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015))) }, { passive: false })
-  svg.addEventListener('keydown', e => {
-    const node = e.target.closest?.('[data-node]')
-    if (node && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onTap(+node.dataset.node) }
-  })
+  canvas.addEventListener('pointerup', release)
+  canvas.addEventListener('pointercancel', release)
+  canvas.addEventListener('wheel', e => { e.preventDefault(); rolling = true; if (geo) zoom(local(e), Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015))) }, { passive: false })
 
-  return { load, draw, fit, reveal, bump, setInset: next => { inset = next }, where: i => toScreen(parts.tokens[i]) }
+  // 화살표로 그 방향의 이웃을 짚고 Enter로 고른다.
+  const ways = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }
+  canvas.addEventListener('keydown', e => {
+    if (!geo || !drawn) return
+    if (e.key === '+' || e.key === '=' || e.key === '-') { zoom([view.w / 2, view.h / 2], e.key === '-' ? 0.8 : 1.25); return e.preventDefault() }
+    if (e.key === 'Enter' || e.key === ' ') { if (cursor !== null) onTap(cursor); return e.preventDefault() }
+    const way = ways[e.key]
+    if (!way) return
+    e.preventDefault()
+    const at = cursor ?? Math.max(0, drawn.nodes.findIndex(p => p.role === 'from')), [x, y] = geo.tokens[at]
+    const next = cursor === null ? at : [...map.near[at].keys()].map(i => { const dx = geo.tokens[i][0] - x, dy = geo.tokens[i][1] - y, d = Math.hypot(dx, dy); return { i, cos: (dx * way[0] + dy * way[1]) / d } }).sort((a, b) => b.cos - a.cos)[0]
+    cursor = typeof next === 'number' ? next : next && next.cos > 0.2 ? next.i : at
+    onFocus?.(cursor)
+    reveal(cursor)
+    ask()
+  })
+  canvas.addEventListener('blur', () => { cursor = null; ask() })
+
+  new ResizeObserver(() => {
+    const r = canvas.getBoundingClientRect(), dpr = Math.min(3, devicePixelRatio || 1), first = !view.w
+    view = { w: r.width, h: r.height, dpr }
+    canvas.width = Math.round(r.width * dpr)
+    canvas.height = Math.round(r.height * dpr)
+    ground.stale = true
+    if (geo) first ? fit() : keep()
+    if (geo && drawn) paint()
+  }).observe(canvas)
+
+  return {
+    load, draw, fit, frame, reveal, bump, zoom: by => { const { w, h } = room(); zoom([inset.left + w / 2, inset.top + h / 2], by) },
+    setInset(next) { inset = next }, setTheme(next) { theme = next; widths.clear(); if (geo) { geo.groups = null; ground.stale = true; ask() } }, where: i => toScreen(geo.tokens[i])
+  }
 }

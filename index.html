@@ -4,56 +4,63 @@
 <meta charset="utf-8">
 <title>HoP 한반도</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gasoek+One&family=Google+Sans+Flex:opsz,wdth,wght,ROND@6..144,25..151,1..1000,0..100&family=IBM+Plex+Sans+KR:wght@400;600&display=swap">
-<link rel="stylesheet" href="web/theme.css">
+<meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="web/fonts/fonts.css">
 <link rel="stylesheet" href="web/style.css">
+<link rel="modulepreload" href="web/main.js">
 </head>
 <body data-screen="setup">
-<svg id="map" aria-label="지도"></svg>
-
-<ul id="top" aria-label="세력별 지역 수" hidden></ul>
-<div id="tools">
-  <button id="fit" class="tool" aria-label="지도 전체 보기"></button>
-  <button id="quit" class="tool" aria-label="시작 화면으로" hidden></button>
+<div id="board">
+  <canvas id="map" tabindex="0" role="application" aria-label="지도. 화살표로 옮겨 다니고 Enter로 고릅니다"></canvas>
+  <div id="zoom">
+    <button id="closer" class="icon-button" aria-label="확대"></button>
+    <button id="wider" class="icon-button" aria-label="축소"></button>
+    <button id="whole" class="icon-button" aria-label="지도 전체 보기"></button>
+  </div>
+  <details id="credit">
+    <summary>지도 자료</summary>
+    <p></p>
+  </details>
 </div>
-<p id="credit">지도 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, Overture Maps</p>
 
-<div id="crest"><svg viewBox="-12 -12 24 24" aria-hidden="true"><path></path></svg><b id="sign">HoP</b><span id="unit"></span></div>
+<div id="side">
+  <header id="bar">
+    <button id="quit" class="icon-button" aria-label="시작 화면으로" hidden></button>
+    <h1 id="round">HoP</h1>
+    <button id="fit" class="icon-button" aria-label="지도 전체 보기"></button>
+  </header>
 
-<main id="sheet">
-  <div id="work">
-    <form id="setup">
-      <div id="rules">
-        <label class="toggle"><input type="checkbox" role="switch" id="scenario"><svg viewBox="-36 -36 72 72" aria-hidden="true"><path></path></svg><b>시나리오</b><small id="scenario-name"></small></label>
-        <label class="toggle"><input type="checkbox" role="switch" id="tech"><svg viewBox="-36 -36 72 72" aria-hidden="true"><path></path></svg><b>기술</b><small>연구해서 고지를 넘는다</small></label>
-        <label class="toggle"><input type="checkbox" role="switch" id="air"><svg viewBox="-36 -36 72 72" aria-hidden="true"><path></path></svg><b>공군</b><small>비행대로 돕는다</small></label>
+  <ul id="seats" aria-label="세력별 지역 수" hidden></ul>
+
+  <main id="panel">
+    <div id="content">
+      <h2 id="title"></h2>
+      <p id="text" role="status"></p>
+      <ul id="tags" aria-label="지역 정보"></ul>
+      <form id="setup">
+        <label class="row"><span><b>시나리오</b><small id="scenario-name"></small></span><input type="checkbox" role="switch" id="scenario"></label>
+        <label class="row"><span><b>기술</b><small>연구해야 고지를 점령할 수 있습니다</small></span><input type="checkbox" role="switch" id="tech"></label>
+        <label class="row"><span><b>공군</b><small>비행대가 가까운 전투를 돕습니다</small></span><input type="checkbox" role="switch" id="air"></label>
+        <fieldset id="seat"><legend>내 세력</legend><div class="group"></div></fieldset>
+        <fieldset id="color"><legend>내 색</legend><div class="group"></div></fieldset>
+        <fieldset id="rivals"><legend>상대 수</legend><div class="group"></div></fieldset>
+        <fieldset id="level"><legend>난이도</legend><div class="group"></div></fieldset>
+      </form>
+      <ul id="techs"></ul>
+      <ol id="steps"></ol>
+      <div id="amount">
+        <button id="less" class="icon-button" aria-label="한 명 줄이기"></button>
+        <input type="range" id="troops" aria-label="병력" min="1" value="1">
+        <button id="more" class="icon-button" aria-label="한 명 늘리기"></button>
       </div>
-      <fieldset id="side"><legend>내 세력</legend><div class="group"></div></fieldset>
-      <fieldset id="color"><legend>내 세력</legend><div class="group"></div></fieldset>
-      <fieldset id="rivals"><legend>상대 수</legend><div class="group"></div></fieldset>
-      <fieldset id="level"><legend>상대 수준</legend><div class="group"></div></fieldset>
-    </form>
-    <ul id="research"></ul>
-    <ol id="plan"></ol>
-    <div id="amount">
-      <button id="less" aria-label="병력 줄이기"></button>
-      <input type="range" id="troops" aria-label="병력" min="1" value="1">
-      <button id="more" aria-label="병력 늘리기"></button>
-    </div>
-  </div>
-  <div id="base">
-    <div id="say">
-      <h1 id="title">HoP</h1>
-      <p id="text"></p>
-      <p id="note" role="status"></p>
-      <dl id="facts"></dl>
       <div id="chips"></div>
-      <button id="aside"></button>
     </div>
-    <button id="main"><svg viewBox="-60 -60 120 120" aria-hidden="true"><path></path></svg><span></span></button>
-  </div>
-</main>
+    <div id="foot">
+      <button id="aside" class="button outlined"></button>
+      <button id="main" class="button"></button>
+    </div>
+  </main>
+</div>
 <script type="module" src="web/main.js"></script>
 </body>
 </html>

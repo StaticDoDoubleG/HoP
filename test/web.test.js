@@ -2,11 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { compileMap } from '../src/core/map.js'
-import { createContext, createGame } from '../src/core/game.js'
+import { createGame, marchPlan, movable } from '../src/core/game.js'
 import { gridMap, loadMap, loadRules } from '../tools/load.js'
-import { area, border, cells, checkShape, crossing, outlines, seams } from '../web/geometry.js'
-import { POINTS, mix, shapes, toPath } from '../web/morph.js'
+import { area, cells, checkShape, clearance, crossing, outlines, seams, topology, weights } from '../web/geometry.js'
 import { routes, whyNot } from '../web/routes.js'
+import { make } from './fixture.js'
 
 const rules = loadRules(), korea = loadMap(), map = compileMap(korea, rules)
 const file = JSON.parse(readFileSync(new URL('../maps/korea-draft.shape.json', import.meta.url)))
@@ -23,42 +23,65 @@ test('경계 파일이 없는 맵도 빈틈없이 그려진다', () => {
   for (const m of [gridMap(4, 3), { ...korea, id: 'bare' }]) assert.ok(outlines(compileMap(m, rules), null).every(r => r[0].length >= 3))
 })
 
-test('모든 강과 다리에 그릴 자리가 있다', () => {
-  const rings = outlines(map, file), tokens = map.nodes.map(n => n.at), shared = seams(rings)
-  for (const { ends: [a, b] } of map.bridges) {
-    const { at, angle } = crossing(border(shared.get(`${Math.min(a, b)},${Math.max(a, b)}`), rings[a], rings[b]), tokens)
-    assert.ok([...at, angle].every(Number.isFinite))
+const rings = outlines(map, file), topo = topology(map.land.map(i => rings[i])), shared = seams(topo)
+
+test('이어진 땅은 경계 파일에서도 맞닿아 있다. 떨어진 곳은 바다를 건너는 다리뿐이다', () => {
+  const apart = map.near.flatMap((links, a) => [...links].filter(([b]) => a < b && !map.nodes[a].sea && !map.nodes[b].sea && !shared.has(`${a},${b}`)).map(([, link]) => link))
+  assert.ok(apart.length && apart.every(link => link.type === 'river' && link.bridge >= 0))
+})
+
+test('표시 위치는 자기 지역 안에 있고, 모든 다리에 그릴 자리가 있다', () => {
+  for (const i of map.land) assert.ok(clearance(map.nodes[i].at, rings[i]) > 0.1, map.nodes[i].name)
+  for (const { ends } of map.bridges) {
+    const arcs = shared.get([...ends].sort((a, b) => a - b).join())
+    if (arcs) assert.ok([...crossing(topo.arcs[arcs[0]].points).at, crossing(topo.arcs[arcs[0]].points).angle].every(Number.isFinite))
   }
 })
 
-test('이어진 땅은 경계 파일에서도 맞닿아 있다', () => {
-  const shared = seams(outlines(map, file)), land = i => !map.nodes[i].sea
-  const apart = map.near.flatMap((links, a) => [...links.keys()].filter(b => a < b && land(a) && land(b) && !shared.has(`${a},${b}`)).map(b => `${map.nodes[a].name}–${map.nodes[b].name}`))
-  assert.deepEqual(apart, [])
+test('경계를 선으로 쪼갰다가 이어도 모양이 그대로다', () => {
+  const join = list => list.map(ring => ring.flatMap(([k, flip]) => (flip ? topo.arcs[k].points.toReversed() : topo.arcs[k].points).slice(1)))
+  map.land.forEach((i, k) => assert.ok(Math.abs(area(join(topo.rings[k])) - area(rings[i])) < 1e-9, map.nodes[i].name))
+  assert.ok(topo.arcs.every(a => a.nodes.length <= 2), '한 선을 세 지역이 함께 쓰지 않는다')
 })
 
-test('맞닿은 선은 끊기지 않고 이어진다', () => {
-  const west = [[[0, 0], [2, 0], [2, 1], [2, 2], [0, 2]]], east = [[[2, 0], [4, 0], [4, 2], [2, 2], [2, 1]]]
-  assert.deepEqual([...seams([west, east])].map(([pair, lines]) => [pair, lines.length, lines[0].length]), [['0,1', 1, 3]])
+test('이웃한 두 지역은 같은 선을 한 번만 가진다', () => {
+  const west = [[[0, 0], [2, 0], [2, 1], [2, 2], [0, 2]]], east = [[[2, 0], [4, 0], [4, 2], [2, 2], [2, 1]]], small = topology([west, east])
+  assert.deepEqual([...seams(small)].map(([pair, arcs]) => [pair, arcs.length, small.arcs[arcs[0]].points.length]), [['0,1', 1, 3]])
 })
 
-test('모든 모양은 점의 수와 넓이가 같아 서로 모프된다', () => {
-  for (const s of Object.values(shapes)) {
-    assert.equal(s.length, POINTS)
-    assert.ok(Math.abs(s.reduce((a, r) => a + r * r, 0) / POINTS - 1) < 1e-9)
-    assert.doesNotMatch(toPath(mix(shapes.circle, s, 0.5), 20), /NaN/)
-  }
+test('멀리서 볼 때는 눈에 보이지 않는 굴곡만 빠진다', () => {
+  const line = [[0, 0], [1, 0.01], [2, 0], [3, 1], [4, 0]], w = weights(line)
+  assert.deepEqual(line.filter((_, i) => w[i] >= 0.1), [[0, 0], [2, 0], [3, 1], [4, 0]])
+  assert.ok(Math.abs(w[1] - 0.01) < 1e-9)
+  assert.equal(weights([[0, 0], [2, 0], [1, 1], [0, 0]]).filter(v => v === Infinity).length, 3, '닫힌 고리는 가장 먼 점도 남긴다')
 })
 
 test('목적지만 고르면 갈 수 있는 길을 찾고, 못 가면 까닭을 알려 준다', () => {
-  const ctx = createContext({ map: korea, rules, options: { scenario: false } }), s = createGame(ctx, { seats: 2 }), id = x => ctx.map.index.get(x)
-  s.owner[id('gyeonggi')] = 0
-  s.troops[id('gyeonggi')] = 20
-  s.seats[0].capital = id('gyeonggi')
-  const found = routes(ctx, s, 0, id('gyeonggi'))
-  assert.deepEqual(found.get(id('chungnam')).path, [id('gyeonggi'), id('chungnam')])
-  assert.equal(found.get(id('jeonbuk')).path.length, 3)
-  assert.equal(found.has(id('gangwon-s')), false)
-  assert.match(whyNot(ctx, s, 0, id('gyeonggi'), id('gangwon-s')), /통신이나 화력/)
-  assert.match(whyNot(ctx, s, 0, id('rason'), id('jeju')), /칸까지/)
+  const ctx = make(), s = createGame(ctx, { seats: 2 }), id = x => ctx.map.index.get(x), set = (x, seat, troops) => { s.owner[id(x)] = seat; s.troops[id(x)] = troops }
+  set('home', 0, 20)
+  s.seats[0].capital = id('home')
+  const found = routes(ctx, s, 0, id('home'))
+  assert.deepEqual(found.get(id('plain')).path, [id('home'), id('plain')])
+  assert.deepEqual(found.get(id('edge')).path.map(i => ctx.map.nodes[i].id), ['home', 'plain', 'valley', 'edge'])
+  assert.equal(found.has(id('hill')), false)
+  assert.match(whyNot(ctx, s, 0, id('home'), id('hill')), /통신이나 화력/)
+  assert.match(whyNot(ctx, s, 0, id('home'), id('base')), /3칸까지/)
+  set('plain', 1, 40)
+  assert.equal(routes(ctx, s, 0, id('home')).get(id('plain')).win, false, '지는 길도 미리 보여 준다')
+  assert.match(whyNot(ctx, s, 0, id('home'), id('valley')), /병력이 모자라/)
+  set('home', 0, 1)
+  assert.equal(routes(ctx, s, 0, id('home')).size, 0)
+  assert.match(whyNot(ctx, s, 0, id('home'), id('plain')), /움직일 수 있는 병력/)
+})
+
+test('찾은 길은 모두 엔진의 진격 계획과 같고, 금방 찾는다', () => {
+  const ctx = make({ scenario: true }, korea), s = createGame(ctx)
+  for (const seat of [0, 1]) for (const from of ctx.map.land.filter(i => s.owner[i] === seat && movable(ctx, s, i) > 3)) {
+    const troops = movable(ctx, s, from), started = performance.now(), found = routes(ctx, s, seat, from, troops)
+    assert.ok(performance.now() - started < 200, '화면이 멈추지 않는다')
+    for (const [to, { path, win, lost }] of found) {
+      const { steps } = marchPlan(ctx, s, seat, path, troops)
+      assert.deepEqual([steps.at(-1).to, steps.length, steps.at(-1).win, steps.reduce((sum, x) => sum + x.lost[0], 0)], [to, path.length - 1, win, lost])
+    }
+  }
 })
