@@ -14,7 +14,7 @@ const file = JSON.parse(readFileSync(new URL('../maps/korea-draft.shape.json', i
 test('한반도 경계 파일은 모든 지역을 담고 규약에 맞는다', () => {
   assert.deepEqual(checkShape(file, korea), [])
   assert.deepEqual(korea.regions.filter(r => !file.shapes[r.id]), [])
-  assert.match(checkShape({ ...file, map: 'x', shapes: { mars: [[[0, 0]]] } }, korea).join(), /경계 파일이다.*mars.*고리/)
+  assert.match(checkShape({ ...file, map: 'x', shapes: { mars: [[[0, 0]]] } }, korea).join(), /경계 파일입니다.*mars.*고리/)
 })
 
 test('경계 파일이 없는 맵도 빈틈없이 그려진다', () => {
