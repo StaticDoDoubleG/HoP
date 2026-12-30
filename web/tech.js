@@ -6,18 +6,18 @@ const ARROW = '\u00a0→\u00a0'
 const from = (was, now, unit) => was === null ? `${now}${unit}` : `${was}${ARROW}${now}${unit}`
 const plus = (was, now, unit) => { const by = now - (was ?? 0); return `${by > 0 ? '+' : ''}${by}${unit}` }
 const items = {
-  ops: [0, (was, now) => `작전 ${plus(was, now, '회')}`],
+  reach: [0, (was, now) => `부대 이동 ${plus(was, now, '칸')}`],
   power: [1, (was, now) => `지상 전투력 ${from(was, now, '배')}`],
   highland: [1, (was, now) => `고지 전투력 ${from(was, now, '배')}`],
   sea: [1, (was, now) => `깊은 바다 전투력 ${from(was, now, '배')}`],
   wings: [0, (was, now) => `비행단 ${now ? from(was || null, now, '개') : was ? `${was}개${ARROW}산업만큼` : '산업만큼'}`],
-  support: [0, (was, now) => `한 전투에 ${now ? from(was || null, now, '개') : was ? `${was}개${ARROW}모두` : '모두'}`],
+  strike: [1, (was, now) => `공습 ${from(was, now, '배')}`],
   range: [0, (was, now) => `거리 ${plus(was, now, '칸')}`],
   afterFall: [0, (was, now) => `수도를 옮긴 뒤 통제 ${plus(was, now, '칸')}`],
   free: [0, () => '수도를 잃거나 길이 끊겨도 모두 통제']
 }
 /** 0이 '제한 없음'인 항목 */
-const LIMITS = ['wings', 'support']
+const LIMITS = ['wings']
 /** 단계의 숫자와 상관없이 1단계부터 할 수 있는 일 */
 const opens = { signals: '고지와 고개 점령', artillery: '고지와 고개 점령', carrier: '깊은 바다에 비행단 배치' }
 

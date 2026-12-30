@@ -48,7 +48,7 @@ console.log(`  라운드 10%/중앙/90%   ${at(rounds, .1)} / ${at(rounds, .5)} 
 console.log(`  처음 일어난 때         ${[when('수도 상실', 'capital-lost'), when('임시 수도로 이전', 'relocated'), when('탈락', 'eliminated')].join(' · ')}`)
 for (const [id, { name, levels }] of Object.entries(rules.tech)) console.log(`  ${name}  ${levels.map((_, k) => when(`${k + 1}단계`, `${id} ${k + 1}`)).join(' · ')}`)
 console.log(`  이긴 세력의 마지막    ${Object.values(rules.tech).map(({ name }, k) => `${name} ${at(last[k], .5)}단계`).join(' · ')} · 비행단 ${at(wings, .5)}개(가장 많을 때 ${at(wings, 1)}개)`)
-console.log(`  턴당 횟수              ${['battle', '다리 폭파', '다리 복구', 'standby', 'air'].map(k => `${k} ${((count[k] ?? 0) / turns).toFixed(2)}`).join(' · ')}`)
+console.log(`  턴당 횟수              ${['battle', 'strike', '다리 폭파', '다리 복구', 'standby', 'air'].map(k => `${k} ${((count[k] ?? 0) / turns).toFixed(2)}`).join(' · ')}`)
 console.log(`  자리별 승률            ${wins.map(pct).join(' · ')}`)
 console.log(`  난이도별 한 자리 승률  ${[...new Set(seats)].map(l => `${l} ${pct((byLevel[l] ?? 0) / seats.filter(s => s === l).length)}`).join(' · ')}`)
 console.log(`  끝난 이유              ${JSON.stringify(reasons)}`)

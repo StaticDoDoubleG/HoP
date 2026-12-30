@@ -15,9 +15,9 @@ const RULES = [
   ['victory.share', '이기는 땅(%)', { percent: true, min: 1, max: 100 }], ['victory.maxRounds', '라운드 제한', { min: 1 }],
   ['start.capitalTroops', '수도의 첫 병력', { min: 1 }], ['start.neutralTroops', '중립 병력', {}], ['start.lateTroops', '후공이 더 받는 병력', {}],
   ['recruit.min', '최소 충원', { min: 1 }], ['recruit.perRegion', '지역마다 충원', { step: 0.01 }], ['recruit.perGrain', '곡창 1등급마다 충원', { step: 0.01 }], ['research.perIndustry', '산업 1등급마다 연구', { step: 0.01 }],
-  ['ops.min', '최소 작전 횟수', { min: 1 }], ['ops.max', '최대 작전 횟수', { min: 1 }], ['ops.regionsPerOp', '작전이 늘어나는 지역 수', { min: 1 }],
-  ['march.reach', '한 번에 가는 칸', { min: 1 }], ['march.garrison', '남기는 병력', { min: 1 }],
+  ['march.reach', '한 번에 옮기는 칸', { min: 1 }], ['march.garrison', '남기는 병력', { min: 1 }],
   ['air.range', '비행단이 닿는 칸', {}], ['air.industryPerWing', '비행단마다 필요한 산업', { min: 1 }], ['air.maxWings', '최대 비행단(0은 제한 없음)', {}],
+  ['air.strike', '공습 한 번에 줄이는 병력', { min: 0.5, step: 0.5 }], ['air.intercept', '요격당한 공습의 배율', { min: 0.05, max: 1, step: 0.05 }],
   ['bridge.rebuildTurns', '다리 복구 턴', { min: 1 }], ['command.afterFall', '수도를 옮긴 뒤 통제 칸', {}]
 ]
 

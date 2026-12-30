@@ -1,15 +1,13 @@
 {
   "format": "hop-map/2",
   "id": "korea-draft",
-  "rev": 8,
+  "rev": 9,
   "name": "한반도",
   "note": "regions, links, bridges는 tools/korea-map.py가 실제 자료로 만들고 나머지는 손으로 적는다. 가중치의 근거는 docs/KOREA_WEIGHTS.md.",
   "rules": {
     "start": { "capitalTroops": 12, "neutralTroops": 1, "lateTroops": 11 },
     "recruit": { "min": 6, "perRegion": 0.2, "perGrain": 0.12 },
     "research": { "perIndustry": 0.05 },
-    "ops": { "max": 5 },
-    "march": { "reach": 5 },
     "air": { "range": 4, "industryPerWing": 65 }
   },
   "zones": [
@@ -602,12 +600,12 @@
         "victory": { "share": 0.62, "maxRounds": 30 },
         "recruit": { "firstRound": 0, "min": 3, "perRegion": 0.03, "perGrain": 0.035 },
         "research": { "perIndustry": 0.008 },
-        "ops": { "max": 4 },
-        "march": { "reach": 3, "garrison": 3 }
+        "march": { "garrison": 3 }
       },
       "factions": [
         {
           "name": "북한", "color": "red", "capital": "pyongyang", "standby": "kanggye", "tech": { "signals": 1, "artillery": 2, "armor": 1, "air": 1 }, "ban": ["carrier"],
+          "wings": ["sunchon", "pukchang", "hwangju"],
           "holds": {
             "pyongyang": 12, "changdo": 10, "cholwon": 10, "kimhwa": 10, "kosong": 10, "kumgang": 10, "phyonggang": 10, "jangphung": 10,
             "kaesong": 10, "wonsan": 6, "sinuiju": 6, "pyongsong": 6, "phyongsan": 6, "sariwon": 6, "sinkye": 6, "nampo": 6,
@@ -636,6 +634,7 @@
         },
         {
           "name": "남한", "color": "blue", "capital": "seoul-n", "standby": "daejeon", "tech": { "signals": 2, "artillery": 2, "armor": 2, "air": 3 },
+          "wings": ["gwangju", "wonju", "suwon", "daegu", "yecheon", "cheongju", "gangneung", "chungju", "seosan"],
           "holds": {
             "seoul-n": 12, "yanggu": 10, "goseong-gangwon-s": 10, "cheorwon": 10, "yeoncheon": 10, "paju": 10, "gimpo": 10, "inje": 10,
             "busan": 6, "gwangju": 6, "daejeon": 6, "daegu": 6, "yongin": 6, "pohang": 6, "hwacheon": 6, "uijeongbu": 6,

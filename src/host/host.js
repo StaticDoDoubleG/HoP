@@ -24,7 +24,7 @@ export class Host {
     } else {
       this.seats = [...seats]
       this.seq = 0
-      this.ai = { rng: (seed ^ 0x5bd1e995) >>> 0 }
+      this.ai = { rng: (seed ^ 0x5bd1e995) >>> 0, salt: seed >>> 0 }
       this.state = createGame(this.ctx, { seats: seats.length })
     }
   }
@@ -54,7 +54,7 @@ export class Host {
   tick() {
     const { turn, phase } = this.state
     if (phase === 'over' || this.seats[turn] === 'human') return false
-    const cmd = decide(this.ctx, viewFor(this.state, turn), turn, this.seats[turn], () => next(this.ai))
+    const cmd = decide(this.ctx, viewFor(this.state, turn), turn, this.seats[turn], () => next(this.ai), this.ai.salt)
     const error = this.#run(turn, cmd)
     if (error) throw new Error(`AI가 잘못된 명령을 냄: ${error} ${JSON.stringify(cmd)}`)
     return true

@@ -6,13 +6,13 @@ import { compileMap, distances, mergeRules, startTech } from './map.js'
 
 export const NEUTRAL = -1
 /** 저장한 판의 형식. 다르면 이어하지 않는다. */
-export const FORMAT = 'hop-state/3'
+export const FORMAT = 'hop-state/4'
 const sum = list => list.reduce((a, b) => a + b, 0)
 
 /**
  * 시작 전에 플레이어가 고르는 설정. scenario에는 true(첫 번째 권장 시나리오), false, 시나리오 id를 쓴다.
  * first에는 먼저 움직이는 자리 번호를 쓴다. 나머지는 그다음 번호부터 차례로 움직인다.
- * sandbox에는 샌드박스로 하는 자리 번호를 쓴다. 그 자리에는 충원, 작전, 연구, 비행단, 통제, 금지의 제한이 없다.
+ * sandbox에는 샌드박스로 하는 자리 번호를 쓴다. 그 자리에는 충원, 움직임, 연구, 비행단 수, 통제, 금지의 제한이 없다.
  */
 export const defaultOptions = { tech: true, air: true, scenario: false, first: 0, sandbox: null }
 
@@ -35,16 +35,17 @@ export function createGame(ctx, { seats } = {}) {
   const at = id => map.index.get(id)
   const state = {
     format: FORMAT, map: `${map.id}@${map.rev}`, rules: rules.id, options,
-    phase: 'pick', round: 1, turn: options.first, opsLeft: 0, winner: null, reason: null,
+    phase: 'pick', round: 1, turn: options.first, winner: null, reason: null,
     owner: map.nodes.map(() => NEUTRAL),
     troops: map.nodes.map(n => n.sea ? 0 : n.garrison ?? rules.start.neutralTroops),
     tired: map.nodes.map(() => 0),     // 이번 턴에 이미 움직인 병력
     loose: map.nodes.map(() => false), // 수도를 잃어 통제가 끊긴 잔류 세력
+    cleared: map.nodes.map(() => false), // 지금 차례인 세력의 공군이 이번 턴에 비운 곳
     bridges: map.bridges.map(() => ({ up: true, by: null, left: 0 })),
     seats: Array.from({ length: count }, (_, i) => ({
       name: scenario?.factions[i].name ?? `세력 ${i + 1}`, alive: true, capital: null, standby: null,
       pool: 0, carry: 0, points: 0, tech: {}, ban: options.sandbox === i ? [] : [...map.ban],
-      wings: [] // 기지마다 { at, all, ready } 하나. at이 null이면 대기 중이다
+      wings: [] // 비행단마다 { at, ready } 하나. at이 null이면 대기 중이고, 한 기지에는 하나만 둔다
     }))
   }
   if (!scenario) return state
@@ -54,6 +55,7 @@ export function createGame(ctx, { seats } = {}) {
       tech: options.tech ? startTech(f) : {}, ban: options.sandbox === seat ? [] : [...map.ban, ...(f.ban ?? [])]
     })
     for (const [id, troops] of Object.entries(f.holds)) { state.owner[at(id)] = seat; state.troops[at(id)] = troops }
+    if (options.air && (options.sandbox === seat || can(state, seat, 'air'))) state.seats[seat].wings = (f.wings ?? []).map(id => ({ at: at(id), ready: true }))
   })
   for (const ends of scenario.bridgesDown ?? []) state.bridges[map.near[at(ends[0])].get(at(ends[1])).bridge].up = false
   beginTurn(ctx, state, [])
@@ -147,10 +149,8 @@ export function income(ctx, state, seat) {
   }
 }
 
-export function opsPerTurn(ctx, state, seat) {
-  const { map, rules: { ops } } = ctx
-  return Math.min(ops.max, Math.max(ops.min, 1 + Math.ceil(map.land.length / ops.regionsPerOp))) + effect(ctx, state, seat, 'signals', 'ops', 0)
-}
+/** 내 땅과 내 바다로 옮길 수 있는 칸 수. 상륙할 때 지나는 바다도 여기까지다. */
+export const moveReach = (ctx, state, seat) => ctx.rules.march.reach + effect(ctx, state, seat, 'signals', 'reach', 0)
 
 /** 둘 수 있는 비행단 수. 산업에 따라 늘고, 공군 단계와 맵이 정한 상한(0이면 없음)에서 멈춘다. */
 export function wingCap(ctx, state, seat) {
@@ -163,22 +163,22 @@ export function wingCap(ctx, state, seat) {
   return Math.min(...limits, 1 + Math.floor(industry / air.industryPerWing))
 }
 
-/** 그곳에 있는 비행단 수(all)와 이번 턴에 옮길 수 있는 수(ready). i가 null이면 대기 중인 비행단이다. */
-export function wingsAt(state, seat, i) {
-  const { all = 0, ready = 0 } = state.seats[seat]?.wings.find(w => w.at === i) ?? {}
-  return { all, ready }
-}
+/** 그곳을 기지로 쓰는 비행단. 없으면 null이다. */
+export const wingAt = (state, seat, i) => (i !== null && state.seats[seat]?.wings.find(w => w.at === i)) || null
+
+/** 기지가 없어 대기 중인 비행단 수 */
+export const waiting = (state, seat) => state.seats[seat].wings.filter(w => w.at === null).length
+
+/** 이번 턴에 더 뜰 수 있는 비행단 수 */
+export const sorties = (ctx, state, seat) => state.seats[seat].wings.filter(w => w.at !== null && w.ready).length
 
 /** 비행단이 닿는 칸 수 */
 export const wingRange = (ctx, state, seat) => ctx.rules.air.range + effect(ctx, state, seat, 'air', 'range', 0)
 
-/** 한 전투를 함께 도울 수 있는 비행단 수. 0으로 적은 단계에는 제한이 없다. */
-export const wingSupport = (ctx, state, seat) => isFree(state, seat) ? Infinity : can(state, seat, 'air') ? effect(ctx, state, seat, 'air', 'support', 0) || Infinity : 0
-
-/** 비행단을 둘 수 있는 곳: 통제하는 지역, 또는 항모를 띄울 수 있는 내 바다 */
+/** 비행단을 둘 수 있는 곳: 병력이 있는 통제 지역, 또는 항모를 띄울 수 있는 내 바다. 이미 비행단이 있는지는 보지 않는다. */
 export function canBase(ctx, state, seat, i, held = commanded(ctx, state, seat)) {
   const n = ctx.map.nodes[i]
-  return held.has(i) && (!n.sea || (n.allow.includes('carrier') && (isFree(state, seat) || can(state, seat, 'carrier'))))
+  return held.has(i) && state.troops[i] > 0 && (!n.sea || (n.allow.includes('carrier') && (isFree(state, seat) || can(state, seat, 'carrier'))))
 }
 
 /** 이번 턴에 움직인 병력을 뺀, 지금 출발할 수 있는 최대 병력 */
@@ -188,10 +188,8 @@ export function movable({ rules }, state, i) {
 
 /** 샌드박스에서 한곳에 둘 수 있는 병력 */
 export const MAX_FILL = 999
-/** 샌드박스에서 한곳에 둘 수 있는 비행단 */
-export const MAX_WINGS = 99
 
-/** 샌드박스에서 비행단 수를 바로 정할 수 있는 곳: 내 지역과, 맵이 항모를 허용한 내 바다 */
+/** 샌드박스에서 비행단을 놓거나 뺄 수 있는 곳: 내 지역과, 맵이 항모를 허용한 내 바다 */
 export function canWing(ctx, state, seat, i) {
   const n = Number.isInteger(i) && ctx.map.nodes[i]
   return isFree(state, seat) && state.options.air && !!n && state.owner[i] === seat && (!n.sea || n.allow.includes('carrier'))
@@ -228,17 +226,40 @@ function canTakeHighland(state, seat) {
   return has(state, seat, 'signals') || has(state, seat, 'artillery')
 }
 
-function wingsOver(ctx, state, seat, target) {
-  const range = wingRange(ctx, state, seat)
-  return sum(state.seats[seat].wings.map(w => w.at !== null && ctx.map.dist[w.at][target] <= range ? w.all : 0))
+/**
+ * 공습의 결과. from 기지의 비행단이 to를 쳤을 때 잃는 병력(lost), 남는 병력(left), 요격당했는지(blocked)를 돌려준다.
+ * 실행도 이 결과를 그대로 쓴다. 병력이 0이 되어도 땅은 지상군이 들어갈 때까지 원래 주인의 것이다.
+ */
+export function strikePlan(ctx, state, seat, from, to, held) {
+  const wing = wingAt(state, seat, from), { air } = ctx.rules, range = wingRange(ctx, state, seat)
+  if (!wing) return { error: '비행단이 없는 곳입니다' }
+  if (!wing.ready) return { error: '이번 턴에 이미 쓴 비행단입니다' }
+  if (!Number.isInteger(to) || !ctx.map.nodes[to]) return { error: '맵에 없는 지역입니다' }
+  const def = state.owner[to], troops = state.troops[to]
+  if (def === seat) return { error: '내 지역은 칠 수 없습니다' }
+  if (ctx.map.dist[from][to] > range) return { error: `비행단은 ${range}칸 안만 칠 수 있습니다` }
+  if (!troops) return { error: '칠 병력이 없습니다' }
+  const blocked = def !== NEUTRAL && intercepted(ctx, state, def, to) && (held?.[def] ?? commanded(ctx, state, def)).has(to)
+  const lost = Math.min(troops, Math.max(1, Math.round(air.strike * effect(ctx, state, seat, 'air', 'strike', 1) * (blocked ? air.intercept : 1))))
+  return { lost, left: troops - lost, blocked }
+}
+
+const intercepted = (ctx, state, def, to) => {
+  const range = wingRange(ctx, state, def)
+  return state.seats[def].wings.some(w => w.at !== null && ctx.map.dist[w.at][to] <= range)
+}
+
+/** 지금 to를 칠 수 있는 기지. 가까운 것부터다. */
+export function strikers(ctx, state, seat, to) {
+  return state.seats[seat].wings.filter(w => w.at !== null && !strikePlan(ctx, state, seat, w.at, to).error).map(w => w.at)
+    .sort((a, b) => ctx.map.dist[a][to] - ctx.map.dist[b][to])
 }
 
 /** 병력 1명의 전투력. 공격과 방어를 같은 기준으로 매긴다. heavy는 기갑이 함께 가는지를 뜻한다. */
 export function strength(ctx, state, seat, from, target, heavy) {
-  const { map: { nodes }, rules: { combat } } = ctx, bonus = (tech, item) => effect(ctx, state, seat, tech, item, 1)
-  let power = 1 + combat.airPerWing * Math.min(wingSupport(ctx, state, seat), wingsOver(ctx, state, seat, target))
-  if (nodes[target].sea) return power * (nodes[target].allow.includes('carrier') ? bonus('carrier', 'sea') : 1)
-  power *= bonus('artillery', 'power')
+  const { map: { nodes }, } = ctx, bonus = (tech, item) => effect(ctx, state, seat, tech, item, 1)
+  if (nodes[target].sea) return nodes[target].allow.includes('carrier') ? bonus('carrier', 'sea') : 1
+  let power = bonus('artillery', 'power')
   if (heavy) power *= bonus('armor', 'power')
   if (nodes[from].highland) power *= bonus('artillery', 'highland')
   return power
@@ -247,7 +268,7 @@ export function strength(ctx, state, seat, from, target, heavy) {
 function defensePower(ctx, state, b, held) {
   const def = state.owner[b], { combat } = ctx.rules
   if (def === NEUTRAL) return combat.defense
-  // 잔류 세력과 고립된 병력은 기갑·포병·공군의 지원을 받지 못한다.
+  // 잔류 세력과 고립된 병력은 기갑과 포병의 지원을 받지 못한다.
   const support = held[def].has(b) ? strength(ctx, state, def, b, b, true) : 1
   return combat.defense * support * (state.seats[def].capital === b ? combat.capital : 1)
 }
@@ -256,53 +277,64 @@ export const commandMap = (ctx, state) => state.seats.map((_, seat) => commanded
 
 /**
  * 진격을 한 칸씩 계산하는 함수를 만든다. 같은 상황에서 여러 길을 비교할 때 쓴다. 한 번 구한 전투력은 다시 구하지 않는다.
- * advance({ n, heavy }, a, b) → { error } 또는 { own, def, power, lost, win, n, next }
- * n은 b에 닿은 병력, next는 더 나아갈 때의 { n, heavy }다. 거기서 멈춰야 하면 next가 null이다.
+ * advance({ n, heavy }, a, b) → { error } 또는 { own, cleared, def, power, lost, win, n, next }
+ * n은 b에 닿은 병력, next는 더 나아갈 때 넘길 상태다. 거기서 멈춰야 하면 next가 null이다.
+ * 상태에는 지나온 내 땅의 칸 수(moved), 내 땅을 밟았는지(walked), 진격했는지(out), 1칸을 썼는지(spent)도 담긴다. 처음에는 비워 둔다.
  */
 export function marcher(ctx, state, seat, held = commandMap(ctx, state)) {
   const { map: { nodes, near }, rules: { march } } = ctx, attack = new Map(), defense = new Map(), size = nodes.length
   const recall = (memo, key, make) => { let v = memo.get(key); if (v === undefined) memo.set(key, v = make()); return v }
-  return ({ n, heavy }, a, b) => {
-    const error = entryError(ctx, state, seat, a, b)
+  const reach = moveReach(ctx, state, seat)
+  return ({ n, heavy, moved = 0, walked = false, out = false, spent = false }, a, b) => {
+    const own = state.owner[b] === seat, cleared = !own && state.cleared[b], error = entryError(ctx, state, seat, a, b)
     if (error) return { error }
+    if (own && out) return { error: '진격한 부대는 내 땅으로 돌아올 수 없습니다' }
+    if (own && moved >= reach) return { error: `한 번에 ${reach}칸까지 옮길 수 있습니다` }
+    if (!own && walked) return { error: '옮긴 부대는 이번 턴에 진격할 수 없습니다. 맞닿은 곳에서 진격하세요' }
+    if (!own && !cleared && spent) return { error: '한 턴에 1칸만 진격합니다. 더 가려면 공군으로 먼저 비워야 합니다' }
     const link = near[a].get(b)
     // 다리가 끊긴 강은 보병만 건넌다. 그 진격이 끝날 때까지 기갑은 따라오지 못한다.
     if (link.type === 'river' && !(link.bridge >= 0 && state.bridges[link.bridge].up)) heavy = false
-    if (state.owner[b] === seat) return { own: true, lost: [0, 0], win: true, n, next: { n, heavy } }
+    if (own) return { own, cleared, lost: [0, 0], win: true, n, next: { n, heavy, moved: moved + 1, walked: walked || !nodes[b].sea, out, spent } }
     const def = state.owner[b], m = state.troops[b]
     const power = [recall(attack, ((a * size) + b) * 2 + heavy, () => strength(ctx, state, seat, a, b, heavy)), recall(defense, b, () => defensePower(ctx, state, b, held))]
-    const ratio = power[1] / power[0], cost = Math.ceil(m * ratio - 1e-9)
-    if (cost >= n) return { own: false, def, power, lost: [n, Math.min(m - 1, Math.floor(n / ratio))], win: false, n: 0, next: null }
+    const ratio = power[1] / power[0], cost = Math.max(0, Math.ceil(m * ratio - 1e-9))
+    if (cost >= n) return { own, cleared, def, power, lost: [n, Math.min(m - 1, Math.floor(n / ratio))], win: false, n: 0, next: null }
     n -= cost
     const stop = nodes[b].sea || n <= march.garrison || (def !== NEUTRAL && state.seats[def].capital === b)
-    return { own: false, def, power, lost: [cost, m], win: true, n, next: stop ? null : { n: n - march.garrison, heavy } }
+    return { own, cleared, def, power, lost: [cost, m], win: true, n, next: stop ? null : { n: n - march.garrison, heavy, moved, walked, out: true, spent: spent || !cleared } }
   }
 }
+
+/** 진격 상태에서 병력을 뺀 나머지를 나타내는 글자. 같은 곳에 닿아도 이것이 다르면 앞으로 갈 수 있는 곳이나 손실이 다르다. */
+export const runKey = ({ heavy, moved = 0, walked = false, out = false, spent = false }) => [heavy, walked, out, spent].map(Number).join('') + moved
 
 /**
  * 진격 계획. 실행도 이 결과를 그대로 적용하므로 미리 본 결과와 실제 결과가 항상 같다.
  * steps[k] = { to, own, def, power: [공격, 방어], lost: [공격, 방어], win, stay }
- * power는 병력 1명당 전투력, stay는 그곳에 남는 병력이다. 내 땅을 지나는 칸에는 def와 power가 없다.
+ * 공군이 비운 칸에는 cleared: true가 붙는다. power는 병력 1명당 전투력, stay는 그곳에 남는 병력이다. 내 땅을 지나는 칸에는 def와 power가 없다.
  */
 export function marchPlan(ctx, state, seat, path, troops, held = commandMap(ctx, state)) {
   const { map, rules: { march } } = ctx
   if (!Array.isArray(path) || path.length < 2 || new Set(path).size !== path.length) return { error: '갈 수 없는 길입니다' }
   if (!path.every(i => Number.isInteger(i) && i >= 0 && i < map.nodes.length)) return { error: '맵에 없는 지역입니다' }
-  if (path.length - 1 > march.reach) return { error: `한 번에 ${march.reach}칸까지 갈 수 있습니다` }
   if (state.owner[path[0]] !== seat) return { error: '내 지역에서 출발해야 합니다' }
   if (!held[seat].has(path[0])) return { error: '수도와 끊긴 병력은 방어만 합니다' }
   if (!Number.isInteger(troops) || troops < 1 || troops > movable(ctx, state, path[0])) return { error: '보낼 수 없는 병력입니다' }
   const steps = [], advance = marcher(ctx, state, seat, held)
-  let run = { n: troops, heavy: true }
+  let run = { n: troops, heavy: true }, halted = false
   for (let k = 1; k < path.length; k++) {
     const to = path[k], last = k === path.length - 1
-    const { error, own, def, power, lost, win, n, next } = advance(run ?? { n: 1, heavy: false }, path[k - 1], to)
+    // 이미 멈췄으면 남은 길은 갈 수 있는 길인지만 확인한다. 병력은 넉넉하다고 본다.
+    const { error, own, cleared, def, power, lost, win, n, next } = advance(run, path[k - 1], to)
     if (error) return { error }
     if (map.nodes[to].sea && !last && !own) return { error: '내 함대가 있는 바다만 지나갈 수 있습니다' }
-    if (!run) continue // 이미 멈췄다. 남은 길은 갈 수 있는 길인지만 확인한다.
-    run = last ? null : next
-    const stay = own ? (last ? n : 0) : run ? march.garrison : n
-    steps.push({ to, own, ...(own ? {} : { def, power }), lost, win, stay })
+    if (!halted) {
+      const go = last ? null : next, stay = own ? (last ? n : 0) : go ? march.garrison : n
+      steps.push({ to, own, ...(cleared ? { cleared } : {}), ...(own ? {} : { def, power }), lost, win, stay })
+    }
+    if (next) run = next
+    else { halted = true; run = { ...run, n: 1e9, out: true, spent: run.spent || !cleared } }
   }
   return { steps }
 }
@@ -334,8 +366,8 @@ const order = (state, seat) => (seat - state.options.first + state.seats.length)
 
 function beginTurn(ctx, state, events) {
   const seat = state.turn, s = state.seats[seat]
-  state.opsLeft = opsPerTurn(ctx, state, seat)
   state.tired.fill(0)
+  state.cleared.fill(false)
   state.bridges.forEach((b, i) => {
     if (b.by !== seat) return
     if (!ctx.map.bridges[i].ends.some(e => state.owner[e] === seat)) Object.assign(b, { by: null, left: 0 })
@@ -364,36 +396,26 @@ function muster(ctx, state, events) {
   events.push({ type: 'muster', seat: state.turn, pool: s.pool, points: gain.points })
 }
 
-/** 그곳의 비행단 수를 더하거나 뺀다. 빈 묶음은 지운다. */
-function shiftWings(s, at, all, ready) {
-  const w = s.wings.find(w => w.at === at)
-  if (w) Object.assign(w, { all: w.all + all, ready: w.ready + ready })
-  else s.wings.push({ at, all, ready })
-  s.wings = s.wings.filter(w => w.all > 0)
+/** 기지를 잃은 비행단은 대기로 밀려난다. */
+function ground(state, seat, i) {
+  const wing = wingAt(state, seat, i)
+  if (wing) Object.assign(wing, { at: null, ready: false })
 }
 
 /** 산업이나 공군 단계가 늘었으면 새 비행단이 대기한다. */
 function raiseWings(ctx, state, seat) {
   if (isFree(state, seat)) return
-  const s = state.seats[seat], more = wingCap(ctx, state, seat) - sum(s.wings.map(w => w.all))
-  if (more > 0) shiftWings(s, null, more, more)
+  const { wings } = state.seats[seat], cap = wingCap(ctx, state, seat)
+  while (wings.length < cap) wings.push({ at: null, ready: false })
 }
 
-/** 턴을 시작할 때 비행단을 다시 옮길 수 있게 한다. 기지를 잃은 비행단은 대기로 돌아오고, 산업이 줄었으면 비행단도 줄어든다. */
+/** 턴을 시작할 때 비행단이 다시 뜰 수 있게 한다. 통제가 끊긴 기지의 비행단은 대기로 돌아오고, 산업이 줄었으면 비행단도 줄어든다. */
 function refreshWings(ctx, state, seat) {
   const s = state.seats[seat], held = commanded(ctx, state, seat)
-  for (const { at, all } of s.wings.filter(w => w.at !== null && !canBase(ctx, state, seat, w.at, held))) {
-    shiftWings(s, at, -all, 0)
-    shiftWings(s, null, all, 0)
-  }
+  for (const w of s.wings) if (w.at !== null && !canBase(ctx, state, seat, w.at, held)) w.at = null
   // 대기 중인 것부터, 그다음은 나중에 자리 잡은 것부터 줄인다.
-  let extra = Math.max(0, sum(s.wings.map(w => w.all)) - wingCap(ctx, state, seat))
-  for (const { at, all } of s.wings.toReversed().sort((a, b) => (b.at === null) - (a.at === null))) {
-    const cut = Math.min(all, extra)
-    if (cut) shiftWings(s, at, -cut, 0)
-    extra -= cut
-  }
-  for (const w of s.wings) w.ready = w.all
+  s.wings = s.wings.toSorted((a, b) => (a.at === null) - (b.at === null)).slice(0, wingCap(ctx, state, seat))
+  for (const w of s.wings) w.ready = w.at !== null
   raiseWings(ctx, state, seat)
 }
 
@@ -411,19 +433,13 @@ function endTurn(ctx, state, events) {
   beginTurn(ctx, state, events)
 }
 
-function useOp(ctx, state, events) {
-  if (isFree(state, state.turn)) return
-  if (!--state.opsLeft) endTurn(ctx, state, events)
-}
-
 function capture(ctx, state, seat, b, events) {
   const def = state.owner[b]
   state.owner[b] = seat
-  state.loose[b] = false
+  state.loose[b] = state.cleared[b] = false
   if (def === NEUTRAL) return
   const d = state.seats[def]
-  const lost = wingsAt(state, def, b)
-  if (lost.all) { shiftWings(d, b, -lost.all, 0); shiftWings(d, null, lost.all, lost.ready) }
+  ground(state, def, b)
   if (d.standby === b) d.standby = null
   if (!holdings(state, def).some(i => !ctx.map.nodes[i].sea)) {
     Object.assign(d, { alive: false, capital: null, standby: null, pool: 0, carry: 0, wings: [] })
@@ -441,12 +457,27 @@ function capture(ctx, state, seat, b, events) {
 
 const turnPhases = ['deploy', 'ops']
 
-function bridgeAt(ctx, state, seat, link) {
+/**
+ * 다리를 끊거나 고칠 부대가 있는 곳. 이번 턴에 움직이지 않은 병력이 있는 다리 끝이고, 양쪽 다 되면 병력이 적은 쪽이다.
+ * link는 다리 양 끝의 번호다. { error } 또는 { id, at }을 돌려준다.
+ */
+export function bridgeWork(ctx, state, seat, link) {
   const [a, b] = Array.isArray(link) && link.every(Number.isInteger) ? link : [], id = ctx.map.near[a]?.get(b)?.bridge ?? -1
   if (id < 0) return { error: '다리가 없는 곳입니다' }
-  const held = commanded(ctx, state, seat)
-  return held.has(a) || held.has(b) ? { id, bridge: state.bridges[id] } : { error: '다리 한쪽을 차지하고 있어야 합니다' }
+  const held = commanded(ctx, state, seat), ends = [a, b].filter(i => held.has(i))
+  if (!ends.length) return { error: '다리 한쪽을 차지하고 있어야 합니다' }
+  const [at] = ends.filter(i => state.troops[i] > state.tired[i]).sort((x, y) => state.troops[x] - state.troops[y])
+  return at === undefined ? { error: '다리 옆에 이번 턴에 움직이지 않은 부대가 있어야 합니다' } : { id, at }
 }
+
+/** 다리를 폭파하거나 복구할 수 없는 까닭. 할 수 있으면 null이다. */
+export function bridgeError(ctx, state, seat, link) {
+  const { error, id } = bridgeWork(ctx, state, seat, link)
+  return error ?? (state.bridges[id].by === null ? null : '이미 복구 중인 다리입니다')
+}
+
+/** 다리 일을 한 부대는 이번 턴에 움직이지 못한다. */
+function busy(state, seat, i) { if (!isFree(state, seat)) state.tired[i] = state.troops[i] }
 
 const commands = {
   pick(ctx, state, seat, { region }, events) {
@@ -487,27 +518,40 @@ const commands = {
     if (error) return error
     const s = state.seats[seat], { levels } = ctx.rules.tech[tech], now = level(state, seat, tech), next = to === undefined ? now + 1 : to
     if (!Number.isInteger(next) || next < 0 || next > levels.length) return `0단계부터 ${levels.length}단계까지 정할 수 있습니다`
-    const ops = opsPerTurn(ctx, state, seat)
     if (!isFree(state, seat)) s.points -= levels[now].cost
     if (next) s.tech[tech] = next
     else delete s.tech[tech]
-    state.opsLeft += opsPerTurn(ctx, state, seat) - ops
     if (isUnbound(ctx, state, seat)) for (const i of holdings(state, seat)) state.loose[i] = false
     raiseWings(ctx, state, seat)
     events.push({ type: 'research', seat, tech, level: next })
   },
-  air(ctx, state, seat, { from = null, to, count }, events) {
+  // 비행단 하나를 옮긴다. 옮긴 비행단은 다음 턴부터 뜬다.
+  air(ctx, state, seat, { from = null, to }, events) {
     if (!turnPhases.includes(state.phase)) return '지금은 비행단을 옮길 수 없습니다'
-    const { all, ready } = wingsAt(state, seat, from), s = state.seats[seat]
-    if (!Number.isInteger(count) || count < 1 || count > all) return '옮길 수 없는 비행단 수입니다'
-    if (count > ready) return '비행단은 한 턴에 한 번만 옮길 수 있습니다'
-    if (!Number.isInteger(to) || to === from || !canBase(ctx, state, seat, to)) return '비행단을 둘 수 없는 곳입니다'
-    shiftWings(s, from, -count, -count)
-    shiftWings(s, to, count, isFree(state, seat) ? count : 0)
-    events.push({ type: 'air', seat, from, to, count })
+    const wing = from === null ? state.seats[seat].wings.find(w => w.at === null) : wingAt(state, seat, from)
+    if (!wing) return from === null ? '대기 중인 비행단이 없습니다' : '비행단이 없는 곳입니다'
+    if (from !== null && !wing.ready) return '이번 턴에 이미 쓴 비행단입니다'
+    if (!Number.isInteger(to) || !canBase(ctx, state, seat, to)) return '비행단을 둘 수 없는 곳입니다'
+    if (wingAt(state, seat, to)) return '비행단은 한 지역에 하나만 둘 수 있습니다'
+    Object.assign(wing, { at: to, ready: isFree(state, seat) })
+    events.push({ type: 'air', seat, from, to })
+  },
+  strike(ctx, state, seat, { from, to }, events) {
+    if (state.phase !== 'ops') return '지금은 공습할 수 없습니다'
+    const { error, lost, left, blocked } = strikePlan(ctx, state, seat, from, to)
+    if (error) return error
+    const def = state.owner[to]
+    state.troops[to] = left
+    if (!isFree(state, seat)) wingAt(state, seat, from).ready = false
+    if (!left) {
+      state.cleared[to] = true
+      if (def !== NEUTRAL) ground(state, def, to)
+      if (ctx.map.nodes[to].sea) { state.owner[to] = NEUTRAL; state.loose[to] = false }
+    }
+    events.push({ type: 'strike', seat, from, to, def, lost, left, blocked })
   },
   march(ctx, state, seat, { path, troops }, events) {
-    if (state.phase !== 'ops') return '지금은 작전을 할 수 없습니다'
+    if (state.phase !== 'ops') return '지금은 부대를 움직일 수 없습니다'
     const { error, steps } = marchPlan(ctx, state, seat, path, troops)
     if (error) return error
     state.troops[path[0]] -= troops
@@ -522,20 +566,19 @@ const commands = {
       if ((own || win) && !isFree(state, seat)) state.tired[to] += stay
     }
     checkVictory(ctx, state, events)
-    if (state.phase !== 'over') useOp(ctx, state, events)
   },
   demolish(ctx, state, seat, { link }, events) {
-    if (state.phase !== 'ops') return '지금은 작전을 할 수 없습니다'
-    const { error, id, bridge } = bridgeAt(ctx, state, seat, link)
+    if (state.phase !== 'ops') return '지금은 다리 일을 할 수 없습니다'
+    const { error, id, at } = bridgeWork(ctx, state, seat, link), bridge = state.bridges[id]
     if (error) return error
     if (!bridge.up) return '이미 끊긴 다리입니다'
     Object.assign(bridge, { up: false, by: null, left: 0 })
+    busy(state, seat, at)
     events.push({ type: 'bridge', bridge: id, up: false })
-    useOp(ctx, state, events)
   },
   rebuild(ctx, state, seat, { link }, events) {
-    if (state.phase !== 'ops') return '지금은 작전을 할 수 없습니다'
-    const { error, id, bridge } = bridgeAt(ctx, state, seat, link)
+    if (state.phase !== 'ops') return '지금은 다리 일을 할 수 없습니다'
+    const { error, id, at } = bridgeWork(ctx, state, seat, link), bridge = state.bridges[id]
     if (error) return error
     if (bridge.up) return '끊기지 않은 다리입니다'
     if (bridge.by !== null) return '이미 복구 중인 다리입니다'
@@ -544,25 +587,25 @@ const commands = {
       return void events.push({ type: 'bridge', bridge: id, up: true })
     }
     Object.assign(bridge, { by: seat, left: ctx.rules.bridge.rebuildTurns })
+    busy(state, seat, at)
     events.push({ type: 'rebuild', seat, bridge: id })
-    useOp(ctx, state, events)
   },
   standby(ctx, state, seat, { region }, events) {
     const s = state.seats[seat]
-    if (state.phase !== 'ops') return '지금은 작전을 할 수 없습니다'
+    if (state.phase !== 'ops') return '지금은 임시 수도를 정할 수 없습니다'
     if (!ctx.map.land.includes(region) || !commanded(ctx, state, seat).has(region)) return '수도와 이어진 지역이어야 합니다'
     if (region === s.capital || region === s.standby) return '이미 수도나 임시 수도입니다'
     s.standby = region
     events.push({ type: 'standby', seat, region })
-    useOp(ctx, state, events)
   },
   // 아래 셋은 샌드박스에서만 쓴다.
   wings(ctx, state, seat, { region, count }, events) {
     if (state.phase !== 'ops') return '지금은 비행단을 바꿀 수 없습니다'
     if (!canWing(ctx, state, seat, region)) return '비행단을 둘 수 없는 곳입니다'
-    if (!Number.isInteger(count) || count < 0 || count > MAX_WINGS) return `비행단은 0개부터 ${MAX_WINGS}개까지 정할 수 있습니다`
-    const more = count - wingsAt(state, seat, region).all
-    shiftWings(state.seats[seat], region, more, more)
+    if (count !== 0 && count !== 1) return '비행단은 한 지역에 하나만 둘 수 있습니다'
+    const s = state.seats[seat]
+    s.wings = s.wings.filter(w => w.at !== region)
+    if (count) s.wings.push({ at: region, ready: true })
     events.push({ type: 'wings', seat, region, count })
   },
   troops(ctx, state, seat, { region, troops }, events) {
@@ -570,6 +613,7 @@ const commands = {
     if (!canFill(ctx, state, seat, region)) return '병력을 바꿀 수 없는 곳입니다'
     if (!Number.isInteger(troops) || troops < 1 || troops > MAX_FILL) return `병력은 1명부터 ${MAX_FILL}명까지 정할 수 있습니다`
     state.troops[region] = troops
+    state.cleared[region] = false
     events.push({ type: 'troops', seat, region, troops })
   },
   take(ctx, state, seat, { region }, events) {

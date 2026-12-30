@@ -22,7 +22,7 @@ test('AI끼리 어떤 맵과 설정에서도 끝까지 간다', () => {
 test('AI는 한 부대로 모자라면 여러 부대로 차례로 쳐서 수도를 빼앗는다', () => {
   const ctx = make(), id = name => ctx.map.index.get(name)
   let state = createGame(ctx, { seats: 2 })
-  Object.assign(state, { phase: 'ops', opsLeft: 3 })
+  Object.assign(state, { phase: 'ops' })
   for (const [n, seat, troops] of [['home', 0, 1], ['depot', 0, 9], ['camp', 0, 12], ['base', 1, 10], ['cape', 1, 1]]) { state.owner[id(n)] = seat; state.troops[id(n)] = troops }
   Object.assign(state.seats[0], { capital: id('home'), standby: id('camp') })
   Object.assign(state.seats[1], { capital: id('base') })
@@ -35,7 +35,7 @@ test('AI는 한 부대로 모자라면 여러 부대로 차례로 쳐서 수도�
 function river(home, town, { roads = [], tech = [] } = {}) {
   const ctx = make({}, { ...field, links: [...field.links.filter(([a, b]) => !(a === 'port' && b === 'town')), ...roads] }), id = name => ctx.map.index.get(name)
   const state = createGame(ctx, { seats: 2 })
-  Object.assign(state, { phase: 'ops', opsLeft: 3 })
+  Object.assign(state, { phase: 'ops' })
   for (const [n, seat, troops] of [['home', 0, home], ['port', 0, 1], ['hill', 0, 1], ['plain', 0, 1], ['valley', 0, 1], ['town', 1, town]]) { state.owner[id(n)] = seat; state.troops[id(n)] = troops }
   Object.assign(state.seats[0], { capital: id('home'), tech: startTech({ tech }) })
   Object.assign(state.seats[1], { capital: id('town'), tech: { armor: 1 } })

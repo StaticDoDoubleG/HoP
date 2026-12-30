@@ -63,13 +63,17 @@ test('목적지만 고르면 갈 수 있는 길을 찾고, 못 가면 까닭을 
   s.seats[0].capital = id('home')
   const found = routes(ctx, s, 0, id('home'))
   assert.deepEqual(found.get(id('plain')).path, [id('home'), id('plain')])
-  assert.deepEqual(found.get(id('edge')).path.map(i => ctx.map.nodes[i].id), ['home', 'plain', 'valley', 'edge'])
+  assert.equal(found.has(id('valley')), false, '한 턴에 1칸만 진격한다')
+  assert.match(whyNot(ctx, s, 0, id('home'), id('valley')), /1칸만 진격/)
+  s.cleared[id('plain')] = s.cleared[id('valley')] = true
+  assert.deepEqual(routes(ctx, s, 0, id('home')).get(id('edge')).path.map(i => ctx.map.nodes[i].id), ['home', 'plain', 'valley', 'edge'], '공군이 비운 곳은 지나간다')
+  s.cleared.fill(false)
   assert.equal(found.has(id('hill')), false)
   assert.match(whyNot(ctx, s, 0, id('home'), id('hill')), /통신이나 화력/)
-  assert.match(whyNot(ctx, s, 0, id('home'), id('base')), /3칸까지/)
+  assert.match(whyNot(ctx, s, 0, id('home'), id('base')), /1칸만 진격/)
   set('plain', 1, 40)
   assert.equal(routes(ctx, s, 0, id('home')).get(id('plain')).win, false, '지는 길도 미리 보여 준다')
-  assert.match(whyNot(ctx, s, 0, id('home'), id('valley')), /병력이 모자라/)
+  assert.match(whyNot(ctx, s, 0, id('home'), id('valley')), /1칸만 진격/)
   set('home', 0, 1)
   assert.equal(routes(ctx, s, 0, id('home')).size, 0)
   assert.match(whyNot(ctx, s, 0, id('home'), id('plain')), /움직일 수 있는 병력/)
@@ -89,13 +93,13 @@ test('찾은 길은 모두 엔진의 진격 계획과 같고, 금방 찾는다',
 
 test('연구 화면은 다음 단계에서 달라지는 점만 적는다', () => {
   const plain = text => text.replaceAll('\u00a0', ' ')
-  const air = { levels: [{ cost: 1, wings: 3, support: 2 }, { cost: 1, wings: 6, support: 2, range: 1 }, { cost: 1, wings: 0, support: 2, range: 3 }] }
-  assert.equal(plain(gains('air', air, 0, 1)), '비행단 3개, 한 전투에 2개')
+  const air = { levels: [{ cost: 1, wings: 3, strike: 1.5 }, { cost: 1, wings: 6, strike: 1.5, range: 1 }, { cost: 1, wings: 0, strike: 1.5, range: 3 }] }
+  assert.equal(plain(gains('air', air, 0, 1)), '비행단 3개, 공습 1.5배')
   assert.equal(plain(gains('air', air, 1, 2)), '비행단 3 → 6개, 거리 +1칸')
   assert.equal(plain(gains('air', air, 2, 3)), '비행단 6개 → 산업만큼, 거리 +2칸')
-  assert.equal(plain(holds('air', air, 3)), '비행단 산업만큼, 한 전투에 2개, 거리 +3칸')
+  assert.equal(plain(holds('air', air, 3)), '비행단 산업만큼, 공습 1.5배, 거리 +3칸')
   assert.equal(holds('air', air, 0), '')
-  assert.equal(plain(gains('air', { levels: [{ cost: 1, support: 2 }, { cost: 1, support: 0 }] }, 1, 2)), '한 전투에 2개 → 모두')
+  assert.equal(plain(gains('air', { levels: [{ cost: 1, strike: 1.5 }, { cost: 1, strike: 2 }] }, 1, 2)), '공습 1.5 → 2배')
   const network = { levels: [{ cost: 1, afterFall: 3 }, { cost: 1, free: 1 }] }
   assert.equal(gains('network', network, 1, 2), '수도를 잃거나 길이 끊겨도 모두 통제')
 })
