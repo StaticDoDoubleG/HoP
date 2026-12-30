@@ -317,41 +317,57 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
       if (n.sea) { sea(i, x, y, nameFont, countFont, free); continue }
       const r = geo.room[i] * cam.k, count = String(p.troops ?? ''), picked = ['from', 'win', 'lose'].includes(p.role), ink = inkOf(p)
       const wide = textWidth(n.name, nameFont) / 2, named = r >= 19 && wide <= r * 1.25
-      if (p.capital || p.standby) { free(x, y, 60, 30); later.push(() => { badge(x, y - (named ? 10 : 0), p); if (named) text(n.name, x, y + 15, nameFont, ink) }); continue }
+      if (p.capital || p.standby) { const crew = r >= 19 ? wingsOf(p) : []; free(x, y, 60 + rowWidth(crew, countFont), 30); later.push(() => { badge(x, y - (named ? 10 : 0), p, crew); if (named) text(n.name, x, y + 15, nameFont, ink) }); continue }
       const inside = close && r >= Math.max(8.5, textWidth(count, countFont) / 2 + 1)
       if (picked && !named && p.tag !== '') { free(x, y, 40, 26); later.push(() => pill(p.tag ?? count, x, y, p, p.tag ? nameFont : countFont)); continue }
       // 한 명만 지키는 곳은 숫자를 쓰지 않는다. 숫자가 보이면 부대가 있는 곳이다.
-      const counted = (inside || !close && p.major && cam.k * geo.middle >= 8) && (!p.quiet || picked) && count !== '', extra = p.wings && r >= 22 ? 'wing' : n.highland && r >= 28 ? 'highland' : '', dim = p.far ? 0.5 : 1
-      if (!counted && !named || !free(x, y, textWidth(count, countFont) + 2, 14)) continue
-      const low = counted || extra
-      if (named) text(n.name, x, y - (low ? 9 : 0), nameFont, ink, 0.85 * dim)
-      if (counted) text(count, x - (extra ? 9 : 0), y + (named ? 8 : 0.5), countFont, ink, dim)
-      if (extra) glyph(extra, x + (counted ? textWidth(count, countFont) / 2 + 2 : 0), y + (named ? 8 : 0), 15, ink)
+      const counted = (inside || !close && p.major && cam.k * geo.middle >= 8) && (!p.quiet || picked) && count !== '', dim = p.far ? 0.5 : 1, own = counted ? [count] : []
+      // 병력 옆에 비행단을, 비행단이 없으면 고지를 표시한다. 지역 안에 들어가지 않으면 다가갔을 때 보인다.
+      const crew = [...own, ...wingsOf(p)], hill = [...own, { glyph: 'highland' }]
+      const low = p.wings && r >= 22 && rowWidth(crew, countFont) / 2 <= r * 1.25 ? crew : !p.wings && n.highland && r >= 28 ? hill : own
+      if (!low.length && !named || !free(x, y, Math.max(2, rowWidth(low, countFont)), 14)) continue
+      if (named) text(n.name, x, y - (low.length ? 9 : 0), nameFont, ink, 0.85 * dim)
+      row(low, x, y + (named ? 8 : 0.5), countFont, ink, dim)
     }
     // 수도와 고른 곳은 맨 위에 그린다.
     later.reverse().forEach(f => f())
   }
   const rank = i => { const p = drawn.nodes[i]; return p.role === 'from' || p.role === 'lose' || p.role === 'win' ? 3 : p.capital || p.standby ? 2 : map.nodes[i].sea ? 0 : 1 }
   const text = (s, x, y, font, color, alpha = 1) => { c2d.font = font; c2d.globalAlpha = alpha; c2d.fillStyle = color; c2d.fillText(s, x, y); c2d.globalAlpha = 1 }
+  /** 비행단 표시와 수. 하나면 수를 쓰지 않는다. */
+  const wingsOf = p => !p.wings ? [] : p.wings > 1 ? [{ glyph: 'wing' }, String(p.wings)] : [{ glyph: 'wing' }]
+  /** 글자와 표시를 한 줄로 놓는다. 표시 앞은 조금 띄운다. */
+  const GLYPH = 15
+  const spans = (parts, font) => parts.map((q, k) => q.glyph ? { gap: k ? 3 : 0, w: GLYPH } : { gap: k ? 2 : 0, w: textWidth(q, font) })
+  const rowWidth = (parts, font) => spans(parts, font).reduce((sum, { gap, w }) => sum + gap + w, 0)
+  function row(parts, x, y, font, color, alpha = 1) {
+    let left = x - rowWidth(parts, font) / 2
+    spans(parts, font).forEach(({ gap, w }, k) => {
+      left += gap
+      if (parts[k].glyph) glyph(parts[k].glyph, left + w / 2, y - 0.5, GLYPH, color, alpha)
+      else text(parts[k], left + w / 2, y, font, color, alpha)
+      left += w
+    })
+  }
   const round = (x, y, w, h, r, color) => { c2d.beginPath(); c2d.roundRect(x - w / 2, y - h / 2, w, h, r); c2d.fillStyle = color; c2d.fill() }
   const glyphs = new Map()
-  function glyph(name, x, y, size, color) {
+  function glyph(name, x, y, size, color, alpha = 1) {
     if (!glyphs.has(name)) glyphs.set(name, new Path2D(iconPath(name)))
-    c2d.save(); c2d.translate(x - size / 2, y + size / 2); c2d.scale(size / 960, size / 960); c2d.fillStyle = color; c2d.fill(glyphs.get(name)); c2d.restore()
+    c2d.save(); c2d.globalAlpha = alpha; c2d.translate(x - size / 2, y + size / 2); c2d.scale(size / 960, size / 960); c2d.fillStyle = color; c2d.fill(glyphs.get(name)); c2d.restore()
   }
-  function pill(count, x, y, p, font) {
-    const w = Math.max(24, textWidth(count, font) + 14), s = p.color ? theme.seats[p.color] : null
+  function pill(count, x, y, p, font, crew = []) {
+    const parts = [count, ...crew], w = Math.max(24, rowWidth(parts, font) + 14), s = p.color ? theme.seats[p.color] : null
     round(x, y, w + 3, 25, 13, theme.halo)
     round(x, y, w, 22, 11, s ? s.strong : theme.neutral)
-    text(count, x, y + 0.5, font, s ? s.onStrong : theme.onNeutral)
+    row(parts, x, y + 0.5, font, s ? s.onStrong : theme.onNeutral)
   }
-  /** 수도와 임시 수도: 세력색 알약에 표시와 병력을 함께 담는다. */
-  function badge(x, y, p) {
-    const s = theme.seats[p.color], font = `600 ${COUNT}px ${theme.font}`, count = String(p.troops), w = textWidth(count, font) + 34
+  /** 수도와 임시 수도: 세력색 알약에 표시와 병력, 비행단을 함께 담는다. */
+  function badge(x, y, p, crew) {
+    const s = theme.seats[p.color], font = `600 ${COUNT}px ${theme.font}`, parts = [String(p.troops), ...crew], w = rowWidth(parts, font) + 34
     round(x, y, w + 3, 29, 14.5, theme.halo)
     round(x, y, w, 26, 13, s.strong)
     glyph(p.capital ? 'capital' : 'standby', x - w / 2 + 14, y, 16, s.onStrong)
-    text(count, x + 9, y + 0.5, font, s.onStrong)
+    row(parts, x + 9, y + 0.5, font, s.onStrong)
   }
   function sea(i, x, y, nameFont, countFont, free) {
     const n = map.nodes[i], p = drawn.nodes[i], near = cam.k * geo.middle >= 12
@@ -364,7 +380,7 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
       return text(p.tag, x, y + 0.5, nameFont, on ? theme.onPrimary : theme.onSea)
     }
     if (near || p.role) text(n.name, x, y - (p.color ? 18 : 0), nameFont, theme.onSea)
-    if (p.color && (near || p.role)) pill(String(p.troops), x, y, p, countFont)
+    if (p.color && (near || p.role)) pill(String(p.troops), x, y, p, countFont, wingsOf(p))
     if (p.role === 'from' || p.role === 'open') { c2d.beginPath(); c2d.arc(x, y, 22, 0, 7); c2d.strokeStyle = theme.primary; c2d.lineWidth = p.role === 'from' ? 3 : 1.5; c2d.stroke() }
   }
 
