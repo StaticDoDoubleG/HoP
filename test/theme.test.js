@@ -20,7 +20,7 @@ for (const dark of [false, true]) test(`${dark ? '어두운' : '밝은'} 화면�
     for (const [ink, back] of [['onPrimary', 'primary'], ['onSecondaryContainer', 'secondaryContainer'], ['onError', 'error']]) assert.ok(contrast(ui[ink], ui[back]) >= 4.5, at + ink)
     assert.ok(contrast(map.onLand, map.land) >= 4.5 && contrast(map.onSea, map.sea) >= 4.5 && contrast(map.onNeutral, map.neutral) >= 4.5, at + '지도')
     map.grades.forEach(([back, ink], g) => assert.ok(contrast(ink, back) >= 4.5, `${at}${g}등급 ${contrast(ink, back).toFixed(2)}`))
-    for (const [seat, s] of Object.entries(map.seats)) for (const [ink, back] of [['on', 'fill'], ['onStrong', 'strong'], ['onLoose', 'loose']]) assert.ok(contrast(s[ink], s[back]) >= 4.5, `${seat} ${back} ${contrast(s[ink], s[back]).toFixed(2)}`)
+    for (const [seat, s] of Object.entries(map.seats)) for (const [ink, back] of [['on', 'fill'], ['onStrong', 'strong'], ['onLoose', 'loose'], ['soft', 'fill'], ['softStrong', 'strong'], ['softLoose', 'loose']]) assert.ok(contrast(s[ink], s[back]) >= 4.5, `${seat} ${back} ${contrast(s[ink], s[back]).toFixed(2)}`)
   }
 })
 

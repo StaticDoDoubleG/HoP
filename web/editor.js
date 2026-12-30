@@ -15,9 +15,8 @@ const RULES = [
   ['victory.share', '이기는 땅(%)', { percent: true, min: 1, max: 100 }], ['victory.maxRounds', '라운드 제한', { min: 1 }],
   ['start.capitalTroops', '수도의 첫 병력', { min: 1 }], ['start.neutralTroops', '중립 병력', {}], ['start.lateTroops', '후공이 더 받는 병력', {}],
   ['recruit.min', '최소 충원', { min: 1 }], ['recruit.perRegion', '지역마다 충원', { step: 0.01 }], ['recruit.perGrain', '곡창 1등급마다 충원', { step: 0.01 }], ['research.perIndustry', '산업 1등급마다 연구', { step: 0.01 }],
-  ['march.reach', '한 번에 옮기는 칸', { min: 1 }], ['march.garrison', '남기는 병력', { min: 1 }],
-  ['air.range', '비행단이 닿는 칸', {}], ['air.industryPerWing', '비행단마다 필요한 산업', { min: 1 }], ['air.maxWings', '최대 비행단(0은 제한 없음)', {}],
-  ['air.strike', '공습 한 번에 줄이는 병력', { min: 0.5, step: 0.5 }], ['air.intercept', '요격당한 공습의 배율', { min: 0.05, max: 1, step: 0.05 }],
+  ['march.reach', '내 땅에서 옮기는 칸', { min: 1 }], ['march.garrison', '남기는 병력', { min: 1 }],
+  ['air.strike', '공습 한 번의 피해', { min: 0.5, step: 0.5 }], ['air.intercept', '요격당한 공습의 피해(%)', { percent: true, min: 1, max: 100 }], ['air.range', '비행단이 닿는 칸', {}], ['air.industryPerWing', '비행단마다 필요한 산업', { min: 1 }], ['air.maxWings', '최대 비행단(0은 제한 없음)', {}],
   ['bridge.rebuildTurns', '다리 복구 턴', { min: 1 }], ['command.afterFall', '수도를 옮긴 뒤 통제 칸', {}]
 ]
 
@@ -354,14 +353,15 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
     return { title: node(id).name, text: f ? f.capital === id ? `${f.name}의 수도` : f.standby === id ? `${f.name}의 임시 수도` : '' : node(id).sea ? '아무도 차지하지 않은 바다입니다' : '중립 지역입니다', fields: [
       { id: 'owner', type: owner.length > 4 ? 'select' : 'group', label: '세력', items: owner.map(([v, n]) => owner.length > 4 ? [v, n] : [v, esc(n)]), value: k < 0 ? '' : String(k), set: v => change(x => v === '' ? ops.release(war(x).factions[k], id) : ops.give(x, war(x), +v, [id], f?.holds[id] ?? at.troops)) },
       ...f ? [{ id: 'troops', type: 'number', label: '병력', min: 1, value: f.holds[id], set: v => change(x => { war(x).factions[k].holds[id] = v }, `troops ${s.id} ${id}`) }] : [],
-      ...f && !node(id).sea ? [{ id: 'acts', type: 'chips', items: [
-        ...f.capital === id ? [] : [chip('capital', '수도로 정하기', () => change(x => ops.setCapital(war(x).factions[k], id)))],
-        ...f.capital === id ? [] : [chip('standby', '임시 수도', () => change(x => { const g = war(x).factions[k]; if (g.standby === id) delete g.standby; else g.standby = id }), f.standby === id)]
+      ...f && (!node(id).sea || node(id).allow.includes('carrier')) ? [{ id: 'acts', type: 'chips', items: [
+        ...f.capital === id || node(id).sea ? [] : [chip('capital', '수도로 정하기', () => change(x => ops.setCapital(war(x).factions[k], id)))],
+        ...f.capital === id || node(id).sea ? [] : [chip('standby', '임시 수도', () => change(x => { const g = war(x).factions[k]; if (g.standby === id) delete g.standby; else g.standby = id }), f.standby === id)],
+        chip('wing', '비행단', () => { const on = !f.wings?.includes(id), error = on && ops.wingError(doc.map, f, id, rulesNow(s)); error ? tell(error, true) : change(x => ops.setWing(war(x).factions[k], id, on)) }, !!f.wings?.includes(id))
       ] }] : []
     ] }
   }
 
-  const moreRules = () => ({ id: 'more', type: 'rows', pick: () => go({ rules: true })(), items: [{ name: '규칙', sub: '충원, 작전, 승리 조건', end: 'next' }] })
+  const moreRules = () => ({ id: 'more', type: 'rows', pick: () => go({ rules: true })(), items: [{ name: '규칙', sub: '충원, 공습, 승리 조건', end: 'next' }] })
   /** 덮어쓸 규칙. owner는 맵이나 시나리오를, base는 비워 두었을 때의 값을 돌려준다. */
   function rulesPanel(owner, text, base) {
     return { title: '규칙', text, fields: RULES.map(([path, label, { percent, ...limits }]) => {

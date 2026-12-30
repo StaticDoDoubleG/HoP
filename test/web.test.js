@@ -94,12 +94,12 @@ test('찾은 길은 모두 엔진의 진격 계획과 같고, 금방 찾는다',
 test('연구 화면은 다음 단계에서 달라지는 점만 적는다', () => {
   const plain = text => text.replaceAll('\u00a0', ' ')
   const air = { levels: [{ cost: 1, wings: 3, strike: 1.5 }, { cost: 1, wings: 6, strike: 1.5, range: 1 }, { cost: 1, wings: 0, strike: 1.5, range: 3 }] }
-  assert.equal(plain(gains('air', air, 0, 1)), '비행단 3개, 공습 1.5배')
+  assert.equal(plain(gains('air', air, 0, 1)), '가까운 적 공습, 비행단 3개, 공습 피해 1.5배')
   assert.equal(plain(gains('air', air, 1, 2)), '비행단 3 → 6개, 거리 +1칸')
   assert.equal(plain(gains('air', air, 2, 3)), '비행단 6개 → 산업만큼, 거리 +2칸')
-  assert.equal(plain(holds('air', air, 3)), '비행단 산업만큼, 공습 1.5배, 거리 +3칸')
+  assert.equal(plain(holds('air', air, 3)), '가까운 적 공습, 비행단 산업만큼, 공습 피해 1.5배, 거리 +3칸')
   assert.equal(holds('air', air, 0), '')
-  assert.equal(plain(gains('air', { levels: [{ cost: 1, strike: 1.5 }, { cost: 1, strike: 2 }] }, 1, 2)), '공습 1.5 → 2배')
+  assert.equal(plain(gains('air', { levels: [{ cost: 1, strike: 1.5 }, { cost: 1, strike: 2 }] }, 1, 2)), '공습 피해 1.5 → 2배')
   const network = { levels: [{ cost: 1, afterFall: 3 }, { cost: 1, free: 1 }] }
   assert.equal(gains('network', network, 1, 2), '수도를 잃거나 길이 끊겨도 모두 통제')
 })

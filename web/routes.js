@@ -35,6 +35,7 @@ export function whyNot(ctx, view, seat, from, to) {
   const { dist, near } = ctx.map, reach = moveReach(ctx, view, seat)
   if (!movable(ctx, view, from)) return '움직일 수 있는 병력이 없습니다'
   if (view.owner[to] === seat && dist[from][to] > reach) return `한 번에 ${reach}칸까지 옮길 수 있습니다`
+  if (dist[from][to] === Infinity) return '이어지지 않은 곳입니다'
   const path = [from]
   while (path.at(-1) !== to) path.push([...near[path.at(-1)].keys()].find(n => dist[n][to] === dist[path.at(-1)][to] - 1))
   return marchPlan(ctx, view, seat, path, movable(ctx, view, from)).error ?? '병력이 모자라 끝까지 갈 수 없습니다'

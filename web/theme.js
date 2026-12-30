@@ -47,12 +47,24 @@ export function scheme(seed, dark) {
   }
 }
 
+const light = hex => { const [r, g, b] = [1, 3, 5].map(i => toLinear(parseInt(hex.slice(i, i + 2), 16) / 255)); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+/** 글자와 바탕의 명도 대비 */
+export const contrast = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
+/** 글자색을 바탕 쪽으로 옅게 한 색. 읽을 수 있는 대비(4.5:1)까지만 옅어진다. */
+export function soften(ink, back) {
+  const mixed = t => '#' + [1, 3, 5].map(i => Math.round(parseInt(ink.slice(i, i + 2), 16) * (1 - t) + parseInt(back.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('')
+  let t = 0
+  while (t < 0.9 && contrast(mixed(t + 0.02), back) >= 4.55) t += 0.02
+  return mixed(t)
+}
+
 /** 0~5 등급의 [바탕색, 글자색]. 강조색 하나를 옅은 데서 짙은 데로 나눈다. */
 const grades = (seed, dark) => { const { c, h } = toOklch(seed); return (dark ? [28, 36, 44, 53, 63, 74] : [94, 87, 79, 70, 55, 44]).map((t, i) => [tone(h, Math.min(c, 0.13) * (i + 0.5) / 5.5, t), dark ? i < 4 ? tone(h, 0.02, 97) : tone(h, 0.04, 14) : i < 4 ? tone(h, 0.06, 20) : '#ffffff']) }
 
 /** 지도에 쓰는 색. 주인 없는 땅은 회색이고, 바다는 어느 세력의 색도 띠지 않는다. */
 export function mapColors(seed, dark) {
   const ui = scheme(seed, dark), alpha = (hex, a) => hex + Math.round(a * 255).toString(16).padStart(2, '0')
+  const quiet = s => ({ ...s, soft: soften(s.on, s.fill), softStrong: soften(s.onStrong, s.strong), softLoose: soften(s.onLoose, s.loose) })
   const seat = (hex, up) => {
     const { c, h } = toOklch(hex), soft = Math.min(c * 0.6, 0.065)
     return dark ? { fill: tone(h, soft, 40 + up), on: tone(h, soft * 0.4, 95), strong: tone(h, Math.min(c, 0.14), 80), onStrong: tone(h, 0.06, 20), loose: tone(h, soft * 0.4, 32), onLoose: tone(h, soft * 0.3, 80) }
@@ -63,7 +75,7 @@ export function mapColors(seed, dark) {
     sea, outside, land, onLand: tone(250, 0.01, dark ? 82 : 42), onSea: tone(235, 0.03, dark ? 72 : 50), neutral: tone(250, 0.01, dark ? 75 : 45), onNeutral: dark ? '#111111' : '#ffffff',
     halo: dark ? tone(235, 0.012, 14) : '#ffffff', line: alpha(ui.onSurface, dark ? 0.11 : 0.1), zone: alpha(ui.onSurface, dark ? 0.26 : 0.26), front: dark ? tone(235, 0.012, 14) : '#ffffff',
     river: tone(235, dark ? 0.07 : 0.09, dark ? 58 : 72), pass: tone(55, 0.09, dark ? 68 : 55), grades: grades(seed, dark), bridge: ui.onSurface, broken: ui.error, primary: ui.primary, onPrimary: ui.onPrimary, error: ui.error, veil: alpha(sea, 0.6),
-    seats: Object.fromEntries(Object.entries(seeds).map(([name, hex]) => [name, seat(hex, lift[name])]))
+    seats: Object.fromEntries(Object.entries(seeds).map(([name, hex]) => [name, quiet(seat(hex, lift[name]))]))
   }
 }
 
