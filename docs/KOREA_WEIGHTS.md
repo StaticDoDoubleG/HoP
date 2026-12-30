@@ -48,6 +48,15 @@
 | 남한 9곳 | 광주, 원주, 수원, 대구, 예천, 청주, 강릉, 충주, 서산 | 위의 전투비행단 |
 | 북한 3곳 | 순천, 북창, 황주 | 전투기 기지 가운데 3곳. 공군 1단계가 허락하는 수에 맞췄다 |
 
+공군력의 차이는 기술 단계와 항공유로 나타낸다.
+
+| 세력 | 공군 | 방공망 | 한 턴에 띄울 편대 |
+|---|---|---|---|
+| 남한 | 4단계(스텔스까지) | 3단계 | 제한 없음 |
+| 북한 | 1단계 | 1단계. 저고도 폭격의 피해만 줄인다 | 0. 항공유가 없어 뜨지 못한다 |
+
+기지의 출처는 다음과 같다.
+
 - **남한**: 영문 위키백과 [Republic of Korea Air Force](https://en.wikipedia.org/wiki/Republic_of_Korea_Air_Force). 작업 환경에서 원문을 열지 못해 검색 결과로만 맞춰 봤고, 공군 공식 자료로는 확인하지 못했다.
 - **순천, 북창**: 북한의 주요 전투기 기지다. 부대 번호와 기종은 자료마다 달라 적지 않는다. ([38 North, 2024년 4월](https://38north.org/2024/04/pukchang-military-airfield-modernization-making-progress), [38 North, 2023년 3월](https://www.38north.org/2023/03/sunchon-airfield-renovations-nearing-completion))
 - **황주**: 전투기 연대가 있다고 전한 것은 2013년 자료다. 지금도 그런지는 확인하지 못했다. ([The Aviationist](https://theaviationist.com/2013/04/02/north-korea-map))
