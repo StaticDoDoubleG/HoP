@@ -431,7 +431,7 @@ test('첫 라운드 충원을 0으로 정하면 처음 놓인 병력만으로 �
 })
 
 test('한반도 시나리오는 두 세력이 모든 땅을 나눠 갖고, 떨어진 곳 없이 시작한다', () => {
-  const c = make({ scenario: '1950-06' }, loadMap()), s = createGame(c), at = name => c.map.index.get(name)
+  const c = make({ scenario: 'modern' }, loadMap()), s = createGame(c), at = name => c.map.index.get(name)
   assert.deepEqual(s.seats.map(x => x.name), ['북한', '남한'])
   assert.deepEqual(s.seats.map(x => x.capital), [at('pyongyang'), at('seoul-n')])
   assert.equal(s.seats[1].standby, at('daejeon'))
@@ -440,7 +440,7 @@ test('한반도 시나리오는 두 세력이 모든 땅을 나눠 갖고, 떨�
 })
 
 test('한반도 시나리오의 충원은 가진 병력에 비해 적고, 땅과 곡창이 많을수록 늘어난다', () => {
-  const c = make({ scenario: '1950-06' }, loadMap()), s = createGame(c), { nodes, land } = c.map
+  const c = make({ scenario: 'modern' }, loadMap()), s = createGame(c), { nodes, land } = c.map
   // 도를 모두 차지한 보너스를 빼고 땅과 곡창만 본다.
   const flat = { ...c, rules: { ...c.rules, recruit: { ...c.rules.recruit, zoneTiers: [] } } }
   for (const seat of [0, 1]) {
