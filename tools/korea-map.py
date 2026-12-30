@@ -350,8 +350,10 @@ def write_shape(shapes, around):
     print('점', sum(len(r) for s in shapes.values() for r in s), '주변 땅', sum(map(len, around)), '크기', file.stat().st_size)
 
 def write_game(regions, links, bridges):
-    """구획만 바꿔 쓴다. 바다와 잇는 연결은 손으로 적은 것이라 남긴다."""
+    """구획만 바꿔 쓴다. 바다와 잇는 연결, 지역에 더 적은 연구 거점과 등급은 손으로 적은 것이라 남긴다."""
     game = json.loads(GAME.read_text(encoding='utf-8'))
+    made, kept = {'id', 'name', 'zone', 'at', 'highland'}, {r['id']: r for r in game['regions']}
+    regions = [{**r, **{k: v for k, v in kept.get(r['id'], {}).items() if k not in made}} for r in regions]
     seas = {s['id'] for s in game['seas']}
     game.update(regions=regions, links=links + [x for x in game['links'] if seas & set(x[:2])], bridges=bridges)
     flat = lambda v: json.dumps(v, ensure_ascii=False).replace('{', '{ ').replace('}', ' }')
