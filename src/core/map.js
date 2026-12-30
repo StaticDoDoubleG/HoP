@@ -39,6 +39,8 @@ const EFFECTS = {
   cost: [x => isNum(x) && x >= 0, '0 이상의 수로 적어야 합니다'], power: POSITIVE, highland: POSITIVE, sea: POSITIVE,
   ops: COUNT, wings: COUNT, support: COUNT, range: COUNT, afterFall: COUNT, free: [x => x === 0 || x === 1, '0이나 1로 적어야 합니다']
 }
+/** 기술마다 엔진이 쓰는 효과. 다른 효과를 적으면 게임에서 아무 일도 하지 않는다. */
+const USES = { signals: ['ops'], artillery: ['highland', 'power'], armor: ['power'], air: ['wings', 'support', 'range'], network: ['afterFall', 'free'], carrier: ['sea'] }
 export const MAX_LEVEL = 5
 
 function checkLevels(levels, at) {
@@ -64,11 +66,15 @@ function checkRules(rules, at) {
 }
 
 /** 맵이나 시나리오의 규칙을 덮어쓰고 검사한다. 틀렸으면 이유를 남기고 원래 규칙을 돌려준다. */
-function applyRules(base, change, at, errors) {
+function applyRules(base, change, at, errors, warnings) {
   try {
     const rules = mergeRules(base, change, at), wrong = checkRules(rules, at)
     errors.push(...wrong)
-    return wrong.length ? base : rules
+    if (wrong.length) return base
+    for (const id of Object.keys(change?.tech ?? {})) if (change.tech[id].levels) rules.tech[id].levels.forEach((level, i) => {
+      for (const key of Object.keys(level)) if (key !== 'cost' && key !== 'note' && !USES[id]?.includes(key)) warnings.push(`${at}: ${rules.tech[id].name} ${i + 1}단계의 "${key}" 효과는 쓰이지 않습니다`)
+    })
+    return rules
   } catch (e) {
     errors.push(e.message)
     return base
@@ -167,9 +173,9 @@ export function checkMap(map, rules) {
     spans.add(key)
   }
   checkBan(map.ban, 'map', rules, errors)
-  rules = applyRules(rules, map.rules, '맵 rules', errors)
+  rules = applyRules(rules, map.rules, '맵 rules', errors, warnings)
   const water = new Map(seas.map(s => [s.id, Array.isArray(s.allow) ? s.allow : []]))
-  for (const s of scenarios) checkScenario(s, { land, water, spans, rules, mapBan: map.ban ?? [], errors, lost, spell })
+  for (const s of scenarios) checkScenario(s, { land, water, spans, rules, mapBan: map.ban ?? [], errors, warnings, lost, spell })
   if (new Set(scenarios.map(s => s.id)).size !== scenarios.length) lost('시나리오 id가 중복됩니다')
   if (new Set(scenarios.map(s => s.name)).size !== scenarios.length) warnings.push('시나리오 이름이 겹쳐 고를 때 구별할 수 없습니다')
   if (errors.length) return { errors, warnings, broken }
@@ -189,12 +195,12 @@ function checkBan(ban = [], at, rules, errors) {
   for (const x of ban) if (x !== 'navy' && !Object.hasOwn(rules.tech, x)) errors.push(`${at}: ban에 모르는 항목 "${x}"`)
 }
 
-function checkScenario(s, { land, water, spans, rules, mapBan, errors, lost, spell }) {
+function checkScenario(s, { land, water, spans, rules, mapBan, errors, warnings, lost, spell }) {
   const at = `시나리오 ${s.id}`, taken = new Set(), { factions, bridgesDown = [] } = s
   if (!isText(s.name)) errors.push(`${at}: name이 필요합니다`)
   if (!Array.isArray(factions) || !factions.every(isObj)) return lost(`${at}: factions는 { }의 목록으로 적어야 합니다`)
   if (factions.length < 2 || factions.length > COLORS.length) return lost(`${at}: 세력은 2~${COLORS.length}개까지 둘 수 있습니다`)
-  rules = applyRules(rules, s.rules, `${at} rules`, errors)
+  rules = applyRules(rules, s.rules, `${at} rules`, errors, warnings)
   factions.forEach((f, i) => {
     const who = `${at} ${isText(f.name) ? f.name : `${i + 1}번째 세력`}`, { holds = {} } = f
     if (!isText(f.name)) errors.push(`${who}: name이 필요합니다`)

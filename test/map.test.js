@@ -150,6 +150,15 @@ test('모르는 항목은 오타일 수 있으니 주의를 준다', () => {
   assert.deepEqual(warnings.filter(w => w.includes('모르는 항목')), ['home: 모르는 항목 "grian"', '시나리오 war 남: 모르는 항목 "captial"'])
 })
 
+test('기술이 쓰지 않는 효과를 적으면 어디인지 주의를 준다', () => {
+  const unused = change => { const { errors, warnings } = broken(change); assert.deepEqual(errors, []); return warnings.filter(w => w.includes('쓰이지')) }
+  const signals = { tech: { signals: { levels: [{ cost: 5, note: '설명' }, { cost: 5, ops: 1, power: 2 }] } } }
+  assert.deepEqual(unused(m => { m.rules = signals }), ['맵 rules: 통신 2단계의 "power" 효과는 쓰이지 않습니다'])
+  assert.deepEqual(unused(m => { m.scenarios[0].rules = signals }), ['시나리오 war rules: 통신 2단계의 "power" 효과는 쓰이지 않습니다'])
+  // 기본 규칙의 단계를 그대로 적으면 주의가 없다.
+  assert.deepEqual(unused(m => { m.rules = { tech: Object.fromEntries(Object.entries(rules.tech).map(([id, { levels }]) => [id, { levels }])) } }), [])
+})
+
 test('맵은 규칙의 일부만 바꿀 수 있다', () => {
   const merged = mergeRules(rules, { march: { reach: 2 } })
   assert.equal(merged.march.reach, 2)
