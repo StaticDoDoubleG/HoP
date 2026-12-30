@@ -46,6 +46,14 @@ function segments(box, name, items, value) {
 }
 export function group(id, items, value) { segments($(id).querySelector('.group'), id, items, value); show(id, true) }
 
+/** 펼쳐서 고르는 칸. 고르는 중에 닫히지 않게 항목이 달라졌을 때만 새로 채운다. */
+export function pickers(id, items, value) {
+  const list = $(id).querySelector('select'), html = items.map(([v, text]) => `<option value="${esc(v)}">${esc(text)}</option>`).join('')
+  if (list.dataset.html !== html) { list.dataset.html = html; list.innerHTML = html }
+  list.value = value
+  show(id, true)
+}
+
 /** 누르면 바로 바뀌는 작은 단추들 */
 export function chips(box, list) {
   const html = list.map(({ icon: name, label, on }, k) => `<button type="button" class="chip${name ? '' : ' plain'}" data-k="${k}"${on === undefined ? '' : ` aria-pressed="${on}"`}>${name ? icon(name) : ''}${esc(label)}</button>`).join('')

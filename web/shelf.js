@@ -1,12 +1,12 @@
 // 맵 고르기 화면. 맵을 고르고, 파일을 열고, 내보내고, 경계 자료로 새 맵을 만든다.
-import { checkMap, sketchMap } from '../src/core/map.js'
+import { checkMap, pickScenario, sketchMap } from '../src/core/map.js'
 import { problems, territory } from './edit.js'
 import { columns, fromGeo, guess } from './geo.js'
 import { exportMap, readFiles, rename } from './library.js'
 import { $, aside, form, head, josa, main } from './panel.js'
 
-/** use는 맵을 정했을 때, edit은 편집할 때, fail은 되돌릴 수 없는 오류를 알릴 때 부른다. */
-export function createShelf({ map, library, rules, redraw, use, edit }) {
+/** story는 시작 화면에서 고른 시나리오의 id, use는 맵을 정했을 때, edit은 편집할 때 부른다. */
+export function createShelf({ map, library, rules, story, redraw, use, edit }) {
   let doc = null, sketch = null, list = [], step = 'list', note = '', bad = false, draft = null, twin = null
   const tell = (text, wrong = false) => { note = text; bad = wrong; redraw() }
 
@@ -100,5 +100,5 @@ export function createShelf({ map, library, rules, redraw, use, edit }) {
   /** 한 단계 위로. 목록이면 false를 돌려준다. */
   function back() { if (step === 'list') return false; step = 'list'; tell(''); return true }
 
-  return { open, draw, back, receive, picture: () => territory(sketch, doc.map.scenarios?.[0]), get doc() { return doc } }
+  return { open, draw, back, receive, picture: () => territory(sketch, pickScenario(doc.map, story())), get doc() { return doc } }
 }

@@ -28,7 +28,7 @@ function drop(f, id) {
 
 /**
  * 여러 지역을 keep 하나로 합치고 새 경계를 돌려준다. 이름과 등급은 keep의 것을 쓴다.
- * 바깥 이웃과는 가장 건너기 쉬운 길로 잇고, 병력은 더한다. 두 세력이 나눠 가진 곳은 수도가 있거나 더 많이 가진 쪽이 갖는다.
+ * 바깥 이웃과는 가장 건너기 쉬운 길로 잇고, 병력은 더한다. 한 이웃과 다리가 여럿이면 하나만 남기고, 모두 끊긴 시나리오에서만 끊는다. 두 세력이 나눠 가진 곳은 수도가 있거나 더 많이 가진 쪽이 갖는다.
  */
 export function mergeRegions(map, shape, ids, keep = ids[0]) {
   const all = new Set(ids), ways = new Map(), ease = ['land', 'river', 'pass']
@@ -37,16 +37,16 @@ export function mergeRegions(map, shape, ids, keep = ids[0]) {
     if (!ways.has(out) || ease.indexOf(type) < ease.indexOf(ways.get(out))) ways.set(out, type)
   }
   const spans = new Map()
-  for (const b of map.bridges ?? []) { const out = b.between.filter(id => !all.has(id)); if (out.length === 1 && ways.get(out[0]) === 'river' && !spans.has(out[0])) spans.set(out[0], b) }
+  for (const b of map.bridges ?? []) { const out = b.between.filter(id => !all.has(id)); if (out.length === 1 && ways.get(out[0]) === 'river') spans.set(out[0], [...spans.get(out[0]) ?? [], b]) }
   const wars = (map.scenarios ?? []).map(s => {
     const parts = s.factions.map(f => ids.filter(id => Object.hasOwn(f.holds, id))), weight = (f, k) => parts[k].length && parts[k].length + (all.has(f.capital) ? ids.length : 0)
     const best = s.factions.reduce((b, f, k) => weight(f, k) > (b < 0 ? 0 : weight(s.factions[b], b)) ? k : b, -1), f = s.factions[best]
-    return { s, f, troops: f && parts[best].reduce((n, id) => n + f.holds[id], 0), capital: f && all.has(f.capital), standby: f && all.has(f.standby), down: [...spans].filter(([, b]) => (s.bridgesDown ?? []).some(e => joins(e, ...b.between))).map(([out]) => out) }
+    return { s, f, troops: f && parts[best].reduce((n, id) => n + f.holds[id], 0), capital: f && all.has(f.capital), standby: f && all.has(f.standby), down: [...spans].filter(([, list]) => list.every(b => (s.bridgesDown ?? []).some(e => joins(e, ...b.between)))).map(([out]) => out) }
   })
   for (const id of ids) forget(map, id)
   map.regions = map.regions.filter(r => r.id === keep || !all.has(r.id))
   for (const [out, type] of ways) map.links.push(type === 'land' ? [keep, out] : [keep, out, type])
-  for (const [out, b] of spans) map.bridges.push({ ...b, between: [keep, out] })
+  for (const [out, [b]] of spans) map.bridges.push({ ...b, between: [keep, out] })
   for (const { s, f, troops, capital, standby, down } of wars) {
     for (const out of down) s.bridgesDown.push([keep, out])
     if (!f) continue
@@ -138,9 +138,26 @@ export function setAt(map, id, at) { [...map.regions, ...(map.seas ?? [])].find(
 
 // ── 시나리오 ────────────────────────────────────────────
 
+/** 이미 쓰는 이름이면 뒤에 번호를 붙인다. */
+const unused = (list, name) => { const taken = new Set(list.map(x => x.name)); for (let n = 1; ; n++) { const next = n > 1 ? `${name} ${n}` : name; if (!taken.has(next)) return next } }
+
+/** 빈 시나리오를 맨 뒤에 더하고 id를 돌려준다. */
 export function addScenario(map) {
-  const id = fresh(new Set((map.scenarios ?? []).map(s => s.id)), 'scenario')
-  ;(map.scenarios ??= []).push({ id, name: '새 시나리오', factions: [{ name: '1세력', color: 'blue', holds: {} }, { name: '2세력', color: 'red', holds: {} }] })
+  const list = map.scenarios ??= [], id = fresh(new Set(list.map(s => s.id)), 'scenario')
+  list.push({ id, name: unused(list, '새 시나리오'), factions: [{ name: '1세력', color: 'blue', holds: {} }, { name: '2세력', color: 'red', holds: {} }] })
+  return id
+}
+/** 시나리오를 바로 뒤에 복사하고 새 id를 돌려준다. */
+export function copyScenario(map, id) {
+  const list = map.scenarios, k = list.findIndex(s => s.id === id), old = list[k], copy = { ...structuredClone(old), id: fresh(new Set(list.map(s => s.id)), `${id}-copy`), name: unused(list, `${old.name} 사본`) }
+  list.splice(k + 1, 0, copy)
+  return copy.id
+}
+/** 권장 시나리오로 정한다. 맨 앞에 있는 것이 권장이다. */
+export function promoteScenario(map, id) { map.scenarios = [...map.scenarios.filter(s => s.id === id), ...map.scenarios.filter(s => s.id !== id)] }
+export function removeScenario(map, id) {
+  map.scenarios = map.scenarios.filter(s => s.id !== id)
+  trim(map, 'scenarios')
 }
 
 /** 색을 비워 둔 세력에 순서대로 색을 적는다. 하나만 바꾸려 해도 모두 적혀 있어야 한다. */
@@ -219,14 +236,23 @@ export function islands(sketch) {
   return groups.sort((a, b) => b.length - a.length)
 }
 
-/** 게임에 쓰려면 고쳐야 할 곳. ids가 있으면 지도에서 그곳을, seat가 있으면 그 세력을 보여 준다. */
+/** 게임에 쓰려면 고쳐야 할 곳. ids가 있으면 지도에서 그곳을, scenario(id)와 seat가 있으면 그 시나리오와 세력을 보여 준다. */
 export function problems(map, sketch, rules) {
   const name = id => sketch.nodes[sketch.index.get(id)]?.name ?? id, few = ids => ids.slice(0, 2).map(name).join(', ') + (ids.length > 2 ? ` 외 ${ids.length - 2}곳` : ''), list = []
   for (const part of islands(sketch).slice(1)) list.push({ text: `${few(part.map(i => sketch.nodes[i].id))}: 다른 지역과 이어지지 않았습니다`, ids: part.map(i => sketch.nodes[i].id) })
-  ;(map.scenarios ?? []).forEach((s, war) => s.factions.forEach((f, seat) => { if (!f.capital) list.push({ text: `${f.name}: 수도를 정하지 않았습니다`, war, seat }) }))
-  const known = /이어지지 않은 곳|수도는 가진 지역/
+  // 시나리오가 하나뿐이면 이름을 붙이지 않는다.
+  const wars = map.scenarios ?? [], title = wars.length > 1 ? s => s.name : () => ''
+  for (const s of wars) s.factions.forEach((f, seat) => { if (!f.capital) list.push({ text: `${[title(s), f.name].filter(Boolean).join(', ')}: 수도를 정하지 않았습니다`, scenario: s.id, seat }) })
+  const known = /이어지지 않은 곳|: 수도는 가진 지역/
   const plain = text => sketch.nodes.reduce((t, n) => t.replaceAll(`"${n.id}"`, `"${n.name}"`), text)
-  return [...list, ...checkMap(map, rules).errors.filter(e => !known.test(e)).map(e => ({ text: plain(e) }))]
+  // 검사는 시나리오를 id로 적으므로 이름으로 바꾸고 어느 세력의 문제인지 찾는다.
+  const tell = text => {
+    const s = wars.find(s => text.startsWith(`시나리오 ${s.id} `) || text.startsWith(`시나리오 ${s.id}:`))
+    if (!s) return { text: plain(text) }
+    const rest = text.slice(`시나리오 ${s.id}`.length).trimStart(), seat = s.factions.findIndex(f => rest.startsWith(`${f.name}:`)), at = title(s) || (seat < 0 && rest.startsWith(':') ? '시나리오' : '')
+    return { text: plain(at && !rest.startsWith(':') ? `${at}, ${rest}` : at + rest), scenario: s.id, ...seat < 0 ? {} : { seat } }
+  }
+  return [...list, ...checkMap(map, rules).errors.filter(e => !known.test(e)).map(tell)]
 }
 
 /** 시나리오의 시작 상황을 지도에 그릴 모양으로 바꾼다. */

@@ -89,7 +89,9 @@ h2 { font-size: 24px; line-height: 32px; font-weight: 400 }
 /* 시작 설정 */
 #setup { display: flex; flex-direction: column; gap: 4px }
 .row { min-height: 56px; display: flex; align-items: center; gap: 16px; cursor: pointer }
-.row > span { flex: 1 }
+.row > :is(span, label) { flex: 1; min-width: 0 }
+/* 고르는 칸이 함께 있으면 이름은 제 너비만 쓴다 */
+.row > label:has(+ .select:not([hidden])) { flex: none }
 .row b { display: block; font-size: 16px; line-height: 24px; font-weight: 400 }
 .row small { display: block; font-size: 14px; color: var(--on-surface-variant) }
 .row:has(:disabled) { opacity: .5; cursor: default }

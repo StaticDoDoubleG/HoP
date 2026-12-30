@@ -1,6 +1,6 @@
 // 맵 편집 화면. 한 번에 한 가지만 다룬다: 지역, 연결, 바다, 시나리오, 맵 전체.
 // 고치는 계산은 edit.js가 하고, 여기서는 무엇을 골랐는지와 되돌리기, 저장을 맡는다.
-import { COLORS, sketchMap } from '../src/core/map.js'
+import { COLORS, pickScenario, sketchMap } from '../src/core/map.js'
 import * as ops from './edit.js'
 import { exportMap, rename } from './library.js'
 import { $, aside, esc, form, group, head, josa, main } from './panel.js'
@@ -20,14 +20,15 @@ const RULES = [
   ['bridge.rebuildTurns', '다리 복구 턴', { min: 1 }], ['command.afterFall', '수도를 옮긴 뒤 통제 칸', {}]
 ]
 
-/** look은 지도에 쓰는 색, leave는 편집을 마쳤을 때, play는 시험 플레이를 시작할 때 부른다. */
+/** look은 지도에 쓰는 색, leave는 편집을 마쳤을 때, play는 편집 중인 시나리오로 시험 플레이를 시작할 때 부른다. */
 export function createEditor({ map, rules, library, look, accent, redraw, leave, play }) {
   let doc = null, sketch = null, past = [], later = [], last = null, touched = false, wrong = null, timer = 0, note = '', bad = false, strokes = 0, stroke = null, seen = ''
-  const fresh = () => ({ tab: 'region', view: 'zone', zone: null, picks: [], many: false, a: null, b: null, sea: null, seat: null, spot: null, mode: null, erase: false, troops: 2, whole: false, rules: null })
+  const fresh = () => ({ tab: 'region', view: 'zone', zone: null, picks: [], many: false, a: null, b: null, sea: null, war: null, seat: null, spot: null, mode: null, erase: false, troops: 2, whole: false, rules: null })
   let at = fresh()
 
   const index = id => sketch.index.get(id), node = id => sketch.nodes[index(id)], zoneOf = id => doc.map.zones?.find(z => z.id === id), region = id => doc.map.regions.find(r => r.id === id)
-  const war = (m = doc.map) => m.scenarios?.[0], rule = path => path.split('.').reduce((o, k) => o[k], rules)
+  /** 편집 중인 시나리오. 고르지 않았으면 권장 시나리오다. */
+  const war = (m = doc.map) => pickScenario(m, at.war), wars = () => doc.map.scenarios ?? [], rule = path => path.split('.').reduce((o, k) => o[k], rules)
   const ruleNow = path => path.split('.').reduce((o, k) => o?.[k], doc.map.rules) ?? rule(path)
 
   // ── 고치기와 저장 ─────────────────────────────────────
@@ -54,7 +55,10 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
     at.picks = at.picks.filter(alive)
     for (const key of ['a', 'b', 'sea', 'spot']) at[key] = alive(at[key])
     if (!zoneOf(at.zone)) at.zone = null
-    if (!war()?.factions[at.seat]) at.seat = null
+    if (!wars().some(s => s.id === at.war)) at.war = null
+    if (!at.war) at.spot = null
+    if (at.tab === 'war' && !at.war) at.rules = null
+    if (!at.war || !war().factions[at.seat]) at.seat = null
     if (at.mode === 'zone' && !at.zone || at.mode === 'coast' && !at.sea || at.mode === 'give' && at.seat === null || at.mode === 'move' && !at.sea && !at.picks.length) at.mode = null
     clearTimeout(timer)
     timer = setTimeout(save, 500)
@@ -130,7 +134,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
       else if (id === at.a) { if (at.b) at.b = null; else at.a = null }
       else at.b = id === at.b ? null : id
     } else if (at.tab === 'sea') at.sea = sea && id !== at.sea ? id : null
-    else if (at.tab === 'war' && war()) at.spot = id === at.spot ? null : id
+    else if (at.tab === 'war' && at.war) at.spot = id === at.spot ? null : id
     redraw()
     if (i !== null && focus() === i) map.reveal(i)
   }
@@ -156,6 +160,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
     else if (at.tab === 'war' && at.spot) at.spot = null
     else if (at.tab === 'war' && at.seat !== null) at.seat = null
     else if (at.rules) at.rules = null
+    else if (at.tab === 'war' && at.war) at.war = null
     else if (!only) return finish()
     redraw()
   }
@@ -194,7 +199,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
       }
       return { nodes, bridges, path: null, seams }
     }
-    if (at.tab === 'war' && war()) {
+    if (at.tab === 'war' && at.war) {
       const scene = ops.territory(sketch, war())
       if (at.spot) { const spot = scene.nodes[index(at.spot)]; spot.role = 'from'; if (!spot.troops) spot.tag = node(at.spot).name }
       return scene
@@ -261,13 +266,15 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
       return { title: '연결', text: '지역을 고르면 이웃과 이어진 길을 바꿀 수 있습니다', fields: [{ id: 'key', type: 'legend', items: [['강', count('river'), ink.river], ['고개', count('pass'), ink.pass], ['맞닿았지만 막힌 곳', shut, ink.broken], ['떨어져 있지만 이어진 곳', apart, ink.river, true]] }] }
     }
     if (at.b) {
-      const { a, b } = at, kind = ops.linkOf(m, a, b), bridge = ops.bridgeOf(m, a, b), sea = node(a).sea || node(b).sea, s = war(), down = s?.bridgesDown?.some(e => e.includes(a) && e.includes(b))
+      const { a, b } = at, kind = ops.linkOf(m, a, b), bridge = ops.bridgeOf(m, a, b), sea = node(a).sea || node(b).sea
+      const down = s => !!s.bridgesDown?.some(e => e.includes(a) && e.includes(b)), cut = ({ id }, on) => change(x => ops.setDown(pickScenario(x, id), a, b, on)), [s, ...more] = wars()
       return { title: `${josa(node(a).name, '과', '와')} ${node(b).name}`, text: map.touching(index(a)).includes(index(b)) || sea ? '' : '두 지역은 맞닿아 있지 않습니다', fields: [
         sea ? { id: 'way', type: 'switch', label: '잇기', sub: '바다를 거쳐 오갈 수 있습니다', value: kind !== null, set: on => change(x => ops.setLink(x, a, b, on ? 'land' : null)) }
           : { id: 'kind', type: 'group', label: '길', bare: true, items: [['', '막힘'], ...Object.entries(WAYS)], value: kind ?? '', set: v => change(x => ops.setLink(x, a, b, v || null)) },
         ...kind === 'river' ? [{ id: 'bridge', type: 'switch', label: '다리', sub: '없으면 보병만 건널 수 있습니다', value: !!bridge, set: on => change(x => ops.setBridge(x, a, b, on ? `${node(b).name} 다리` : null)) }] : [],
         ...bridge ? [{ id: 'name', type: 'text', label: '이름', value: bridge.name, set: v => change(x => ops.setBridge(x, a, b, v), `bridge ${a} ${b}`) }] : [],
-        ...bridge && s ? [{ id: 'down', type: 'switch', label: '끊긴 채로 시작', sub: `${s.name} 시나리오에서만 적용됩니다`, value: !!down, set: on => change(x => ops.setDown(war(x), a, b, on)) }] : []
+        ...!bridge || !s ? [] : more.length ? [{ id: 'downs', type: 'chips', label: '끊긴 채로 시작할 시나리오', items: wars().map(w => ({ label: w.name, on: down(w), run: () => cut(w, !down(w)) })) }]
+          : [{ id: 'down', type: 'switch', label: '끊긴 채로 시작', sub: `${s.name} 시나리오에서만 적용됩니다`, value: down(s), set: on => cut(s, on) }]
       ] }
     }
     const me = index(at.a), list = [...new Set([...map.touching(me), ...sketch.near[me].keys()])].sort((x, y) => sketch.nodes[x].sea - sketch.nodes[y].sea || sketch.nodes[x].name.localeCompare(sketch.nodes[y].name, 'ko'))
@@ -291,10 +298,15 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
     ] }
   }
 
+  /** 시나리오를 새로 만들고 바로 연다. */
+  const enter = make => () => { let id; change(x => { id = make(x) }); Object.assign(at, { war: id, seat: null, spot: null }); redraw() }
   const seatInk = k => look().seats[war().factions[k].color ?? COLORS[k]].strong
   function warPanel() {
     const m = doc.map, s = war()
-    if (!s) return { title: '시나리오', text: '처음부터 영토를 나눠 갖고 시작하는 상황입니다. 없으면 한 곳을 골라 시작합니다', fields: [{ id: 'acts', type: 'chips', items: [chip('add', '시나리오 만들기', () => change(ops.addScenario))] }] }
+    if (!at.war) return { title: '시나리오', text: `처음부터 영토를 나눠 갖고 시작하는 상황입니다${s ? '' : '. 없으면 한 곳을 골라 시작합니다'}`, fields: [
+      ...s ? [{ id: 'wars', type: 'rows', pick: x => go({ war: x.id })(), items: wars().map((x, k) => ({ id: x.id, name: x.name, sub: x.factions.map(f => f.name).join(', '), end: k || wars().length < 2 ? 'next' : '권장' })) }] : [],
+      { id: 'acts', type: 'chips', items: [chip('add', '시나리오 만들기', enter(ops.addScenario))] }
+    ] }
     if (at.mode === 'give') {
       const f = s.factions[at.seat]
       return { title: f.name, text: at.erase ? '중립으로 돌릴 지역을 누르거나 훑으세요' : '차지할 지역을 누르거나 훑으세요', fields: [
@@ -308,11 +320,11 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
     if (at.rules) return rulesPanel(war, `${s.name} 시나리오에만 적용됩니다. 비워 두면 맵의 값을 씁니다`, ruleNow)
     const first = s.rules?.recruit?.firstRound ?? ruleNow('recruit.firstRound')
     return { title: s.name, text: '세력을 고르면 영토와 기술을 정할 수 있습니다', fields: [
-      { id: 'name', type: 'text', label: '이름', value: s.name, set: v => change(x => { war(x).name = v }, 'war name') },
+      { id: 'name', type: 'text', label: '이름', value: s.name, set: v => change(x => { war(x).name = v }, `war ${s.id}`) },
       { id: 'seats', type: 'rows', pick: (_, k) => go({ seat: k })(), items: s.factions.map((f, k) => { const own = Object.entries(f.holds).filter(([id]) => !node(id).sea); return { name: f.name, sub: `지역 ${own.length}곳, 병력 ${own.reduce((n, [, t]) => n + t, 0)}명`, dot: seatInk(k), end: 'next' } }) },
       { id: 'first', type: 'switch', label: '1라운드 충원', sub: '끄면 처음 놓인 병력으로 바로 움직입니다', value: first > 0, set: on => change(x => ops.setRule(war(x), 'recruit.firstRound', on ? 1 : 0, ruleNow('recruit.firstRound'))) },
       moreRules(),
-      { id: 'acts', type: 'chips', items: [...s.factions.length < COLORS.length ? [chip('add', '세력 추가', () => change(x => ops.addFaction(war(x))))] : [], chip('delete', '시나리오 지우기', () => change(x => { x.scenarios.shift(); if (!x.scenarios.length) delete x.scenarios }))] }
+      { id: 'acts', type: 'chips', items: [...s.factions.length < COLORS.length ? [chip('add', '세력 추가', () => change(x => ops.addFaction(war(x))))] : [], chip('copy', '복사', enter(x => ops.copyScenario(x, s.id))), ...s === wars()[0] ? [] : [chip('first', '권장으로 정하기', () => change(x => ops.promoteScenario(x, s.id)))], chip('delete', '시나리오 지우기', () => change(x => ops.removeScenario(x, s.id)))] }
     ] }
   }
   function seatPanel(s) {
@@ -320,10 +332,10 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
     const all = Object.entries(rules.tech), capital = f.capital && node(f.capital).name
     return { title: f.name, text: own.length ? `지역 ${own.length}곳${capital ? `, 수도 ${capital}` : ''}` : '영토를 칠하면 처음 칠한 곳이 수도가 됩니다', fields: [
       { id: 'acts', type: 'chips', items: [chip('brush', '영토 칠하기', go({ mode: 'give', erase: false })), ...s.factions.length > 2 ? [chip('delete', '세력 지우기', () => { at.seat = null; change(x => war(x).factions.splice(k, 1)) })] : []] },
-      { id: 'name', type: 'text', label: '이름', value: f.name, set: v => change(x => { me(x).name = v }, `seat ${k}`) },
+      { id: 'name', type: 'text', label: '이름', value: f.name, set: v => change(x => { me(x).name = v }, `seat ${s.id} ${k}`) },
       { id: 'color', type: 'group', label: '색', bare: true, colors: true, items: COLORS.map(c => [c, `<span class="sr">${colorName[c]}</span>`, `--seat: ${look().seats[c].strong}`]), value: f.color ?? COLORS[k], set: c => change(x => ops.setColor(war(x), k, c)) },
       { id: 'tech', type: 'chips', label: '시작 기술', items: all.map(([id, t]) => ({ label: t.name, on: !!f.tech?.includes(id), run: () => change(x => { if (!f.tech?.includes(id)) for (const need of [id, ...t.needs]) ops.setBan(x, me(x), need, false, rules); ops.setTech(me(x), id, !f.tech?.includes(id), rules) }) })) },
-      { id: 'points', type: 'number', label: '연구 점수', value: f.points ?? null, hint: '0', set: v => change(x => { if (v) me(x).points = v; else delete me(x).points }, `points ${k}`) },
+      { id: 'points', type: 'number', label: '연구 점수', value: f.points ?? null, hint: '0', set: v => change(x => { if (v) me(x).points = v; else delete me(x).points }, `points ${s.id} ${k}`) },
       { id: 'ban', type: 'chips', label: '쓸 수 없는 것', items: [...all.map(([id, t]) => [id, t.name]), ['navy', '해군']].filter(([id]) => !m.ban?.includes(id)).map(([id, name]) => ({ label: name, on: bans.includes(id), run: () => change(x => ops.setBan(x, me(x), id, !bans.includes(id), rules)) })) }
     ] }
   }
@@ -331,7 +343,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
     const id = at.spot, k = s.factions.findIndex(f => Object.hasOwn(f.holds, id)), f = s.factions[k], owner = [['', '중립'], ...s.factions.map((x, i) => [String(i), x.name])]
     return { title: node(id).name, text: f ? f.capital === id ? `${f.name}의 수도` : f.standby === id ? `${f.name}의 임시 수도` : '' : node(id).sea ? '아무도 차지하지 않은 바다입니다' : '중립 지역입니다', fields: [
       { id: 'owner', type: owner.length > 4 ? 'select' : 'group', label: '세력', items: owner.map(([v, n]) => owner.length > 4 ? [v, n] : [v, esc(n)]), value: k < 0 ? '' : String(k), set: v => change(x => v === '' ? ops.release(war(x).factions[k], id) : ops.give(x, war(x), +v, [id], f?.holds[id] ?? at.troops)) },
-      ...f ? [{ id: 'troops', type: 'number', label: '병력', min: 1, value: f.holds[id], set: v => change(x => { war(x).factions[k].holds[id] = v }, `troops ${id}`) }] : [],
+      ...f ? [{ id: 'troops', type: 'number', label: '병력', min: 1, value: f.holds[id], set: v => change(x => { war(x).factions[k].holds[id] = v }, `troops ${s.id} ${id}`) }] : [],
       ...f && !node(id).sea ? [{ id: 'acts', type: 'chips', items: [
         ...f.capital === id ? [] : [chip('capital', '수도로 정하기', () => change(x => ops.setCapital(war(x).factions[k], id)))],
         ...f.capital === id ? [] : [chip('standby', '임시 수도', () => change(x => { const g = war(x).factions[k]; if (g.standby === id) delete g.standby; else g.standby = id }), f.standby === id)]
@@ -344,16 +356,16 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
   function rulesPanel(owner, text, base) {
     return { title: '규칙', text, fields: RULES.map(([path, label, { percent, ...limits }]) => {
       const own = path.split('.').reduce((o, k) => o?.[k], owner(doc.map).rules), shown = v => percent ? Math.round(v * 100) : v
-      return { id: path, type: 'number', label, ...limits, value: own === undefined ? null : shown(own), hint: `기본 ${shown(base(path))}`, set: v => change(x => ops.setRule(owner(x), path, v === null ? null : percent ? v / 100 : v, base(path)), `rule ${at.tab} ${path}`) }
+      return { id: path, type: 'number', label, ...limits, value: own === undefined ? null : shown(own), hint: `기본 ${shown(base(path))}`, set: v => change(x => ops.setRule(owner(x), path, v === null ? null : percent ? v / 100 : v, base(path)), `rule ${at.tab === 'war' ? at.war : ''} ${path}`) }
     }) }
   }
 
   function mapPanel() {
     const m = doc.map, list = faults()
-    if (at.rules) return rulesPanel(x => x, war()?.rules ? '비워 두면 기본값을 씁니다. 시나리오에서 따로 정한 값이 있으면 그 값이 먼저입니다' : '비워 두면 기본값을 씁니다', rule)
+    if (at.rules) return rulesPanel(x => x, wars().some(s => s.rules) ? '비워 두면 기본값을 씁니다. 시나리오에서 따로 정한 값이 있으면 그 값이 먼저입니다' : '비워 두면 기본값을 씁니다', rule)
     const count = (n, name) => n ? [`${name} ${n}`] : []
     return { title: m.name, text: [...count(m.regions.length, '지역'), ...count(m.seas?.length, '바다'), ...count(m.links.length, '연결'), ...count(m.bridges?.length, '다리')].join(', '), fields: [
-      ...list.length ? [{ id: 'wrong', type: 'rows', label: '고칠 곳', pick: visit, items: list.map(x => ({ ...x, name: x.text, ...x.ids || x.seat !== undefined ? { end: 'next' } : {} })) }] : [],
+      ...list.length ? [{ id: 'wrong', type: 'rows', label: '고칠 곳', pick: visit, items: list.map(x => ({ ...x, name: x.text, ...x.ids || x.scenario ? { end: 'next' } : {} })) }] : [],
       { id: 'name', type: 'text', label: '이름', value: m.name, set: v => change(x => { x.name = v }, 'map name') },
       ...doc.shape ? [{ id: 'source', type: 'long', label: '출처', value: doc.shape.source, set: v => { last === 'source' || past.push(doc); last = 'source'; later = []; doc = { ...doc, shape: { ...doc.shape, source: v } }; touched = true; clearTimeout(timer); timer = setTimeout(save, 500); redraw() } }] : [],
       { id: 'ban', type: 'chips', label: '이 맵에서 쓸 수 없는 것', items: [...Object.entries(rules.tech).map(([id, t]) => [id, t.name]), ['navy', '해군']].map(([id, name]) => ({ label: name, on: !!m.ban?.includes(id), run: () => change(x => ops.setBan(x, x, id, !m.ban?.includes(id), rules)) })) },
@@ -361,8 +373,8 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
     ] }
   }
   /** 고칠 곳으로 데려간다. */
-  function visit({ ids, seat }) {
-    if (seat !== undefined) return go({ tab: 'war', seat, spot: null, mode: null })()
+  function visit({ ids, scenario, seat = null }) {
+    if (scenario !== undefined) return go({ tab: 'war', war: scenario, seat, spot: null, mode: null, rules: null })()
     if (!ids) return
     go({ tab: 'link', a: ids[0], b: null, mode: null })()
     // 외딴 바다만 비추면 어디인지 알 수 없으므로 전체를 보여 준다.
@@ -372,7 +384,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
   function draw() {
     const { title, text, fields } = panel(), wrongs = faults().length
     // 다른 것을 고르면 처음부터 보여 준다. 여러 곳을 고르는 동안에는 보던 자리를 지킨다.
-    const now = [at.tab, at.zone, at.picks.length === 1 ? at.picks[0] : at.many, at.a, at.b, at.sea, at.seat, at.spot, at.mode, at.rules].join()
+    const now = [at.tab, at.zone, at.picks.length === 1 ? at.picks[0] : at.many, at.a, at.b, at.sea, at.war, at.seat, at.spot, at.mode, at.rules].join()
     if (now !== seen) { seen = now; $('content').scrollTop = 0 }
     group('tabs', TABS, at.tab)
     $('undo').disabled = !past.length
@@ -383,10 +395,10 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
     if (at.many) return main({ label: '고르기 마치기', look: 'tonal', run: go({ many: false, picks: [] }) })
     aside({ label: '내보내기', run: async () => { const error = await exportMap(await seal()); tell(error ?? '맵과 경계를 파일 하나로 내보냈습니다', !!error) } })
     if (wrongs) main({ label: `고칠 곳 ${wrongs}개`, look: 'tonal', run: go({ tab: 'map', rules: null }) })
-    else main({ label: '시험 플레이', run: async () => { if (touched) play(await seal()); else play(doc) } })
+    else main({ label: '시험 플레이', run: async () => { const next = touched ? await seal() : doc; play(next, war(next.map)) } })
   }
 
-  $('tabs').addEventListener('change', e => { e.stopPropagation(); Object.assign(at, { tab: e.target.value, mode: null, many: false, rules: null }); note = ''; redraw() })
+  $('tabs').addEventListener('change', e => { e.stopPropagation(); Object.assign(at, { tab: e.target.value, mode: null, many: false, rules: null }); if (at.tab === 'war' && wars().length === 1) at.war = wars()[0].id; note = ''; redraw() })
   $('undo').addEventListener('click', undo)
   $('redo').addEventListener('click', redo)
   document.addEventListener('visibilitychange', () => { if (document.hidden) save() })

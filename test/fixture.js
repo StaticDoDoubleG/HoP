@@ -37,4 +37,14 @@ export const field = {
   }]
 }
 
+/** 시나리오가 둘인 맵. 두 번째는 세력 수, 수도, 다리의 상태가 첫 번째와 다르다. */
+export const wars = { ...field, id: 'wars', scenarios: [...field.scenarios, {
+  id: 'truce', name: '휴전', rules: { march: { reach: 2 } },
+  factions: [
+    { name: '동', color: 'green', capital: 'town', holds: { town: 5, port: 2, bay: 1 } },
+    { name: '서', color: 'yellow', capital: 'home', standby: 'hill', tech: ['signals', 'air'], holds: { home: 4, hill: 2 } },
+    { name: '북', color: 'red', capital: 'camp', holds: { camp: 3, base: 2 } }
+  ]
+}] }
+
 export const make = (options, map = field) => createContext({ map, rules: loadRules(), options })

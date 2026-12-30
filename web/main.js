@@ -1,18 +1,18 @@
 // 단독 모드 화면. 이 브라우저 안의 Host에게 명령을 보내고, 받은 상태만 그린다. 맵 고르기와 편집 화면으로 오가는 일도 맡는다.
 import { Host } from '../src/host/host.js'
 import { MAX_FILL, NEUTRAL, canBase, canFill, canTake, commandMap, createContext, createGame, income, isFree, marchPlan, movable, researchError } from '../src/core/game.js'
-import { COLORS, checkMap, sketchMap } from '../src/core/map.js'
+import { COLORS, checkMap, pickScenario, sketchMap } from '../src/core/map.js'
 import { createEditor } from './editor.js'
 import { icon } from './icons.js'
 import { createLibrary } from './library.js'
 import { createMap } from './map.js'
 import { still } from './motion.js'
-import { $, aside, chips, dark, esc, group, head, josa, main, narrow, night, num, show, store } from './panel.js'
+import { $, aside, chips, dark, esc, group, head, josa, main, narrow, night, num, pickers, show, store } from './panel.js'
 import { routes, whyNot } from './routes.js'
 import { createShelf } from './shelf.js'
 import { colorName, css, mapColors, scheme, seeds } from './theme.js'
 
-const settings = { map: 'korea-draft', scenario: true, first: true, tech: true, air: true, sandbox: false, seat: 1, color: 'purple', rivals: 4, level: 'normal', ...store.get('hop-settings') }
+const settings = { map: 'korea-draft', scenario: true, story: '', first: true, tech: true, air: true, sandbox: false, seat: 1, color: 'purple', rivals: 4, level: 'normal', ...store.get('hop-settings') }
 
 // ── 배색 ────────────────────────────────────────────────
 
@@ -69,25 +69,28 @@ const goal = () => Math.ceil(ctx.map.land.length * ctx.rules.victory.share)
 // ── 진행 ────────────────────────────────────────────────
 
 /** 내 자리와 세력 수에 따라 달라지는 설정까지 채운다. 후공이면 내 다음 자리부터 움직여 내가 마지막이 된다. */
-function options() {
-  const scenario = settings.scenario && !!doc.map.scenarios?.length, count = scenario ? doc.map.scenarios[0].factions.length : settings.rivals + 1
+function options(scenario) {
+  const count = scenario ? scenario.factions.length : settings.rivals + 1
   me = scenario ? Math.min(settings.seat, count - 1) : 0
-  return { tech: settings.tech, air: settings.air, scenario, first: settings.first ? me : (me + 1) % count, sandbox: settings.sandbox ? me : null }
+  return { tech: settings.tech, air: settings.air, scenario: scenario?.id ?? false, first: settings.first ? me : (me + 1) % count, sandbox: settings.sandbox ? me : null }
 }
 
-function preview() {
+function preview(scenario = settings.scenario ? pickScenario(doc.map, settings.story) : null) {
   host = null
-  ctx = createContext({ map: doc.map, rules, options: options() })
+  ctx = createContext({ map: doc.map, rules, options: options(scenario) })
   view = createGame(ctx, ctx.scenario ? {} : { seats: settings.rivals + 1 })
 }
 
+/** 맵과 규칙이 그대로이고 하던 시나리오가 맵에 남아 있어야 이어할 수 있다. */
+const resumable = state => state?.map === `${doc.map.id}@${doc.map.rev}` && state.rules === rules.id && (typeof state.options?.scenario !== 'string' || !!doc.map.scenarios?.some(s => s.id === state.options.scenario))
+
+/** 미리 본 그대로 시작한다. */
 function start(saved, test = false) {
   trial = test
   // 자유 대전의 세력 색은 내가 고른 색에서 정해지므로 저장한 판의 색으로 돌린다.
-  const chosen = options()
   if (saved) { me = saved.me; settings.color = saved.color ?? settings.color }
   const count = saved ? saved.game.seats.length : view.seats.length, level = settings.sandbox || settings.level !== 'idle' ? settings.level : 'normal'
-  host = new Host({ map: doc.map, rules, options: chosen, seed: Date.now() >>> 0, saved: saved?.game, seats: Array.from({ length: count }, (_, i) => i === me ? 'human' : level) })
+  host = new Host({ map: doc.map, rules, options: ctx.options, seed: Date.now() >>> 0, saved: saved?.game, seats: Array.from({ length: count }, (_, i) => i === me ? 'human' : level) })
   ctx = host.ctx
   clear()
   Object.assign(ui, { panel: false, news: '', lost: [], hurry: false, home: null })
@@ -323,17 +326,18 @@ function drawSeats() {
 }
 
 function drawSetup() {
-  const saved = store.get('hop-save'), sc = doc.map.scenarios?.[0]
+  const saved = store.get('hop-save'), list = doc.map.scenarios ?? [], many = list.length > 1
   head('새 게임')
   show('setup', true)
   show('maps', true)
   $('maps-name').textContent = doc.map.name
-  for (const id of ['seat', 'color', 'rivals']) show(id, false)
-  $('scenario').disabled = !sc
-  $('scenario-name').textContent = !sc ? '이 맵에는 시나리오가 없습니다' : ctx.scenario ? sc.name : '아무 데나 한 곳을 골라 시작합니다'
+  for (const id of ['story', 'seat', 'color', 'rivals']) show(id, false)
+  $('scenario').disabled = !list.length
+  $('scenario-name').textContent = !list.length ? '이 맵에는 시나리오가 없습니다' : ctx.scenario ? many ? '' : ctx.scenario.name : '아무 데나 한 곳을 골라 시작합니다'
   for (const key of ['first', 'tech', 'air', 'sandbox']) $(key).checked = settings[key]
   $('scenario').checked = !!ctx.scenario
   $('first-name').textContent = settings.first ? '내가 먼저 움직입니다' : ctx.scenario || settings.rivals === 1 ? '상대가 먼저 움직입니다' : '내가 마지막에 움직입니다'
+  if (ctx.scenario && many) pickers('story', list.map(s => [s.id, s.name]), ctx.scenario.id)
   if (ctx.scenario) group('seat', ctx.scenario.factions.map((f, i) => [i, esc(f.name)]), me)
   else {
     group('color', COLORS.map(c => [c, `<span class="sr">${colorName[c]}</span>`, seatStyle(c)]), settings.color)
@@ -341,7 +345,7 @@ function drawSetup() {
   }
   const levels = [['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']]
   group('level', settings.sandbox ? [['idle', '멈춤'], ...levels] : levels, settings.sandbox || settings.level !== 'idle' ? settings.level : 'normal')
-  if (saved?.game?.state.map === `${doc.map.id}@${doc.map.rev}` && saved.game.state.rules === rules.id) aside({ label: '이어하기', run: () => start(saved) })
+  if (resumable(saved?.game?.state)) aside({ label: '이어하기', run: () => start(saved) })
   main({ label: '시작', run: () => start() })
 }
 
@@ -501,12 +505,12 @@ function use(next) {
   go('setup')
 }
 async function openShelf(current = doc) { document.body.dataset.screen = 'maps'; await shelf.open(current); go('maps') }
-const shelf = createShelf({ map, library, rules, redraw: render, use, async edit(next) { await editor.open(next); go('edit') } })
+const shelf = createShelf({ map, library, rules, story: () => settings.story, redraw: render, use, async edit(next) { await editor.open(next); go('edit') } })
 const editor = createEditor({
   map, library, rules, redraw: render, look: () => theme, accent: () => settings.color,
   /** 고친 맵에 틀린 곳이 남아 있으면 시작 화면 대신 맵 고르기로 간다. */
   leave(next) { if (!next) use(doc); else if (playable(next)) use(next); else openShelf(next) },
-  play(next) { const before = doc; doc = next; preview(); map.load(ctx.map, doc.shape, { stay: true }); start(null, true); doc = before }
+  play(next, scenario) { const before = doc; doc = next; preview(scenario); map.load(ctx.map, doc.shape, { stay: true }); start(null, true); doc = before }
 })
 /** 보고 있는 맵의 출처. 경계 파일이 적어 둔 것을 그대로 보여 준다. */
 let credited = null
@@ -521,7 +525,7 @@ function credit() {
 /** 휴대폰에서는 시트에 가리지 않는 자리에 지도를 맞춘다. */
 function inset() {
   const small = narrow.matches, cover = small ? Math.max(0, $('board').getBoundingClientRect().bottom - innerHeight + $('panel').offsetHeight) : 0
-  $('credit').open = !small && at('setup') || $('credit').dataset.opened === '1'
+  $('credit').open = !small && innerWidth > 860 && at('setup') || $('credit').dataset.opened === '1'
   $('credit').style.bottom = small ? `${cover + 12}px` : ''
   // 시작 화면에서는 출처 표시가 제주도를 가리지 않게 자리를 비운다.
   map.setInset({ top: 0, left: 0, right: 0, bottom: cover + (!small && at('setup') ? 40 : 0) })
@@ -538,7 +542,7 @@ function choose(key, value) {
 
 $('setup').addEventListener('change', e => {
   const { id, name, value, checked, type } = e.target
-  choose(type === 'checkbox' ? id : name, type === 'checkbox' ? checked : ['level', 'color'].includes(name) ? value : +value)
+  choose(type === 'checkbox' ? id : name, type === 'checkbox' ? checked : ['story', 'level', 'color'].includes(name) ? value : +value)
 })
 $('setup').addEventListener('submit', e => e.preventDefault())
 const setTroops = n => { ui.troops = n; render() }
@@ -553,6 +557,7 @@ $('wider').addEventListener('click', () => map.zoom(1 / 1.6))
 $('credit').querySelector('summary').addEventListener('click', e => { e.preventDefault(); $('credit').dataset.opened = '1'; $('credit').open = true })
 $('map').addEventListener('pointerdown', () => { if ($('credit').dataset.opened) { delete $('credit').dataset.opened; inset() } })
 for (const [id, name] of [['less', 'remove'], ['more', 'add'], ['closer', 'add'], ['wider', 'remove'], ['quit', 'back'], ['fit', 'fit'], ['whole', 'fit'], ['undo', 'undo'], ['redo', 'redo'], ['maps-icon', 'map']]) $(id).innerHTML = icon(name)
+$('story').insertAdjacentHTML('beforeend', icon('next'))
 document.addEventListener('keydown', e => {
   if (at('edit')) editor.key(e)
   else if (e.key === 'Escape' && host) { ui.panel = false; clear(); render() }

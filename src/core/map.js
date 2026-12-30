@@ -141,7 +141,8 @@ export function checkMap(map, rules) {
   rules = applyRules(rules, map.rules, '맵 rules', errors)
   const water = new Map(seas.map(s => [s.id, Array.isArray(s.allow) ? s.allow : []]))
   for (const s of scenarios) checkScenario(s, { land, water, spans, rules, mapBan: map.ban ?? [], errors, lost, spell })
-  if (new Set(scenarios.map(s => s.id)).size !== scenarios.length) errors.push('시나리오 id 중복')
+  if (new Set(scenarios.map(s => s.id)).size !== scenarios.length) lost('시나리오 id 중복')
+  if (new Set(scenarios.map(s => s.name)).size !== scenarios.length) warnings.push('시나리오 이름이 겹쳐 고를 때 구별할 수 없음')
   if (errors.length) return { errors, warnings, broken }
 
   const reached = new Set([regions[0].id])
@@ -225,6 +226,9 @@ export function sketchMap(map) {
   const zones = (map.zones ?? []).map(z => ({ ...z, regions: land.filter(i => nodes[i].zone === z.id) })).filter(z => z.regions.length)
   return { id: map.id, rev: map.rev, nodes, land, index, near, zones, bridges, ban: map.ban ?? [], scenarios: map.scenarios ?? [] }
 }
+
+/** 고른 시나리오. 고르지 않았거나 맵에 없는 id면 권장 시나리오(첫 번째)를, 시나리오가 없는 맵이면 null을 돌려준다. */
+export const pickScenario = (map, id) => map.scenarios?.find(s => s.id === id) ?? map.scenarios?.[0] ?? null
 
 /** from에서 다른 곳까지 몇 칸인지. pass(i)가 거짓인 곳은 지나가지 않는다. */
 export function distances(map, from, pass = () => true) {

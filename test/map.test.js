@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { checkMap, compileMap, mergeRules } from '../src/core/map.js'
 import { gridMap, loadMap, loadRules } from '../tools/load.js'
 import { checkShape, clearance, outlines, seams, topology } from '../web/geometry.js'
-import { field } from './fixture.js'
+import { field, wars } from './fixture.js'
 
 const rules = loadRules()
 const broken = change => { const map = structuredClone(field); change(map); return checkMap(map, rules) }
@@ -75,15 +75,28 @@ test('규약을 어긴 맵은 이유와 함께 거절한다', () => {
   ]
   for (const [change, pattern] of cases) assert.match(broken(change).errors.join('\n'), pattern)
   assert.throws(() => compileMap({ format: 'x' }, rules))
+  // 틀린 시나리오가 두 번째에 있어도 똑같이 걸린다.
+  for (const [change, pattern] of cases) if (!/1번째\//.test(pattern)) {
+    const { errors } = broken(m => { change(m); m.scenarios.unshift(wars.scenarios[1]) })
+    assert.match(errors.join('\n'), pattern)
+  }
+})
+
+test('시나리오끼리 id가 겹치면 거절하고, 이름이 겹치면 주의를 준다', () => {
+  assert.deepEqual(checkMap(wars, rules).errors, [])
+  const twin = key => { const map = structuredClone(wars); map.scenarios[1][key] = map.scenarios[0][key]; return checkMap(map, rules) }
+  assert.deepEqual([twin('id').errors, twin('id').broken], [['시나리오 id 중복'], true])
+  assert.deepEqual([twin('name').errors, twin('name').warnings.filter(w => w.includes('시나리오'))], [[], ['시나리오 이름이 겹쳐 고를 때 구별할 수 없음']])
 })
 
 test('무엇을 잘못 적어도 검사는 멈추지 않고 이유를 알려 준다', () => {
   const paths = []
   const walk = (x, at) => { if (at.length) paths.push(at); if (x && typeof x === 'object') for (const key of Object.keys(x)) walk(x[key], [...at, key]) }
-  walk(field, [])
+  walk(wars, [])
   for (const at of paths) for (const wrong of [null, [], {}, 'x', 1.5]) {
-    const change = map => { at.slice(0, -1).reduce((o, key) => o[key], map)[at.at(-1)] = wrong }
-    for (const e of broken(change).errors) assert.match(e, /[가-힣]/, `${at.join('.')} = ${JSON.stringify(wrong)}`)
+    const map = structuredClone(wars)
+    at.slice(0, -1).reduce((o, key) => o[key], map)[at.at(-1)] = wrong
+    for (const e of checkMap(map, rules).errors) assert.match(e, /[가-힣]/, `${at.join('.')} = ${JSON.stringify(wrong)}`)
   }
 })
 

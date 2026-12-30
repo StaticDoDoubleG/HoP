@@ -1,14 +1,18 @@
 // 맵 편집, 단일 파일, 경계 가져오기를 확인한다.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
-import { checkMap, compileMap, sketchMap } from '../src/core/map.js'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { checkMap, compileMap, pickScenario, sketchMap } from '../src/core/map.js'
+import { Host } from '../src/host/host.js'
 import { loadDoc, loadMap, loadRules } from '../tools/load.js'
 import * as edit from '../web/edit.js'
 import { area, checkShape, inside, middle, outlines, seams, topology } from '../web/geometry.js'
 import { columns, fromGeo, guess, isGeo } from '../web/geo.js'
 import { pack, unpack, write } from '../web/pack.js'
-import { field } from './fixture.js'
+import { field, wars } from './fixture.js'
 
 const rules = loadRules(), korea = loadMap(), shape = JSON.parse(readFileSync(new URL('../maps/korea-draft.shape.json', import.meta.url)))
 const fine = map => assert.deepEqual(checkMap(map, rules).errors, [])
@@ -131,8 +135,8 @@ test('바다를 더하고 지운다', () => {
 test('시나리오를 처음부터 만든다', () => {
   const map = structuredClone(field)
   delete map.scenarios
-  edit.addScenario(map)
-  const [s] = map.scenarios
+  const id = edit.addScenario(map), [s] = map.scenarios
+  assert.equal(s.id, id)
   assert.equal(edit.problems(map, sketchMap(map), rules).length, 2)
   edit.give(map, s, 0, ['bay', 'home', 'port'], 5)
   edit.give(map, s, 1, ['base'], 3)
@@ -148,6 +152,100 @@ test('시나리오를 처음부터 만든다', () => {
   fine(map)
   const view = edit.territory(sketchMap(map), s), i = sketchMap(map).index.get('port')
   assert.deepEqual([view.nodes[i].seat, view.nodes[i].capital, view.nodes[i].troops], [0, true, 5])
+})
+
+test('시나리오를 더하고, 복사하고, 권장으로 올리고, 지운다', () => {
+  const map = structuredClone(wars), ids = () => map.scenarios.map(s => s.id), copy = edit.copyScenario(map, 'war')
+  assert.deepEqual([ids(), map.scenarios[1].name], [['war', copy, 'truce'], '전쟁 사본'])
+  map.scenarios[1].factions[0].holds.home = 1
+  assert.equal(map.scenarios[0].factions[0].holds.home, 9, '사본을 고쳐도 원본은 그대로다')
+  const again = edit.copyScenario(map, 'war'), added = edit.addScenario(map)
+  assert.deepEqual([ids(), map.scenarios[1].name], [['war', again, copy, 'truce', added], '전쟁 사본 2'])
+  edit.addScenario(map)
+  assert.deepEqual([new Set(ids()).size, map.scenarios.at(-1).name], [6, '새 시나리오 2'])
+  edit.promoteScenario(map, 'truce')
+  assert.deepEqual([ids()[0], ids()[1], ids().length, pickScenario(map).id, pickScenario(map, again).id, pickScenario(map, 'gone').id], ['truce', 'war', 6, 'truce', again, 'truce'])
+  for (const id of ids()) edit.removeScenario(map, id)
+  assert.deepEqual(['scenarios' in map, pickScenario(map, 'war')], [false, null])
+  fine(map)
+})
+
+test('무엇을 고쳐도 모든 시나리오가 함께 맞춰진다', () => {
+  const turn = change => { const map = structuredClone(wars); change(map); const { errors, broken } = checkMap(map, rules); assert.equal(broken, false, errors.join()); return map.scenarios.map(s => s.factions) }
+  // 합치기: 수도, 임시 수도, 병력을 시나리오마다 따로 물려받는다.
+  const [war, truce] = turn(m => { edit.mergeRegions(m, null, ['home', 'hill'], 'hill'); fine(m) })
+  assert.deepEqual([war[0].capital, war[0].holds.hill, truce[1].capital, truce[1].holds.hill, truce[1].standby], ['hill', 9, 'hill', 6, undefined])
+  // 두 시나리오에서 주인이 서로 다르다.
+  const split = turn(m => { edit.mergeRegions(m, null, ['home', 'port', 'town'], 'port'); m.scenarios.pop(); fine(m) })
+  assert.equal(split[0][0].holds.port, 9)
+  const [, mixed] = turn(m => edit.mergeRegions(m, null, ['home', 'port', 'town'], 'port'))
+  assert.deepEqual([mixed[0].capital, mixed[0].holds.port, mixed[1].capital, mixed[1].holds], ['port', 7, undefined, { hill: 2 }])
+  const holds = list => list.flat().flatMap(f => Object.keys(f.holds))
+  assert.ok(!holds(turn(m => edit.removeRegions(m, null, ['home', 'camp']))).some(id => ['home', 'camp'].includes(id)))
+  assert.ok(!holds(turn(m => edit.removeSea(m, 'bay'))).includes('bay'))
+  assert.ok(!holds(turn(m => edit.setBan(m, m, 'navy', true, rules))).includes('bay'))
+  assert.deepEqual(turn(m => edit.setBan(m, m, 'signals', true, rules)).flat().map(f => f.tech), [undefined, undefined, undefined, undefined, undefined])
+  // 다리를 없애면 끊긴 채로 시작하던 시나리오에서도 빠진다.
+  const map = structuredClone(wars)
+  edit.setDown(map.scenarios[1], 'home', 'town', true)
+  edit.setLink(map, 'home', 'town', 'land')
+  assert.deepEqual(map.scenarios.map(s => s.bridgesDown), [undefined, undefined])
+  fine(map)
+})
+
+test('다리 둘을 하나로 합치면 둘 다 끊긴 시나리오에서만 끊긴다', () => {
+  const map = structuredClone(wars)
+  edit.setLink(map, 'port', 'town', 'river')
+  edit.setBridge(map, 'port', 'town', '작은다리')
+  edit.setDown(map.scenarios[1], 'port', 'town', true)
+  edit.setDown(map.scenarios[1], 'home', 'town', true)
+  edit.mergeRegions(map, null, ['home', 'port'], 'home')
+  assert.deepEqual([map.bridges.length, map.scenarios.map(s => s.bridgesDown.length)], [1, [0, 1]])
+  fine(map)
+})
+
+test('고칠 곳은 어느 시나리오의 어느 세력인지 알려 준다', () => {
+  const look = (map, change) => { change(map); return edit.problems(map, sketchMap(map), rules) }
+  const lose = m => { const s = m.scenarios.at(-1); edit.release(s.factions[0], s.factions[0].capital) }
+  assert.deepEqual(look(structuredClone(field), lose), [{ text: '남: 수도를 정하지 않았습니다', scenario: 'war', seat: 0 }])
+  assert.deepEqual(look(structuredClone(wars), lose), [{ text: '휴전, 동: 수도를 정하지 않았습니다', scenario: 'truce', seat: 0 }])
+  const shallow = m => { m.scenarios.at(-1).factions[1].tech = ['air'] }
+  assert.deepEqual(look(structuredClone(field), shallow), [{ text: '북: "air"보다 "signals"가 먼저 필요함', scenario: 'war', seat: 1 }])
+  assert.deepEqual(look(structuredClone(wars), shallow), [{ text: '휴전, 서: "air"보다 "signals"가 먼저 필요함', scenario: 'truce', seat: 1 }])
+  const same = m => { m.scenarios.at(-1).factions[1].color = m.scenarios.at(-1).factions[0].color }
+  assert.deepEqual(look(structuredClone(field), same), [{ text: '시나리오: 두 세력의 색이 같다', scenario: 'war' }])
+  assert.deepEqual(look(structuredClone(wars), same), [{ text: '휴전: 두 세력의 색이 같다', scenario: 'truce' }])
+  // 지도의 문제에는 시나리오가 붙지 않는다.
+  assert.deepEqual(look(structuredClone(wars), m => { m.regions[0].grain = 9 }).map(x => x.scenario), [undefined])
+})
+
+test('시나리오마다 시작 상황을 따로 그린다', () => {
+  const sketch = sketchMap(wars), at = id => sketch.index.get(id), [war, truce] = wars.scenarios.map(s => edit.territory(sketch, s))
+  assert.deepEqual([war, truce].map(v => [v.nodes[at('home')].seat, v.nodes[at('home')].color, v.nodes[at('town')].seat, v.bridges[0].up]), [[0, 'blue', undefined, false], [1, 'yellow', 0, true]])
+})
+
+test('시나리오가 여럿인 맵도 파일 하나로 오가고 검사를 받는다', () => {
+  const text = write(pack({ map: wars, shape: null }))
+  assert.equal(JSON.stringify(unpack(JSON.parse(text)).map), JSON.stringify(wars))
+  const dir = mkdtempSync(join(tmpdir(), 'hop-')), run = map => { const file = join(dir, 'wars.json'); writeFileSync(file, write(pack({ map, shape: null }))); return spawnSync(process.execPath, [new URL('../tools/check-map.js', import.meta.url).pathname, file], { encoding: 'utf8' }) }
+  try {
+    const good = run(wars), bad = structuredClone(wars)
+    assert.deepEqual([good.status, /시나리오 2/.test(good.stdout)], [0, true], good.stdout)
+    bad.scenarios[1].factions[2].holds.home = 1
+    const { status, stdout } = run(bad)
+    assert.deepEqual([status, /시나리오 truce 북: "home"를 다른 세력도 가짐/.test(stdout)], [1, true], stdout)
+  } finally { rmSync(dir, { recursive: true }) }
+})
+
+test('저장한 판은 그 시나리오로 이어지고, 시나리오가 없어지면 이어지지 않는다', () => {
+  const play = map => new Host({ map, rules, seats: ['human', 'easy', 'easy'], options: { scenario: 'truce' } }), saved = JSON.parse(JSON.stringify(play(wars).save()))
+  const resume = change => { const map = structuredClone(wars); change?.(map); return new Host({ map, rules, saved }) }
+  assert.deepEqual([saved.state.options.scenario, resume().ctx.scenario.name, resume().ctx.rules.march.reach], ['truce', '휴전', 2])
+  // 순서를 바꿔도 id로 찾으므로 하던 시나리오가 그대로 이어진다.
+  assert.equal(resume(m => edit.promoteScenario(m, 'truce')).ctx.scenario.name, '휴전')
+  assert.throws(() => resume(m => edit.removeScenario(m, 'truce')), /없는 시나리오/)
+  // 편집기는 고칠 때마다 rev를 올리므로 이어하기가 막힌다.
+  assert.throws(() => resume(m => { m.rev++ }), /이어할 수 없습니다/)
 })
 
 test('시작 기술과 금지를 함께 맞춘다', () => {
