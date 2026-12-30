@@ -199,7 +199,7 @@ test('비행 편대, 방공망, 연구 거점, 항공유를 받고 틀린 곳을
     r(m).hub = ['air', 'airdef']
     Object.assign(f(m), { fuel: 0, limit: { airdef: 2, armor: 1 }, tech: { signals: 1, air: 2, airdef: 2 }, wings: ['home'] })
     m.scenarios[0].factions[1].ban = ['airdef']
-    m.rules = { research: { hub: 0.1 }, air: { intercept: 0.5, kill: 0.6, kinds: { low: { strike: 2, range: 1 } } }, tech: { airdef: { levels: [{ cost: 5, block: { low: 1, stealth: 0 } }, { cost: 5, block: {} }] } } }
+    m.rules = { research: { hub: 0.1 }, air: { intercept: 0.5, kill: 5, killStep: 2, kinds: { low: { strike: 2, range: 1 } } }, tech: { airdef: { levels: [{ cost: 5, block: { low: 1, stealth: 0 } }, { cost: 5, block: {} }] } } }
   })
   assert.deepEqual([good.errors, good.warnings.filter(w => !w.includes('등급'))], [[], []])
   assert.deepEqual(mergeRules(rules, { air: { intercept: 0.5, kinds: { low: { range: 1 } } } }).air, { ...rules.air, kinds: { ...rules.air.kinds, low: { ...rules.air.kinds.low, range: 1 } } })
@@ -210,12 +210,22 @@ test('비행 편대, 방공망, 연구 거점, 항공유를 받고 틀린 곳을
     [m => { Object.assign(f(m), { tech: { airdef: 2 }, limit: { airdef: 1 } }) }, /"airdef": 시작 단계\(2\)가 연구 한계\(1\)보다/],
     [m => { f(m).fuel = -1 }, /남: fuel은 0 이상/], [m => { f(m).fuel = 1.5 }, /남: fuel은 0 이상/],
     [m => { m.rules = { research: { hub: 1.2 } } }, /research\.hub: 0~1/], [m => { m.rules = { research: { hubMax: 2 } } }, /research\.hubMax: 0~1/],
-    [air({ size: 0 }), /air\.size: 1 이상의 정수/], [air({ refill: 0.5 }), /air\.refill: 0 이상의 정수/], [air({ kill: 1.1 }), /air\.kill: 0~1/], [air({ killStep: 2 }), /air\.killStep: 0~1/],
+    [air({ size: 0 }), /air\.size: 1 이상의 정수/], [air({ refill: 0.5 }), /air\.refill: 0 이상의 정수/],
     [air({ kinds: { jet: { strike: 1 } } }), /air\.kinds\.jet: 바꿀 수 없는/], [air({ kinds: { low: { strike: 0 } } }), /air\.kinds\.low\.strike: 0보다 큰/], [air({ kinds: { low: { range: 0.5 } } }), /air\.kinds\.low\.range: 0 이상의 정수/],
     [air({ kinds: { low: { hidden: 2 } } }), /air\.kinds\.low\.hidden: 0이나 1/], [air({ kinds: { low: { name: '' } } }), /air\.kinds\.low\.name/],
-    [levels('air', { kinds: ['jet'] }), /air\.levels의 1단계 kinds: 모르는 편대 종류 "jet"/], [levels('air', { kinds: 'low' }), /1단계 kinds: 편대 종류의 목록/], [levels('air', { kinds: ['low', 'low'] }), /같은 종류를 두 번/], [levels('air', { flights: 0 }), /1단계 flights: 1 이상/],
+    [levels('air', { kinds: ['jet'] }), /air\.levels의 1단계 kinds: 모르는 편대 종류 "jet"/], [levels('air', { kinds: 'low' }), /1단계 kinds: 편대 종류의 목록/], [levels('air', { kinds: ['low', 'low'] }), /같은 종류를 두 번/], [levels('air', { flights: 0 }), /1단계 flights: 1 이상/], [levels('air', { score: 0 }), /1단계 score: 0보다 큰/],
     [levels('airdef', { block: { jet: 0.5 } }), /airdef\.levels의 1단계 block: 모르는 편대 종류 "jet"/], [levels('airdef', { block: { low: 1.5 } }), /1단계 block\.low: 0~1/], [levels('airdef', { block: 0.5 }), /1단계 block: \{/]
   ]) assert.match(look(change).errors.join('\n'), pattern)
+})
+
+test('공중전의 점수와 생존 기준을 받는다', () => {
+  const next = structuredClone(rules)
+  for (const key of ['kill', 'killStep']) delete next.air[key]
+  next.air.survive = 0.5
+  next.tech.air.levels.forEach((level, i) => { level.score = [3, 6, 10, 15][i] })
+  const look = air => checkMap({ ...structuredClone(field), rules: { air } }, next).errors
+  assert.deepEqual([look({}), look({ survive: 0 }), look({ kill: 0.5, killStep: 0.25 })], [[], [], []])
+  assert.match(look({ survive: 1.5 }).join(), /air\.survive: 0~1/)
 })
 
 test('맵은 규칙의 일부만 바꿀 수 있다', () => {

@@ -183,6 +183,7 @@
 | `highland` | 화력 | 고지에 있는 부대의 전투력 배수 |
 | `wings` | 공군 | 둘 수 있는 비행단 수. 0이면 산업이 허락하는 만큼 |
 | `flights` | 공군 | 비행단 하나의 정원. 편대 수로 적는다. 적지 않으면 1이다 |
+| `score` | 공군 | 공중전에서 비행기 한 대의 점수. 0보다 크게 적는다 |
 | `kinds` | 공군 | 띄울 수 있는 편대 종류의 목록. 적지 않으면 `air.kinds`에 처음 적힌 종류만 띄운다 |
 | `block` | 방공망 | 편대 종류마다 줄이는 피해의 비율. `{ "low": 0.75, "mid": 0.5 }`처럼 0~1로 적는다. 적지 않은 종류는 줄지 않는다 |
 | `afterFall` | 지휘 통신망 | 수도를 옮긴 뒤 통제하는 칸에 더하는 수 |
@@ -191,7 +192,7 @@
 
 배수는 0보다 큰 수로 적고, 칸과 비행단의 수는 0 이상의 정수로 적는다. 먼저 필요한 기술(`needs`)과 고지(`holdHighland`)는 1단계를 연구할 때만 본다.
 
-예전 규칙 `tech`의 `cost`와 `combat`의 `armor`, `artilleryOnHighland`, `airMax`, `carrier`는 `levels`로 옮겼다. 이 값을 바꾼 맵은 검사에서 옮길 곳을 알려 준다. 없어진 `ops`, `combat.airPerWing`, `air.intercept`, 단계의 `ops`, `support`, `strike`, `range`는 맵에 남아 있어도 읽지 않는다.
+예전 규칙 `tech`의 `cost`와 `combat`의 `armor`, `artilleryOnHighland`, `airMax`, `carrier`는 `levels`로 옮겼다. 이 값을 바꾼 맵은 검사에서 옮길 곳을 알려 준다. 없어진 `ops`, `combat.airPerWing`, `air.intercept`, `air.kill`, `air.killStep`, 단계의 `ops`, `support`, `strike`, `range`는 맵에 남아 있어도 읽지 않는다.
 
 ### 비행 편대 `rules.air`
 
@@ -199,8 +200,7 @@
 |---|---|
 | `size` | 한 편대의 비행기 수 |
 | `refill` | 비행단마다 한 턴에 채워지는 비행기 수 |
-| `kill` | 공군 단계가 같을 때의 격추율. 0~1 |
-| `killStep` | 공군이 한 단계 앞설 때마다 더하고, 뒤질 때마다 빼는 격추율. 0~1 |
+| `survive` | 공중전에서 이긴 쪽의 남은 점수가 한 대에 모자랄 때, 한 대 점수의 얼마 이상이면 살아남는지. 0~1 |
 | `kinds` | 편대의 종류. `low`(저고도), `mid`(중고도), `high`(고고도), `stealth`(스텔스) |
 
 종류마다 다음 값을 바꿀 수 있다. 바꿀 것만 적는다. 종류를 새로 만들 수는 없다.
@@ -218,6 +218,8 @@
 ```
 
 피해는 `air.strike × 종류의 strike × (1 - 방공망의 block) × 폭격한 비행기 수 ÷ size`를 반올림한 수이고, 적어도 1명이다.
+
+공중전은 비행기 수 × `score`를 합쳐 견준다. 작은 쪽은 모두 격추되고, 큰 쪽은 두 합계의 차이를 자기 `score`로 나눈 만큼 살아남는다. 계산하는 예는 [설계](DESIGN.md#공군)에 있다.
 
 ### 비행단 수
 
