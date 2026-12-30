@@ -73,10 +73,10 @@ test('AI는 밀리지 않거나 끊어도 소용없는 다리는 끊지 않는�
   assert.deepEqual(bridgeOrders(infantry, 'normal'), [], '보병은 다리가 없어도 건넌다')
 })
 
-test('AI끼리 한반도 시나리오를 두면 다리를 끊고, 라운드 제한으로만 끝나지 않는다', () => {
+test('AI끼리 두면 다리를 끊기도 하고, 라운드 제한으로만 끝나지 않는다', () => {
   let cut = 0
   const reasons = Array.from({ length: 6 }, (_, k) => {
-    const host = new Host({ map, rules, seats: ['normal', 'normal'], seed: k + 1, options: { scenario: true, first: k % 2 } })
+    const host = new Host({ map, rules, seats: ['normal', 'normal'], seed: k + 1, options: { scenario: k < 2, first: k % 2 } })
     host.join(0, ({ events = [] }) => { cut += events.filter(e => e.type === 'bridge' && !e.up).length })
     return finish(host).reason
   })

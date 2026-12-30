@@ -5,6 +5,7 @@ const ARROW = '\u00a0→\u00a0'
 /** 항목마다 [적지 않았을 때의 값, 바뀌기 전과 뒤로 만드는 말] */
 const from = (was, now, unit) => was === null ? `${now}${unit}` : `${was}${ARROW}${now}${unit}`
 const plus = (was, now, unit) => { const by = now - (was ?? 0); return `${by > 0 ? '+' : ''}${by}${unit}` }
+const NONE = [], KINDS = { low: '저고도', mid: '중고도', high: '고고도', stealth: '스텔스' }
 const items = {
   reach: [0, (was, now) => `내 땅에서 이동 ${plus(was, now, '칸')}`],
   power: [1, (was, now) => `지상 전투력 ${from(was, now, '배')}`],
@@ -12,6 +13,9 @@ const items = {
   sea: [1, (was, now) => `깊은 바다 전투력 ${from(was, now, '배')}`],
   wings: [0, (was, now) => `비행단 ${now ? from(was || null, now, '개') : was ? `${was}개${ARROW}산업만큼` : '산업만큼'}`],
   strike: [1, (was, now) => `폭격 피해 ${from(was, now, '배')}`],
+  flights: [0, (was, now) => `비행단마다 ${from(was, now, '편대')}`],
+  kinds: [NONE, (was, now) => now.filter(k => !was?.includes(k)).map(k => KINDS[k] ?? k).join(', ')],
+  block: [NONE, (_, now) => `방공 ${Object.entries(now).map(([k, v]) => `${KINDS[k] ?? k} ${Math.round(v * 100)}%`).join(', ')}`],
   range: [0, (was, now) => `거리 ${plus(was, now, '칸')}`],
   afterFall: [0, (was, now) => `수도를 옮긴 뒤 통제 ${plus(was, now, '칸')}`],
   free: [0, () => '수도를 잃거나 길이 끊겨도 모두 통제']

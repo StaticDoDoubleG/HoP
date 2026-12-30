@@ -87,7 +87,6 @@ test('규약을 어긴 맵은 이유와 함께 거절한다', () => {
     [m => { m.rules = { victory: { maxRounds: 0 } } }, /victory\.maxRounds: 1 이상의 정수/],
     [m => { m.rules = { tech: { air: { levels: [{ cost: 5, strike: 0 }] } } } }, /1단계 strike: 0보다 큰 수/],
     [m => { m.rules = { air: { strike: 0 } } }, /air\.strike: 0보다 크게/],
-    [m => { m.rules = { air: { intercept: 1.5 } } }, /air\.intercept: 0보다 크고 1 이하/],
     [m => { m.rules = { tech: { signals: { levels: [{ cost: 5, reach: 0.5 }] } } } }, /1단계 reach: 0 이상의 정수/],
     [m => { fly(m, 'home') }, /war 남: wings는/],
     [m => { fly(m, ['mars']) }, /wings에 없는 지역 "mars"/],
