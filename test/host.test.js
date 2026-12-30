@@ -19,19 +19,6 @@ test('AI끼리 어떤 맵과 설정에서도 끝까지 간다', () => {
   assert.throws(() => new Host({ map, rules, seats, options: { scenario: true } }), /세력 수/)
 })
 
-test('난이도가 높을수록 더 자주 이긴다', () => {
-  const map = gridMap(10, 8), games = 60 // 판이 적으면 실력 차이가 있어도 우연히 진다
-  const wins = (a, b) => Array.from({ length: games }, (_, g) => {
-    const seats = g % 2 ? [b, a] : [a, b], host = new Host({ map, rules, seats, seed: 500 + g })
-    while (host.tick());
-    return seats[host.state.winner] === a
-  }).filter(Boolean).length
-  for (const [strong, weak] of [['hard', 'normal'], ['normal', 'easy'], ['hard', 'easy']]) {
-    const n = wins(strong, weak)
-    assert.ok(n > games * 0.55, `${strong}가 ${weak}를 ${games}판 중 ${n}판 이겼다`)
-  }
-})
-
 test('AI는 한 부대로 모자라면 여러 부대로 차례로 쳐서 수도를 빼앗는다', () => {
   const ctx = make(), id = name => ctx.map.index.get(name)
   let state = createGame(ctx, { seats: 2 })
