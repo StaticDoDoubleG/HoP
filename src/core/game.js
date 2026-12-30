@@ -259,7 +259,7 @@ export function movable({ rules }, state, i) {
 }
 
 /** 샌드박스에서 한곳에 둘 수 있는 병력 */
-export const MAX_FILL = 999
+export const MAX_FILL = 99999
 
 /** 샌드박스에서 비행단을 놓거나 뺄 수 있는 곳: 내 지역과, 맵이 항모를 허용한 내 바다 */
 export function canWing(ctx, state, seat, i) {
@@ -932,7 +932,7 @@ const commands = {
   troops(ctx, state, seat, { region, troops }, events) {
     if (state.phase !== 'ops') return '지금은 병력을 바꿀 수 없습니다'
     if (!canFill(ctx, state, seat, region)) return '병력을 바꿀 수 없는 곳입니다'
-    if (!Number.isInteger(troops) || troops < 1 || troops > MAX_FILL) return `병력은 1명부터 ${MAX_FILL}명까지 정할 수 있습니다`
+    if (!Number.isInteger(troops) || troops < 1 || troops > MAX_FILL) return `병력은 1명부터 ${MAX_FILL.toLocaleString('ko-KR')}명까지 정할 수 있습니다`
     state.troops[region] = troops
     state.cleared[region] = false
     if (state.owner[region] === seat) stir(state, region)

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { NEUTRAL, apply, bestStrike, blockOf, bridgeError, canWing, clash, commanded, createGame, effect, entryError, flightCap, fuelOf, holdings, income, joiners, jointPlan, kindsOf, level, marchPlan, missilePlan, movable, moveReach, perk, researchError, shellPlan, shellers, sorties, strength, strikePlan, strikers, techCost, wingAt, wingCap } from '../src/core/game.js'
+import { MAX_FILL, NEUTRAL, apply, bestStrike, blockOf, bridgeError, canWing, clash, commanded, createGame, effect, entryError, flightCap, fuelOf, holdings, income, joiners, jointPlan, kindsOf, level, marchPlan, missilePlan, movable, moveReach, perk, researchError, shellPlan, shellers, sorties, strength, strikePlan, strikers, techCost, wingAt, wingCap } from '../src/core/game.js'
 import { startTech } from '../src/core/map.js'
 import { loadMap } from '../tools/load.js'
 import { field, make } from './fixture.js'
@@ -832,7 +832,7 @@ test('샌드박스 자리는 충원, 움직임, 연구, 통제에 제한이 없�
   assert.equal(s.bridges[0].up, true)
   for (const tech of ['fleet', 'network', 'air']) run({ type: 'research', tech }) // 선행 기술과 고지가 없어도 된다
   assert.deepEqual([s.phase, s.seats[0].points >= 0, s.troops[id('base')]], ['ops', true, 1])
-  for (const troops of [0, 1.5, 1000]) assert.match(apply(ctx, s, 0, { type: 'troops', region: id('home'), troops }).error, /999/)
+  for (const troops of [0, 1.5, 100000]) assert.match(apply(ctx, s, 0, { type: 'troops', region: id('home'), troops }).error, /1명부터 99,999명까지/)
   for (const region of [undefined, -1, 99, id('home')]) assert.ok(apply(ctx, s, 0, { type: 'take', region }).error)
   run({ type: 'take', region: id('base') })
   assert.deepEqual([s.phase, s.winner, s.reason], ['over', 0, 'last'])
@@ -853,6 +853,24 @@ test('샌드박스는 땅을 많이 차지하거나 라운드가 다 되어도 �
   assert.deepEqual([s.phase, s.turn, s.round > ctx.rules.victory.maxRounds], ['ops', 0, true])
   const plain = make(), p = createGame(plain, { seats: 2 })
   assert.equal(p.options.sandbox, null)
+})
+
+test('병력이 99,999명이어도 미리 본 결과와 실제가 같고 어긋나지 않는다', () => {
+  const c = make({ sandbox: 0 }), big = MAX_FILL, land = { home: [0, big], port: [0, big], town: [1, big], plain: [NEUTRAL, big] }
+  const s = { ...skilled(land, { signals: 2, artillery: 4, armor: 1, air: 4 }, { armor: 1 }), options: c.options }
+  s.seats[1].capital = id('town')
+  s.seats[0].wings = [wing('home')]
+  for (const n of ['home', 'port']) s.troops[id(n)] = 1
+  let now = s
+  for (const n of ['home', 'port']) now = run(now, { type: 'troops', region: id(n), troops: big }, 0, c)
+  // 전력이 1.25 대 1.875라 한 부대로는 지고, 둘이 합치면 방어 배율이 빠져 이긴다.
+  assert.deepEqual(plan(now, ['home', 'town'], big - 1, c).steps[0].lost, [99998, 66665])
+  const from = ['home', 'port'].map(n => ({ at: id(n), troops: big - 1 })), joint = jointPlan(c, now, 0, id('town'), from)
+  assert.deepEqual([joint.win, joint.lost, joint.stay], [true, [124999, 99999], 74997])
+  assert.equal(run(now, { type: 'joint', to: id('town'), from }, 0, c).troops[id('town')], joint.stay)
+  assert.deepEqual(plan(now, ['home', 'plain'], big - 1, c).steps.map(x => [x.win, x.lost, x.stay]), [[true, [96000, big], 3998]])
+  assert.equal(shellPlan(c, now, 0, id('home'), id('town')).hit.lost, 29999)
+  assert.deepEqual([bomb(now, 'low', 'home', 'town', c).hits[0], missilePlan(c, now, 0, id('town')).hit].map(x => [x.lost, x.left]), [[6, big - 6], [5, big - 5]], '폭격과 미사일은 병력 수와 상관없다')
 })
 
 test('땅을 모두 잃어야 탈락한다', () => {
