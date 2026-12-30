@@ -86,6 +86,8 @@ test('규약을 어긴 맵은 이유와 함께 거절한다', () => {
     [m => { m.rules = { march: { reach: 1.5 } } }, /march\.reach: 1 이상의 정수/],
     [m => { m.rules = { victory: { maxRounds: 0 } } }, /victory\.maxRounds: 1 이상의 정수/],
     [m => { m.rules = { tech: { air: { levels: [{ cost: 5, strike: 0 }] } } } }, /1단계 strike: 0보다 큰 수/],
+    [m => { m.rules = { air: { strike: 0 } } }, /air\.strike: 0보다 크게/],
+    [m => { m.rules = { air: { intercept: 1.5 } } }, /air\.intercept: 0보다 크고 1 이하/],
     [m => { m.rules = { tech: { signals: { levels: [{ cost: 5, reach: 0.5 }] } } } }, /1단계 reach: 0 이상의 정수/],
     [m => { fly(m, 'home') }, /war 남: wings는/],
     [m => { fly(m, ['mars']) }, /wings에 없는 지역 "mars"/],
@@ -162,7 +164,7 @@ test('모르는 항목은 오타일 수 있으니 주의를 준다', () => {
 
 test('기술이 쓰지 않는 효과를 적으면 어디인지 주의를 준다', () => {
   const unused = change => { const { errors, warnings } = broken(change); assert.deepEqual(errors, []); return warnings.filter(w => w.includes('쓰이지')) }
-  const signals = { tech: { signals: { levels: [{ cost: 5, note: '설명' }, { cost: 5, ops: 1, power: 2 }] } } }
+  const signals = { tech: { signals: { levels: [{ cost: 5, note: '설명' }, { cost: 5, reach: 1, power: 2 }] } } }
   assert.deepEqual(unused(m => { m.rules = signals }), ['맵 rules: 통신 2단계의 "power" 효과는 쓰이지 않습니다'])
   assert.deepEqual(unused(m => { m.scenarios[0].rules = signals }), ['시나리오 war rules: 통신 2단계의 "power" 효과는 쓰이지 않습니다'])
   // 기본 규칙의 단계를 그대로 적으면 주의가 없다.
@@ -179,19 +181,16 @@ test('비행단을 처음부터 기지에 둔다', () => {
   assert.match(notes({ industryPerWing: 1, maxWings: 2 }).join(), /air\.maxWings는 2입니다/)
 })
 
-test('공군 작전 규칙이 든 규칙 파일도 받고, 없앤 규칙은 예전 맵에서 버린다', () => {
-  const next = structuredClone(rules)
-  delete next.ops
-  delete next.combat.airPerWing
-  Object.assign(next.air, { strike: 4, intercept: 0.5 })
-  next.tech.air.levels = [{ cost: 14, wings: 3, strike: 1 }]
-  next.tech.signals.levels = [{ cost: 6 }, { cost: 10, reach: 1 }]
-  const look = change => checkMap({ ...structuredClone(field), rules: change }, next).errors
-  assert.deepEqual(look({ ops: { max: 5 }, combat: { airPerWing: 0.3, defense: 1.3 }, march: { reach: 4 } }), [])
-  assert.deepEqual(mergeRules(next, { ops: { max: 5 }, combat: { airPerWing: 0.3, defense: 1.3 } }).combat, { ...next.combat, defense: 1.3 })
-  assert.match(look({ air: { strike: 0 } }).join(), /air\.strike: 0보다 크게/)
-  assert.match(look({ air: { intercept: 1.5 } }).join(), /air\.intercept: 0보다 크고 1 이하/)
-  assert.match(look({ opz: 1 }).join(), /opz: 바꿀 수 없는/)
+test('없앤 규칙이 남은 예전 맵은 그 값만 버리고 연다', () => {
+  const old = { ops: { max: 5 }, combat: { airPerWing: 0.3, defense: 1.3 }, tech: { signals: { levels: [{ cost: 6 }, { cost: 10, ops: 1 }] }, air: { levels: [{ cost: 14, wings: 3, support: 2 }] } } }
+  for (const put of [m => { m.rules = old }, m => { m.scenarios[0].rules = old }]) {
+    const { errors, warnings } = broken(put)
+    assert.deepEqual([errors, warnings.filter(w => w.includes('rules'))], [[], []])
+  }
+  const merged = mergeRules(rules, old)
+  assert.deepEqual([merged.ops, merged.combat, merged.tech.signals.levels, merged.tech.air.levels], [undefined, { ...rules.combat, defense: 1.3 }, [{ cost: 6 }, { cost: 10 }], [{ cost: 14, wings: 3 }]])
+  assert.equal(old.tech.air.levels[0].support, 2, '맵은 그대로다')
+  assert.throws(() => mergeRules(rules, { opz: 1 }), /opz: 바꿀 수 없는/)
 })
 
 test('맵은 규칙의 일부만 바꿀 수 있다', () => {
