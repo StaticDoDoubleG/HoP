@@ -234,7 +234,7 @@ const steps = rules.tech.fleet ? rules : (() => {
 
 test('단계의 기능과 이름을 받고, 틀린 곳을 알려 준다', () => {
   assert.equal(Object.keys(PERKS).length, 20)
-  for (const { name, text } of Object.values(PERKS)) assert.ok(name && /니다$/.test(text) && !text.includes('\n'))
+  for (const { name, text } of Object.values(PERKS)) assert.ok(name && /니다$/.test(text) && `${name}: ${text}`.length <= 26, name)
   const look = change => { const map = structuredClone(field); map.rules = change; return checkMap(map, steps) }, levels = level => ({ tech: { armor: { levels: [{ cost: 5, ...level }] } } })
   assert.deepEqual(look(levels({ name: '전차', perks: ['carrier', 'mech'], reach: 1 })).errors, [])
   for (const [change, pattern] of [

@@ -13,28 +13,28 @@ const NAVY = ['submarine', 'carrier']
 /** 세력색. 시나리오에 적혀 있지 않으면 이 순서대로 쓴다. */
 export const COLORS = ['blue', 'red', 'yellow', 'green', 'purple', 'teal']
 
-/** 연구 단계가 여는 기능. 단계의 perks에 이 이름으로 적는다. 이름과 설명은 화면에 그대로 나온다. */
+/** 연구 단계가 여는 기능. 단계의 perks에 이 이름으로 적는다. 이름과 설명은 화면에 그대로 나오므로, 휴대폰에서도 짧게 보이도록 둘을 합쳐 25자 안팎으로 적는다. */
 export const PERKS = {
-  highland: { name: '고지 점령', text: '고지와 고개를 차지합니다' },
+  highland: { name: '고지 점령', text: '고지와 고개를 점령합니다' },
   joint: { name: '합동 공격', text: '맞닿은 부대가 함께 칩니다' },
-  follow: { name: '이동 뒤 진격', text: '내 땅에서 1칸 옮긴 뒤 바로 진격합니다' },
-  jamming: { name: '전자전', text: '폭격하거나 미사일을 쏠 때 상대 방공망을 한 단계 낮춥니다' },
-  shell: { name: '자주포 포격', text: '움직이지 않은 부대가 맞닿은 땅을 포격합니다' },
+  follow: { name: '이동 뒤 진격', text: '1칸 옮긴 부대도 진격합니다' },
+  jamming: { name: '전자전', text: '상대 방공망을 한 단계 낮춥니다' },
+  shell: { name: '자주포 포격', text: '맞닿은 땅을 포격합니다' },
   rocket: { name: '다연장로켓', text: '포격이 2칸까지 닿습니다' },
-  missile: { name: '전술 미사일', text: '한 턴에 한 번 먼 땅 한 곳을 칩니다' },
-  mech: { name: '기계화 보병', text: '공군이 비운 곳을 지날 때 병력을 절반만 남깁니다' },
-  ford: { name: '도하', text: '다리가 끊긴 강도 기갑이 함께 건넙니다' },
-  encircle: { name: '포위 섬멸', text: '내 땅에 둘러싸인 상대는 방어 이점을 잃습니다' },
-  landing: { name: '상륙함', text: '바다를 건널 때 기갑이 함께 갑니다' },
-  broadside: { name: '함포 사격', text: '움직이지 않은 함대가 맞닿은 해안을 포격합니다' },
-  aegis: { name: '이지스 방공', text: '함대가 있는 바다와 그 해안의 방공망을 한 단계 높입니다' },
-  carrier: { name: '항모', text: '깊은 바다에 나가고, 함대에 비행단을 둡니다' },
-  bunker: { name: '지하 지휘소', text: '수도와 임시 수도는 폭격, 포격, 미사일을 맞아도 1명이 남습니다' },
+  missile: { name: '전술 미사일', text: '한 턴에 한 번 먼 곳을 칩니다' },
+  mech: { name: '기계화 보병', text: '비운 곳에 병력을 덜 남깁니다' },
+  ford: { name: '도하', text: '다리 없는 강도 기갑이 건넙니다' },
+  encircle: { name: '포위 섬멸', text: '포위한 상대의 방어력을 낮춥니다' },
+  landing: { name: '상륙함', text: '상륙할 때 기갑이 함께 갑니다' },
+  broadside: { name: '함포 사격', text: '함대가 해안을 포격합니다' },
+  aegis: { name: '이지스 방공', text: '함대 둘레의 방공망을 높입니다' },
+  carrier: { name: '항모', text: '깊은 바다에 비행단을 둡니다' },
+  bunker: { name: '지하 지휘소', text: '수도의 마지막 1명을 지킵니다' },
   repair: { name: '빠른 복구', text: '다리를 1턴 만에 잇습니다' },
-  entrench: { name: '방어 진지', text: '한 턴 동안 병력이 드나들지 않은 곳의 방어력이 오릅니다' },
-  tunnel: { name: '갱도', text: '고지는 폭격, 포격, 미사일을 맞아도 1명이 남습니다' },
-  forward: { name: '전방 충원', text: '충원 병력을 남겨 두었다가 이번 턴에 점령한 곳에도 배치합니다' },
-  reserve: { name: '항공유 비축', text: '비행기가 더 빨리 채워지고, 항공유가 모자란 세력도 편대를 더 띄웁니다' }
+  entrench: { name: '방어 진지', text: '머무른 부대의 방어력을 높입니다' },
+  tunnel: { name: '갱도', text: '고지의 마지막 1명을 지킵니다' },
+  forward: { name: '전방 충원', text: '새로 점령한 곳에도 배치합니다' },
+  reserve: { name: '항공유 비축', text: '비행기를 더 빨리 채웁니다' }
 }
 
 /** 적을 수 있는 항목. note는 어디에나 적을 수 있다. */
