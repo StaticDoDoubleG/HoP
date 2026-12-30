@@ -12,7 +12,7 @@ const finish = host => { let n = 0; while (host.tick()) assert.ok(++n < 50000, '
 
 test('AI끼리 어떤 맵과 설정에서도 끝까지 간다', () => {
   const seats = ['easy', 'normal', 'hard']
-  for (const [m, games] of [[map, 1], [field, 3], [gridMap(6, 5), 3], [gridMap(10, 8), 3]]) for (const options of [{}, { tech: false }, { air: false }, { tech: false, air: false }]) {
+  for (const [m, games] of [[map, 1], [field, 3], [gridMap(6, 5), 3], [gridMap(10, 8), 3], [{ ...gridMap(8, 6), rules: { start: { neutralTroops: 0 } } }, 3]]) for (const options of [{}, { tech: false }, { air: false }, { tech: false, air: false }]) {
     for (let seed = 1; seed <= games; seed++) assert.equal(finish(new Host({ map: m, rules, seats, seed, options })).phase, 'over')
   }
   assert.equal(finish(new Host({ map, rules, seats: ['hard', 'normal'], options: { scenario: true } })).phase, 'over')
