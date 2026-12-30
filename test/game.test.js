@@ -340,3 +340,18 @@ test('한반도 시나리오는 두 세력이 모든 땅을 나눠 갖고, 떨�
   assert.ok(c.map.land.every(i => s.owner[i] !== NEUTRAL))
   for (const seat of [0, 1]) assert.equal(commanded(c, s, seat).size, holdings(s, seat).length)
 })
+
+test('한반도 시나리오의 충원은 가진 병력에 비해 적고, 땅과 곡창이 많을수록 늘어난다', () => {
+  const c = make({ scenario: '1950-06' }, loadMap()), s = createGame(c), { nodes, land } = c.map
+  // 도를 모두 차지한 보너스를 빼고 땅과 곡창만 본다.
+  const flat = { ...c, rules: { ...c.rules, recruit: { ...c.rules.recruit, zoneTiers: [] } } }
+  for (const seat of [0, 1]) {
+    const troops = holdings(s, seat).reduce((n, i) => n + s.troops[i], 0), before = income(c, s, seat).troops
+    assert.ok(before > c.rules.recruit.min && before < troops * 0.12, `${seat}번: 병력 ${troops}, 충원 ${before}`)
+    const rest = land.filter(i => s.owner[i] !== seat && i !== s.seats[1 - seat].capital).sort((a, b) => nodes[a].grain - nodes[b].grain)
+    const taking = list => { const t = structuredClone(s); for (const i of list) { t.owner[i] = seat; t.loose[i] = false } return income(flat, t, seat).troops }
+    // 떨어진 땅은 충원에 들지 않는다. 길이 이어지게, 상대 땅에서 스무 곳만 빼고 모두 차지한 경우끼리 견준다.
+    const poor = taking(rest.slice(0, -20)), rich = taking(rest.slice(20)) // 곡창이 많은 스무 곳을 뺀 쪽, 적은 스무 곳을 뺀 쪽
+    assert.ok(before < poor && poor + 1 < rich, `${seat}번: ${before} < ${poor} < ${rich}`)
+  }
+})

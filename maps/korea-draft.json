@@ -1,7 +1,7 @@
 {
   "format": "hop-map/2",
   "id": "korea-draft",
-  "rev": 4,
+  "rev": 5,
   "name": "한반도",
   "note": "regions, links, bridges는 tools/korea-map.py가 실제 자료로 만들고 나머지는 손으로 적는다. 가중치의 근거는 docs/KOREA_WEIGHTS.md.",
   "rules": {
@@ -599,15 +599,15 @@
       "name": "1950년 6월",
       "note": "38선은 시군 경계에 맞췄습니다. 병력과 기술은 게임에 맞춘 값이며 실제 전력이 아닙니다.",
       "rules": {
-        "victory": { "share": 0.7, "maxRounds": 30 },
-        "recruit": { "firstRound": 0, "min": 3, "perRegion": 0.05, "perGrain": 0.06 },
+        "victory": { "share": 0.62, "maxRounds": 30 },
+        "recruit": { "firstRound": 0, "min": 3, "perRegion": 0.03, "perGrain": 0.035 },
         "research": { "perIndustry": 0.008 },
         "ops": { "max": 4 },
         "march": { "reach": 3, "garrison": 3 }
       },
       "factions": [
         {
-          "name": "북한", "color": "red", "capital": "pyongyang", "standby": "kanggye", "tech": ["artillery", "armor"], "ban": ["network", "carrier"],
+          "name": "북한", "color": "red", "capital": "pyongyang", "standby": "kanggye", "tech": ["artillery", "armor"], "ban": ["carrier"],
           "holds": {
             "yeoncheon": 18, "kumchon": 13, "cheorwon": 13, "hwacheon": 11, "pyongyang": 11, "jangphung": 9, "inje": 9, "pyoksong": 8,
             "yangyang": 8, "sukchon": 7, "sinuiju": 5, "hoeryong": 5, "wonsan": 4, "kangnam": 3, "kangdong": 3, "anbyon": 3,
@@ -635,7 +635,7 @@
           }
         },
         {
-          "name": "남한", "color": "blue", "capital": "seoul-n", "standby": "daejeon", "tech": ["signals", "artillery"], "ban": ["network"], "points": 5,
+          "name": "남한", "color": "blue", "capital": "seoul-n", "standby": "daejeon", "tech": ["signals", "artillery"], "points": 5,
           "holds": {
             "seoul-n": 24, "kaesong": 11, "chuncheon": 11, "daegu": 11, "busan": 11, "dongducheon": 9, "gangneung": 9, "paju": 8,
             "uijeongbu": 8, "wonju": 8, "daejeon": 8, "gwangju": 8, "ongjin": 7, "pocheon": 7, "cheongju": 7, "jeonju": 7,
