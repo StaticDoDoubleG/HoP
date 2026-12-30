@@ -41,7 +41,17 @@
 
 비행단 하나에 필요한 산업(`air.industryPerWing`)은 65다. 산업 등급의 합은 휴전선을 기준으로 남한 561, 북한 325이므로, 남한 땅을 모두 차지하고 공군을 마지막 단계까지 연구하면 9개가 된다. 우리 공군의 전투비행단 수(광주 1, 원주 8, 수원 10, 대구 11, 예천 16, 청주 17, 강릉 18, 충주 19, 서산 20)에 맞춘 값이다. 군산의 38은 비행단이 아니라 전투비행전대라서 세지 않았다. 산업 등급을 고치면 이 값도 다시 정한다.
 
-전투비행단 목록의 출처는 영문 위키백과 [Republic of Korea Air Force](https://en.wikipedia.org/wiki/Republic_of_Korea_Air_Force)다. 작업 환경에서 원문을 열지 못해 검색 결과로만 맞춰 봤고, 공군 공식 자료로는 확인하지 못했다.
+'현대 한국' 시나리오에서는 다음 기지에 비행단을 두고 시작한다.
+
+| 세력 | 기지 | 근거 |
+|---|---|---|
+| 남한 9곳 | 광주, 원주, 수원, 대구, 예천, 청주, 강릉, 충주, 서산 | 위의 전투비행단 |
+| 북한 3곳 | 순천, 북창, 황주 | 전투기 기지 가운데 3곳. 공군 1단계라 3곳까지 둘 수 있다 |
+
+- **남한**: 영문 위키백과 [Republic of Korea Air Force](https://en.wikipedia.org/wiki/Republic_of_Korea_Air_Force). 작업 환경에서 원문을 열지 못해 검색 결과로만 맞춰 봤고, 공군 공식 자료로는 확인하지 못했다.
+- **순천, 북창**: 순천은 MiG-29와 Su-25, 북창은 MiG-23과 MiG-29를 두는 기지다. ([38 North, 2024년 4월](https://38north.org/2024/04/pukchang-military-airfield-modernization-making-progress), [38 North, 2023년 3월](https://www.38north.org/2023/03/sunchon-airfield-renovations-nearing-completion))
+- **황주**: 전투기 연대가 있다고 전한 것은 2013년 자료다. 지금도 그런지는 확인하지 못했다. ([The Aviationist](https://theaviationist.com/2013/04/02/north-korea-map))
+- 북한 자료도 원문을 열지 못하고 검색 결과의 요약으로 확인했다.
 
 ## 구획
 
