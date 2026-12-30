@@ -1,16 +1,36 @@
 # HoP
 
-지역과 환경의 특성이 전황을 바꾸는 턴제 점령 전략 게임. 컴퓨터 세력과 겨루는 단독 모드를 해볼 수 있고, 온라인 모드는 아직 없다.
+지역의 특성이 전황을 바꾸는 턴제 점령 게임입니다. 한반도 시군 341곳에서 컴퓨터 세력과 겨루는 단독 모드를 할 수 있고, 온라인 모드는 아직 없습니다.
 
-- [설계 문서](docs/DESIGN.md): 넣을 것과 뺄 것, 한 턴의 흐름, 구조, 화면 기준, 정해야 할 것
-- [맵 규약](docs/MAP_FORMAT.md): 맵 제작자가 정하는 것과 쓰는 법
-- [한반도 맵의 가중치](docs/KOREA_WEIGHTS.md): 시도별 등급과 근거
+## 실행
 
-Node 20.11 이상이면 설치할 것 없이 실행된다. 게임을 하려면 아래를 실행하고 http://localhost:5173 을 연다.
+Node 20.11 이상이 필요합니다. 따로 설치할 것은 없습니다.
 
 ```bash
 npm start
 ```
+
+http://localhost:5173 을 열면 됩니다.
+
+## 문서
+
+- [설계](docs/DESIGN.md): 규칙, 구조, 화면, 앞으로 정할 것
+- [맵 규약](docs/MAP_FORMAT.md): 맵 만드는 법
+- [한반도 맵의 가중치](docs/KOREA_WEIGHTS.md): 시도별 등급과 근거
+
+## 폴더
+
+| 폴더 | 내용 |
+|---|---|
+| `maps/` | 맵과 경계 파일. `korea-draft`가 첫 검증용 맵입니다 |
+| `rules/` | 규칙의 기본 숫자. 맵마다 필요한 것만 바꿔 씁니다 |
+| `src/core/` | 규칙 엔진 |
+| `src/ai/` | 컴퓨터 세력 |
+| `src/host/` | 한 판을 진행하는 부분. 단독과 온라인이 함께 씁니다 |
+| `web/` | 화면 |
+| `tools/` | 맵 검사, 자동 대전, 한반도 지도 만들기 |
+
+## 검사
 
 ```bash
 npm test
@@ -20,22 +40,15 @@ npm test
 npm run check-map -- korea-draft
 ```
 
+자동 대전은 맵, 판 수, 난이도 순서로 적습니다. `--no-tech`, `--no-air`, `--scenario`로 시작 설정을 바꿀 수 있습니다.
+
 ```bash
-npm run sim -- korea-draft 200 hard,easy,normal,normal,easy
+npm run sim -- korea-draft 50 hard,easy,normal,normal,easy
 ```
 
-`--no-tech`, `--no-air`, `--scenario`를 붙이면 시작 전 설정을 바꿔 돌린다.
+## 자료와 글꼴
 
-| 폴더 | 내용 |
-|---|---|
-| `maps/` | 맵 데이터. `korea-draft`는 첫 검증용 맵이다 |
-| `rules/` | 규칙 숫자. 밸런스는 여기만 고친다 |
-| `src/core/` | 규칙 엔진. 화면과 네트워크를 모른다 |
-| `src/ai/` | 컴퓨터 세력 |
-| `src/host/` | 한 판의 진행자. 단독과 온라인이 함께 쓴다 |
-| `web/` | 단독 모드 화면. `index.html`에서 시작한다 |
-| `tools/` | 맵 검사, 자동 대전, 색과 경계 파일 만들기 |
-
-## 자료의 출처
-
-지도 경계(`maps/korea-draft.shape.json`)는 © OpenStreetMap contributors, Overture Maps Foundation의 자료이며 [ODbL](https://opendatacommons.org/licenses/odbl/)을 따른다.
+- 지도: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, [Overture Maps Foundation](https://overturemaps.org) ([ODbL](https://opendatacommons.org/licenses/odbl/)). 북한의 시군 경계는 FAO GAUL 2024([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). `maps/korea-draft.shape.json`에는 ODbL이 적용됩니다.
+- 글꼴: Google Sans Flex, Noto Sans KR ([SIL OFL 1.1](https://openfontlicense.org)). 전문은 `web/fonts/`의 각 폴더에 있습니다.
+- 아이콘: Material Symbols (Apache 2.0)
+- 화면의 배색과 규격은 [Directive](https://nveloper.github.io/Directive/)를 참고했습니다.
