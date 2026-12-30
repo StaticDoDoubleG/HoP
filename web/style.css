@@ -19,7 +19,7 @@ body {
 }
 ul, ol { padding: 0; list-style: none }
 fieldset { border: 0; padding: 0; min-width: 0 }
-button, input { font: inherit; color: inherit }
+button, input, select, textarea { font: inherit; color: inherit }
 button { border: 0; padding: 0; background: none; cursor: pointer }
 b { font-weight: 500 }
 .icon { width: 24px; height: 24px; fill: currentColor; flex-shrink: 0; display: block }
@@ -51,6 +51,14 @@ body { display: grid; grid-template-columns: 360px minmax(0, 1fr) }
 #bar h1 { flex: 1; font: 400 22px/28px inherit; font-family: inherit; font-size: 22px; font-weight: 400 }
 #quit { margin-left: -12px }
 #fit { display: none }
+#maps { max-width: 60% }
+#maps-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#tabs { margin: 0 24px 16px; flex-shrink: 0 }
+/* 이름 길이가 서로 달라 칸 너비를 글자에 맞춘다 */
+#tabs label { flex: 1 1 auto; padding: 0 }
+#tabs span { padding: 0 8px }
+#tabs .group::before { content: none }
+#tabs :checked + span { background: var(--surface) }
 
 #seats { padding: 0 12px; display: flex; flex-direction: column; flex-shrink: 0; position: relative; font-weight: 500; color: var(--on-surface-variant) }
 #seats li { height: 40px; padding: 0 12px; border-radius: var(--r-m); display: flex; align-items: center; gap: 12px; transition: background-color var(--m-slow), color var(--m-slow) }
@@ -61,7 +69,8 @@ body { display: grid; grid-template-columns: 360px minmax(0, 1fr) }
 #seats .out { opacity: .5 }
 
 #panel { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 24px calc(24px + env(safe-area-inset-bottom)) }
-body[data-screen=setup] #panel, body[data-panel] #panel { justify-content: flex-start }
+body[data-screen=setup] #panel, body[data-screen=maps] #panel, body[data-screen=edit] #panel, body[data-panel] #panel { justify-content: flex-start }
+body[data-screen=edit] #content, body[data-screen=maps] #content { flex: 1 }
 #content { min-height: 0; overflow-y: auto; scrollbar-width: none; margin: 0 -24px; padding: 8px 24px 0 }
 #content::-webkit-scrollbar { display: none }
 #content > * + * { margin-top: 16px }
@@ -97,11 +106,48 @@ legend { padding: 0; margin-bottom: 8px; font-weight: 500; color: var(--on-surfa
 .group span { display: grid; place-items: center; border-radius: var(--r-full); font-weight: 500; color: var(--on-surface-variant) }
 .group :checked + span { color: var(--on-surface) }
 .group :focus-visible + span { outline: 2px solid var(--primary); outline-offset: 2px }
-#color .group { background: none; padding: 0; justify-content: space-between }
-#color .group::before { display: none }
-#color label { flex: 0 0 var(--tap) }
-#color .group span { background: var(--seat); border: 4px solid var(--surface-container); box-shadow: 0 0 0 2px transparent; width: var(--tap); height: var(--tap); transition: box-shadow var(--m-fast) }
-#color :checked + span { box-shadow: 0 0 0 2px var(--on-surface) }
+:is(#color .group, .colors) { background: none; padding: 0; justify-content: space-between }
+:is(#color .group, .colors)::before { display: none }
+:is(#color, .colors) label { flex: 0 0 var(--tap) }
+:is(#color .group, .colors) span { background: var(--seat); border: 4px solid var(--surface-container); box-shadow: 0 0 0 2px transparent; width: var(--tap); height: var(--tap); transition: box-shadow var(--m-fast) }
+:is(#color, .colors) :checked + span { box-shadow: 0 0 0 2px var(--on-surface) }
+
+/* 입력칸과 목록 */
+#form { display: flex; flex-direction: column; gap: 8px }
+.field { display: grid; grid-template-columns: minmax(56px, auto) minmax(0, 1fr); align-items: center; gap: 16px; min-height: var(--tap) }
+.field:has(> .group:first-child) { grid-template-columns: minmax(0, 1fr) }
+.field:has(> input[type=number]) { grid-template-columns: minmax(0, 1fr) 112px }
+.field > span:first-child { color: var(--on-surface-variant) }
+.field.tall { align-items: start }
+.field.tall > span:first-child { padding-top: 10px }
+input[type=text], input[type=number], select, textarea { appearance: none; width: 100%; height: var(--tap); padding: 0 12px; border: 1px solid var(--outline); border-radius: var(--r-s); background: var(--surface); transition: border-color var(--m-fast), box-shadow var(--m-fast) }
+input[type=number] { text-align: right; font-variant-numeric: tabular-nums; appearance: textfield }
+input[type=number]::-webkit-inner-spin-button { display: none }
+textarea { height: auto; padding: 9px 12px; resize: none; display: block; field-sizing: content; max-height: 160px }
+input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1 }
+:is(input[type=text], input[type=number], select, textarea):focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) }
+.select { position: relative; display: block }
+.select select { padding-right: 36px; text-overflow: ellipsis; cursor: pointer }
+.select .icon { position: absolute; right: 10px; top: 50%; width: 18px; height: 18px; margin-top: -9px; rotate: 90deg; pointer-events: none; color: var(--on-surface-variant) }
+h3 { margin: 8px 0; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--on-surface-variant) }
+.chips { display: flex; flex-wrap: wrap; gap: 8px }
+[data-f=acts] { margin-top: 8px }
+.group[data-none]::before { opacity: 0 }
+.rows { margin: 0 -12px }
+.rows button { width: 100%; min-height: 48px; padding: 6px 12px; border-radius: var(--r-m); display: flex; align-items: center; gap: 12px; text-align: left }
+.rows button > span { flex: 1; min-width: 0 }
+.rows b { display: block; font-size: 16px; line-height: 24px; font-weight: 400 }
+.rows small { display: block; font-size: 14px; color: var(--on-surface-variant) }
+.rows em, .legend em { font-style: normal; color: var(--on-surface-variant); font-variant-numeric: tabular-nums; white-space: nowrap }
+.rows em .icon { width: 20px; height: 20px }
+.rows [aria-pressed=true] { background-color: var(--secondary-container); color: var(--on-secondary-container) }
+.rows [aria-pressed=true] :is(small, em) { color: inherit }
+.dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0 }
+.legend li { display: flex; align-items: center; gap: 12px; min-height: 40px }
+.legend span { flex: 1 }
+.line { width: 20px; height: 0; border-top: 4px solid; border-radius: 2px }
+.line.dash { border-top-style: dotted }
+#form p { color: var(--on-surface-variant) }
 
 /* 병력 */
 #amount { display: grid; grid-template-columns: var(--tap) 1fr var(--tap); align-items: center; column-gap: 8px }
@@ -115,6 +161,7 @@ input[type=range]:disabled { opacity: .38 }
 
 /* 고른 곳에서 할 수 있는 일 */
 #chips { display: flex; flex-wrap: wrap; gap: 8px }
+.chip.plain { padding: 0 12px }
 .chip { height: 32px; padding: 0 12px 0 8px; gap: 8px; display: flex; align-items: center; border: 1px solid var(--outline-variant); border-radius: var(--r-full); font-weight: 500; color: var(--on-surface) }
 .chip .icon { width: 18px; height: 18px; color: var(--on-surface-variant) }
 .chip[aria-pressed=true] { background-color: var(--secondary-container); border-color: transparent; color: var(--on-secondary-container) }
@@ -155,7 +202,7 @@ input[type=range]:disabled { opacity: .38 }
 }
 
 /* ── 좁은 화면: 위에 세력 탭, 아래에 시트 ──────────────── */
-@media (pointer: coarse) { :root { --tap: 48px } .chip { height: 40px; padding: 0 16px 0 12px } }
+@media (pointer: coarse) { :root { --tap: 48px } .chip { height: 40px; padding: 0 16px 0 12px } .chip.plain { padding: 0 16px } :is(input[type=text], input[type=number], select, textarea) { font-size: 16px } textarea { padding: 13px 12px } .field.tall > span:first-child { padding-top: 14px } }
 @media (max-width: 860px) and (max-aspect-ratio: 1) {
   body, #side { display: block; height: auto }
   #board { position: fixed; inset: calc(64px + env(safe-area-inset-top)) 0 0; margin: 0; border-radius: 0 }
@@ -165,7 +212,9 @@ input[type=range]:disabled { opacity: .38 }
   #fit { display: grid }
   #zoom { display: none }
 
-  body[data-screen=game] #board { top: calc(112px + env(safe-area-inset-top)) }
+  body[data-screen=game] #board, body[data-screen=edit] #board { top: calc(112px + env(safe-area-inset-top)) }
+  #tabs { position: fixed; inset: calc(64px + env(safe-area-inset-top)) 0 auto; margin: 0; height: 48px; padding: 0 16px; background: var(--surface-container) }
+  #tabs .group { height: 40px }
   #seats { position: fixed; inset: calc(64px + env(safe-area-inset-top)) 0 auto; height: 48px; padding: 0 16px; flex-direction: row; gap: 24px; overflow-x: auto; scrollbar-width: none; background: var(--surface-container) }
   #seats::-webkit-scrollbar { display: none }
   #seats li { height: 48px; padding: 0; gap: 8px; border-radius: 0; flex-shrink: 0; position: relative }
@@ -176,6 +225,7 @@ input[type=range]:disabled { opacity: .38 }
 
   #panel { position: fixed; inset: auto 0 0; max-height: calc(100dvh - 240px); padding: 0 16px calc(16px + env(safe-area-inset-bottom)); border-radius: var(--r-xl) var(--r-xl) 0 0; background: var(--surface-container); min-height: 196px; justify-content: space-between }
   body[data-screen=setup] #panel, body[data-panel] #panel { max-height: calc(100dvh - 176px) }
+  body[data-screen=edit] #panel, body[data-screen=maps] #panel { max-height: 52dvh; min-height: 0 }
   /* 시트가 줄어드는 동안 아래가 비지 않게 한다. */
   #panel::after { content: ''; position: absolute; inset: 100% 0 auto; height: 60vh; background: inherit }
   #content { margin: 0 -16px; padding: 20px 16px 0 }
@@ -186,7 +236,7 @@ input[type=range]:disabled { opacity: .38 }
   #foot { margin-top: 16px }
   fieldset { margin-top: 8px }
   #credit { left: 12px; bottom: 12px; max-width: calc(100% - 24px) }
-  body[data-screen=game] #credit { display: none }
+  body:is([data-screen=game], [data-screen=edit]) #credit { display: none }
 }
 @media (max-width: 860px) and (max-aspect-ratio: 1) and (max-height: 760px) { .row small { display: none } .row { min-height: 48px } }
 

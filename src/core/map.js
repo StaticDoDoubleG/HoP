@@ -15,7 +15,7 @@ export const COLORS = ['blue', 'red', 'yellow', 'green', 'purple', 'teal']
 
 /** 적을 수 있는 항목. note는 어디에나 적을 수 있다. */
 const KEYS = {
-  map: ['format', 'id', 'rev', 'name', 'rules', 'zones', 'seas', 'regions', 'links', 'bridges', 'scenarios', 'ban'],
+  map: ['format', 'id', 'rev', 'name', 'rules', 'zones', 'seas', 'regions', 'links', 'bridges', 'scenarios', 'ban', 'shape'],
   zones: ['id', 'name', 'grain', 'industry'],
   regions: ['id', 'name', 'zone', 'at', 'grain', 'industry', 'highland', 'garrison'],
   seas: ['id', 'name', 'at', 'allow'],
@@ -70,10 +70,15 @@ export function mergeRules(base, change = {}, where = 'rules') {
   return out
 }
 
-/** 맵이 규약과 규칙에 맞는지 검사한다. errors가 비어 있어야 게임에 쓸 수 있다. */
+/**
+ * 맵이 규약과 규칙에 맞는지 검사한다. errors가 비어 있어야 게임에 쓸 수 있다.
+ * broken은 모양이 틀렸거나 없는 것을 가리켜 화면에 그릴 수도 없다는 뜻이다. broken이 아니면 오류가 있어도 편집기에서 열어 고칠 수 있다.
+ */
 export function checkMap(map, rules) {
   const errors = [], warnings = []
-  if (map?.format !== 'hop-map/2') return { errors: ['format은 "hop-map/2"만 지원'], warnings }
+  let broken = false
+  const lost = text => { errors.push(text); broken = true }
+  if (map?.format !== 'hop-map/2') return { errors: ['format은 "hop-map/2"만 지원'], warnings, broken: true }
   const named = (x, at) => { if (!isText(x.name)) errors.push(`${at}: name이 필요함`) }
   const spell = (x, kind, at) => { for (const key of Object.keys(x)) if (key !== 'note' && !KEYS[kind].includes(key)) warnings.push(`${at}: 모르는 항목 "${key}"`) }
   if (!isText(map.id)) errors.push('id 없음')
@@ -91,32 +96,32 @@ export function checkMap(map, rules) {
     if (key !== 'scenarios') named(x, x.id ?? at)
   })
   if (Array.isArray(map.links)) map.links.forEach((x, i) => { if (!isEnds(x)) errors.push(`links의 ${i + 1}번째: ["a", "b"]로 적는다`) })
-  if (errors.length) return { errors, warnings }
+  if (errors.length) return { errors, warnings, broken: true }
 
   const { regions, seas = [], links, bridges = [], scenarios = [] } = map
   const zones = new Set((map.zones ?? []).map(z => z.id)), land = new Set(regions.map(r => r.id)), sea = new Set(seas.map(s => s.id))
   const ids = new Set([...land, ...sea]), names = new Set()
-  if (zones.size !== (map.zones ?? []).length) errors.push('zone id 중복')
+  if (zones.size !== (map.zones ?? []).length) lost('zone id 중복')
   for (const z of map.zones ?? []) for (const key of ['grain', 'industry']) if (z[key] !== undefined && !isGrade(z[key])) errors.push(`${z.id}: ${key}는 0~5 등급으로 적는다`)
-  if (ids.size !== regions.length + seas.length) errors.push('지역이나 바다의 id가 중복됨')
+  if (ids.size !== regions.length + seas.length) lost('지역이나 바다의 id가 중복됨')
   for (const n of [...regions, ...seas]) {
     const label = `${n.zone ?? ''} ${n.name}`
     if (names.has(label)) warnings.push(`${n.id}: 같은 지방에 이름이 "${n.name}"인 곳이 또 있음`)
     names.add(label)
-    if (!Array.isArray(n.at) || n.at.length !== 2 || !n.at.every(isNum)) errors.push(`${n.id}: at은 [x, y]로 적는다`)
+    if (!Array.isArray(n.at) || n.at.length !== 2 || !n.at.every(isNum)) lost(`${n.id}: at은 [x, y]로 적는다`)
   }
   for (const r of regions) {
-    if (r.zone !== undefined && !zones.has(r.zone)) errors.push(`${r.id}: 없는 zone "${r.zone}"`)
+    if (r.zone !== undefined && !zones.has(r.zone)) lost(`${r.id}: 없는 zone "${r.zone}"`)
     for (const key of ['grain', 'industry']) if (!isGrade(grade(map, r, key))) errors.push(`${r.id}: ${key}는 0~5 등급으로 적는다`)
     if (r.highland !== undefined && typeof r.highland !== 'boolean') errors.push(`${r.id}: highland는 true나 false로 적는다`)
     if (r.garrison !== undefined && !(Number.isInteger(r.garrison) && r.garrison >= 0)) errors.push(`${r.id}: garrison은 0 이상의 정수로 적는다`)
   }
-  for (const s of seas) if (!Array.isArray(s.allow) || !s.allow.every(x => NAVY.includes(x))) errors.push(`${s.id}: allow에는 ${NAVY.join(', ')}만 쓴다`)
+  for (const s of seas) if (!Array.isArray(s.allow) || !s.allow.every(x => NAVY.includes(x))) lost(`${s.id}: allow에는 ${NAVY.join(', ')}만 쓴다`)
 
   const kinds = new Map(), near = new Map([...ids].map(id => [id, []]))
   for (const [a, b, type] of links) {
-    if (!ids.has(a) || !ids.has(b) || a === b) { errors.push(`연결 ${a}-${b}: 잘못된 지역`); continue }
-    if (kinds.has(pair(a, b))) errors.push(`연결 ${a}-${b}: 중복 (한 번만 적는다)`)
+    if (!ids.has(a) || !ids.has(b) || a === b) { lost(`연결 ${a}-${b}: 잘못된 지역`); continue }
+    if (kinds.has(pair(a, b))) lost(`연결 ${a}-${b}: 중복 (한 번만 적는다)`)
     if ((sea.has(a) || sea.has(b)) && type !== undefined) errors.push(`연결 ${a}-${b}: 바다 연결에는 종류를 적지 않는다`)
     if (type !== undefined && !['land', 'river', 'pass'].includes(type)) errors.push(`연결 ${a}-${b}: 모르는 종류 "${type}"`)
     kinds.set(pair(a, b), type ?? 'land')
@@ -126,18 +131,18 @@ export function checkMap(map, rules) {
   const spans = new Set()
   for (const b of bridges) {
     const at = `다리 ${b.name}`
-    if (!isEnds(b.between)) { errors.push(`${at}: between은 ["a", "b"]로 적는다`); continue }
+    if (!isEnds(b.between)) { lost(`${at}: between은 ["a", "b"]로 적는다`); continue }
     const key = pair(...b.between)
-    if (kinds.get(key) !== 'river') errors.push(`${at}: 강(river) 연결에만 놓을 수 있다`)
-    if (spans.has(key)) errors.push(`${at}: 같은 곳에 다리가 둘`)
+    if (kinds.get(key) !== 'river') lost(`${at}: 강(river) 연결에만 놓을 수 있다`)
+    if (spans.has(key)) lost(`${at}: 같은 곳에 다리가 둘`)
     spans.add(key)
   }
   checkBan(map.ban, 'map', rules, errors)
   rules = applyRules(rules, map.rules, '맵 rules', errors)
   const water = new Map(seas.map(s => [s.id, Array.isArray(s.allow) ? s.allow : []]))
-  for (const s of scenarios) checkScenario(s, { land, water, spans, rules, mapBan: map.ban ?? [], errors, spell })
+  for (const s of scenarios) checkScenario(s, { land, water, spans, rules, mapBan: map.ban ?? [], errors, lost, spell })
   if (new Set(scenarios.map(s => s.id)).size !== scenarios.length) errors.push('시나리오 id 중복')
-  if (errors.length) return { errors, warnings }
+  if (errors.length) return { errors, warnings, broken }
 
   const reached = new Set([regions[0].id])
   for (const id of reached) for (const n of near.get(id)) reached.add(n)
@@ -147,58 +152,66 @@ export function checkMap(map, rules) {
     const mean = regions.reduce((s, r) => s + grade(map, r, key), 0) / regions.length
     if (mean < 1.5 || mean > 3) warnings.push(`${label} 등급 평균이 ${mean.toFixed(1)}이다 (권장 1.5~3)`)
   }
-  return { errors, warnings }
+  return { errors, warnings, broken }
 }
 
 function checkBan(ban = [], at, rules, errors) {
   for (const x of ban) if (x !== 'navy' && !Object.hasOwn(rules.tech, x)) errors.push(`${at}: ban에 모르는 항목 "${x}"`)
 }
 
-function checkScenario(s, { land, water, spans, rules, mapBan, errors, spell }) {
+function checkScenario(s, { land, water, spans, rules, mapBan, errors, lost, spell }) {
   const at = `시나리오 ${s.id}`, taken = new Set(), { factions, bridgesDown = [] } = s
   if (!isText(s.name)) errors.push(`${at}: name이 필요함`)
-  if (!Array.isArray(factions) || !factions.every(isObj)) return errors.push(`${at}: factions는 { }의 목록으로 적는다`)
-  if (factions.length < 2 || factions.length > COLORS.length) return errors.push(`${at}: 세력은 2~${COLORS.length}개까지 둔다`)
+  if (!Array.isArray(factions) || !factions.every(isObj)) return lost(`${at}: factions는 { }의 목록으로 적는다`)
+  if (factions.length < 2 || factions.length > COLORS.length) return lost(`${at}: 세력은 2~${COLORS.length}개까지 둔다`)
   rules = applyRules(rules, s.rules, `${at} rules`, errors)
   factions.forEach((f, i) => {
     const who = `${at} ${isText(f.name) ? f.name : `${i + 1}번째 세력`}`, { tech = [], holds = {} } = f
     if (!isText(f.name)) errors.push(`${who}: name이 필요함`)
     spell(f, 'factions', who)
     const lists = ['tech', 'ban'].filter(key => f[key] !== undefined && !Array.isArray(f[key]))
-    for (const key of lists) errors.push(`${who}: ${key}는 배열로 적는다`)
-    if (!isObj(holds)) errors.push(`${who}: holds는 { "지역": 병력 }으로 적는다`)
+    for (const key of lists) lost(`${who}: ${key}는 배열로 적는다`)
+    if (!isObj(holds)) lost(`${who}: holds는 { "지역": 병력 }으로 적는다`)
     if (lists.length || !isObj(holds)) return
     const ban = [...mapBan, ...(f.ban ?? [])]
     for (const [id, troops] of Object.entries(holds)) {
       const allow = water.get(id)
-      if (!land.has(id) && !allow) errors.push(`${who}: 없는 지역 "${id}"`)
-      if (taken.has(id)) errors.push(`${who}: "${id}"를 다른 세력도 가짐`)
+      if (!land.has(id) && !allow) lost(`${who}: 없는 지역 "${id}"`)
+      if (taken.has(id)) lost(`${who}: "${id}"를 다른 세력도 가짐`)
       if (allow && ban.includes('navy')) errors.push(`${who}: 해군이 없는데 바다 "${id}"를 가짐`)
       else if (allow && !allow.includes('submarine') && !(allow.includes('carrier') && tech.includes('carrier'))) errors.push(`${who}: 들어갈 수 없는 바다 "${id}"를 가짐`)
       if (!Number.isInteger(troops) || troops < 1) errors.push(`${who}: "${id}"의 병력은 1 이상의 정수로 적는다`)
       taken.add(id)
     }
-    if (!land.has(f.capital) || !Object.hasOwn(holds, f.capital)) errors.push(`${who}: 수도는 가진 지역 중에서 정한다`)
-    if (f.standby !== undefined && (!land.has(f.standby) || !Object.hasOwn(holds, f.standby) || f.standby === f.capital)) errors.push(`${who}: 임시 수도는 가진 지역 중 수도가 아닌 곳으로 정한다`)
+    // 수도를 아직 정하지 않은 것은 편집기에서 고칠 수 있다.
+    if (!land.has(f.capital) || !Object.hasOwn(holds, f.capital)) (f.capital === undefined ? x => errors.push(x) : lost)(`${who}: 수도는 가진 지역 중에서 정한다`)
+    if (f.standby !== undefined && (!land.has(f.standby) || !Object.hasOwn(holds, f.standby) || f.standby === f.capital)) lost(`${who}: 임시 수도는 가진 지역 중 수도가 아닌 곳으로 정한다`)
     if (f.points !== undefined && !(isNum(f.points) && f.points >= 0)) errors.push(`${who}: points는 0 이상의 수로 적는다`)
     checkBan(f.ban, who, rules, errors)
     for (const t of tech) {
-      if (!Object.hasOwn(rules.tech, t)) errors.push(`${who}: 모르는 기술 "${t}"`)
+      if (!Object.hasOwn(rules.tech, t)) lost(`${who}: 모르는 기술 "${t}"`)
       else if (ban.includes(t)) errors.push(`${who}: 금지된 기술 "${t}"를 가짐`)
       else for (const need of rules.tech[t].needs) if (!tech.includes(need)) errors.push(`${who}: "${t}"보다 "${need}"가 먼저 필요함`)
     }
   })
   const colors = factions.flatMap(f => f.color === undefined ? [] : [f.color])
-  for (const c of colors) if (!COLORS.includes(c)) errors.push(`${at}: 색은 ${COLORS.join(', ')} 중에서 고른다 ("${c}"는 없음)`)
+  for (const c of colors) if (!COLORS.includes(c)) lost(`${at}: 색은 ${COLORS.join(', ')} 중에서 고른다 ("${c}"는 없음)`)
   if (new Set(colors).size !== colors.length) errors.push(`${at}: 두 세력의 색이 같다`)
   if (colors.length && colors.length !== factions.length) errors.push(`${at}: 색은 모든 세력에 적거나 모두 비운다`)
-  if (!Array.isArray(bridgesDown)) return errors.push(`${at}: bridgesDown은 배열로 적는다`)
-  for (const ends of bridgesDown) if (!isEnds(ends) || !spans.has(pair(...ends))) errors.push(`${at}: 없는 다리 "${ends}"`)
+  if (!Array.isArray(bridgesDown)) return lost(`${at}: bridgesDown은 배열로 적는다`)
+  for (const ends of bridgesDown) if (!isEnds(ends) || !spans.has(pair(...ends))) lost(`${at}: 없는 다리 "${ends}"`)
 }
 
 export function compileMap(map, rules) {
   const { errors } = checkMap(map, rules)
   if (errors.length) throw new Error(`맵 ${map?.id}: ${errors.join(' / ')}`)
+  const compiled = sketchMap(map)
+  compiled.dist = compiled.nodes.map((_, i) => distances(compiled, i))
+  return compiled
+}
+
+/** 검사하지 않고 엮기만 한다. 아직 덜 만든 맵을 편집기에서 그릴 때 쓴다. */
+export function sketchMap(map) {
   const nodes = [...map.regions.map(r => ({ ...r, grain: grade(map, r, 'grain'), industry: grade(map, r, 'industry'), sea: false })), ...(map.seas ?? []).map(s => ({ ...s, sea: true }))]
   const index = new Map(nodes.map((n, i) => [n.id, i])), near = nodes.map(() => new Map())
   const bridges = (map.bridges ?? []).map(b => ({ name: b.name, ends: b.between.map(id => index.get(id)) }))
@@ -210,9 +223,7 @@ export function compileMap(map, rules) {
   }
   const land = map.regions.map((_, i) => i)
   const zones = (map.zones ?? []).map(z => ({ ...z, regions: land.filter(i => nodes[i].zone === z.id) })).filter(z => z.regions.length)
-  const compiled = { id: map.id, rev: map.rev, nodes, land, index, near, zones, bridges, ban: map.ban ?? [], scenarios: map.scenarios ?? [] }
-  compiled.dist = nodes.map((_, i) => distances(compiled, i))
-  return compiled
+  return { id: map.id, rev: map.rev, nodes, land, index, near, zones, bridges, ban: map.ban ?? [], scenarios: map.scenarios ?? [] }
 }
 
 /** from에서 다른 곳까지 몇 칸인지. pass(i)가 거짓인 곳은 지나가지 않는다. */

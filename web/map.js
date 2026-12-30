@@ -20,30 +20,44 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
 
   // ── 만들기 ────────────────────────────────────────────
 
-  function load(compiled, file) {
+  /** stay를 켜면 보고 있던 자리를 그대로 둔다. */
+  function load(compiled, file, { stay = false } = {}) {
     map = compiled
     const rings = outlines(map, file), land = map.land.map(i => rings[i]), topo = topology(land), shared = seams(topo)
     const heavy = topo.arcs.map(a => weights(a.points)), back = (file?.backdrop ?? []).map(r => [...r, r[0]]), far = back.map(weights)
     const box = list => list.reduce((b, r) => r.reduce((c, [x, y]) => [Math.min(c[0], x), Math.min(c[1], y), Math.max(c[2], x), Math.max(c[3], y)], b), [Infinity, Infinity, -Infinity, -Infinity])
     const all = box(land.flat())
     geo = {
-      rings, topo, shared, heavy, back, far, tokens: map.nodes.map(n => n.at),
-      boxes: rings.map(box), room: map.nodes.map((n, i) => n.sea ? 0 : clearance(n.at, rings[i])),
+      rings, topo, shared, heavy, back, far, boxes: rings.map(box), known: new Map(),
       limits: { x0: all[0], y0: all[1], x1: all[2], y1: all[3] },
-      levels: DETAIL.map(() => null),
-      spans: map.bridges.map(({ ends: [a, b] }) => {
-        const arcs = shared.get([a, b].sort((x, y) => x - y).join())
+      levels: DETAIL.map(() => null)
+    }
+    settle()
+    stay && view.w ? keep() : fit()
+  }
+
+  /** 경계는 그대로이고 이름, 연결, 표시 위치만 바뀌었을 때 쓴다. */
+  function update(compiled) { map = compiled; settle(); ask() }
+
+  /** 표시 위치와 연결에서 나오는 값. 바뀌지 않은 것은 다시 재지 않는다. */
+  function settle() {
+    const { rings, shared, topo } = geo, once = (key, make) => { if (!geo.known.has(key)) geo.known.set(key, make()); return geo.known.get(key) }
+    geo.tokens = map.nodes.map(n => n.at)
+    geo.room = map.nodes.map((n, i) => n.sea ? 0 : once(`${i} ${n.at}`, () => clearance(n.at, rings[i])))
+    geo.sizes = geo.room.filter(Boolean).sort((a, b) => a - b)
+    geo.middle = geo.sizes[geo.sizes.length >> 1]
+    geo.spans = map.bridges.map(({ ends }) => {
+      const [a, b] = [...ends].sort((x, y) => x - y)
+      return once(`${a},${b}`, () => {
+        const arcs = shared.get(`${a},${b}`)
         if (arcs) return crossing(topo.arcs[arcs[0]].points)
         const [p, q] = nearest(rings[a], rings[b])
         return { at: [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], angle: Math.atan2(q[1] - p[1], q[0] - p[0]), over: [p, q] }
       })
-    }
-    geo.sizes = geo.room.filter(Boolean).sort((a, b) => a - b)
-    geo.middle = geo.sizes[geo.sizes.length >> 1]
+    })
+    geo.rivers = geo.groups = drawn = cursor = null
     fades.clear(); pulses.clear()
-    drawn = null
     ground.stale = true
-    fit()
   }
 
   /** 한 배율에서 쓸 경로. 이웃한 지역은 같은 선에서 같은 점을 빼므로 틈이 생기지 않는다. */
@@ -124,6 +138,7 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
   // ── 그리기 ────────────────────────────────────────────
   // picture = { fast, nodes: [{ color, troops, quiet, major, far, loose, capital, standby, wings, role }], bridges: [{ up, fixing }], path: { nodes, lose } | null }
   // role: from 고른 곳, open 진격할 수 있는 곳, via 지나는 곳, win·lose 진격 결과. far는 이번에 닿지 못하는 남의 땅, quiet는 병력이 남겨 두는 수와 같아 숫자를 쓰지 않는 곳
+  // 편집할 때는 더 넣는다: 지역마다 tint [바탕색, 글자색]와 tag(작은 지역을 골랐을 때 숫자 대신, 바다에는 늘 쓸 말), 그리고 seams [{ a, b, ink }](두 곳을 잇는 선)와 titles [{ at, text }](멀리서 볼 때 쓸 이름)
 
   function ask() { if (!dirty) { dirty = true; requestAnimationFrame(paint) } }
 
@@ -132,7 +147,7 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
     drawn = picture
     if (before && before.nodes.length === picture.nodes.length && !picture.fast) picture.nodes.forEach((p, i) => {
       const old = before.nodes[i]
-      if (old.color === p.color && old.loose === p.loose || map.nodes[i].sea || p.role || old.role) return
+      if (old.color === p.color && old.loose === p.loose || p.tint || old.tint || map.nodes[i].sea || p.role || old.role) return
       fades.set(i, { from: old, t: 0 })
       spring(`fade ${i}`, t => { t === 1 ? fades.delete(i) : fades.set(i, { from: old, t: clamp(t, 0, 1) }); ground.stale = true; ask() }, 'slow')
     })
@@ -143,8 +158,8 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
 
   function bump(i) { spring(`pulse ${i}`, t => { t === 1 ? pulses.delete(i) : pulses.set(i, t); ask() }, 'slow') }
 
-  const fillOf = p => !p.color ? theme.land : p.loose ? theme.seats[p.color].loose : theme.seats[p.color].fill
-  const inkOf = p => !p.color ? theme.onLand : p.loose ? theme.seats[p.color].onLoose : theme.seats[p.color].on
+  const fillOf = p => p.tint ? p.tint[0] : !p.color ? theme.land : p.loose ? theme.seats[p.color].loose : theme.seats[p.color].fill
+  const inkOf = p => p.tint ? p.tint[1] : !p.color ? theme.onLand : p.loose ? theme.seats[p.color].onLoose : theme.seats[p.color].on
 
   /** 색이 같은 지역을 한 경로로 묶는다. 경계선은 같은 편 사이, 지방 사이, 다른 편 사이로 나눈다. */
   function group(k) {
@@ -164,7 +179,7 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
    * 움직이는 동안에는 거칠게, 멈추면 다시 또렷하게 그린다.
    */
   const ground = { canvas: document.createElement('canvas'), cam: null, w: 0, h: 0, sharp: false, stale: true }
-  let settle = 0
+  let rest = 0
   const MARGIN = 0.3
   function terrain(moving) {
     const { w, h, dpr } = view, g = ground, ratio = g.cam ? cam.k / g.cam.k : 0
@@ -211,12 +226,14 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
     c2d.drawImage(g.canvas, (g.cam.x - cam.x) * cam.k, (g.cam.y - cam.y) * cam.k, g.w * r, g.h * r)
     c2d.setTransform(cam.k * dpr, 0, 0, cam.k * dpr, -cam.x * cam.k * dpr, -cam.y * cam.k * dpr)
     c2d.lineJoin = c2d.lineCap = 'round'
-    marks(level(detailFor(cam.k * dpr)).areas, strokeOn(c2d))
+    const { areas, lines } = level(detailFor(cam.k * dpr))
+    marks(areas, strokeOn(c2d))
+    if (drawn.seams) joints(lines, strokeOn(c2d))
     route(1 / cam.k)
     c2d.setTransform(dpr, 0, 0, dpr, 0, 0)
     labels()
-    clearTimeout(settle)
-    if (moving) settle = setTimeout(() => { rolling = false; ask() }, 140)
+    clearTimeout(rest)
+    if (moving) rest = setTimeout(() => { rolling = false; ask() }, 140)
   }
   let rolling = false // 휠로 확대하는 중
 
@@ -250,6 +267,20 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
     if (cursor !== null && !map.nodes[cursor].sea) { c2d.setLineDash([4 / cam.k, 4 / cam.k]); stroke(areas[cursor], theme.primary, 2); c2d.setLineDash([]) }
   }
 
+  /** 두 곳을 잇는 선. 맞닿은 곳은 함께 쓰는 경계를, 떨어진 곳은 표시 위치 사이를 점선으로 긋는다. */
+  function joints(lines, stroke) {
+    const width = mix(2, 4, closeness())
+    for (const { a, b, ink } of drawn.seams) {
+      const arcs = geo.shared.get(a < b ? `${a},${b}` : `${b},${a}`)
+      if (arcs) { for (const n of arcs) stroke(lines[n], theme[ink], width); continue }
+      const p = new Path2D()
+      p.moveTo(...geo.tokens[a]); p.lineTo(...geo.tokens[b])
+      c2d.setLineDash([1 / cam.k, 5 / cam.k])
+      stroke(p, theme[ink], 2.5)
+      c2d.setLineDash([])
+    }
+  }
+
   /** 진격로. 지나는 곳을 부드럽게 잇고 끝에 화살촉을 단다. */
   function route(px) {
     const path = drawn.path
@@ -279,17 +310,18 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
     const free = (x, y, w, h) => { const b = [x - w / 2, y - h / 2, x + w / 2, y + h / 2]; if (taken.some(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1])) return false; taken.push(b); return true }
     const order = map.nodes.map((_, i) => i).sort((a, b) => rank(b) - rank(a) || drawn.nodes[b].troops - drawn.nodes[a].troops)
     const later = []
+    if (!close) for (const { at, text: name } of drawn.titles ?? []) { const [x, y] = toScreen(at); if (free(x, y, textWidth(name, nameFont) + 8, 18)) later.push(() => text(name, x, y, nameFont, theme.onLand)) }
     for (const i of order) {
       const n = map.nodes[i], p = drawn.nodes[i], [x, y] = toScreen(geo.tokens[i])
       if (x < -80 || x > view.w + 80 || y < -40 || y > view.h + 40) continue
-      if (n.sea) { sea(i, x, y, nameFont, countFont); continue }
-      const r = geo.room[i] * cam.k, count = String(p.troops), picked = ['from', 'win', 'lose'].includes(p.role), ink = inkOf(p)
+      if (n.sea) { sea(i, x, y, nameFont, countFont, free); continue }
+      const r = geo.room[i] * cam.k, count = String(p.troops ?? ''), picked = ['from', 'win', 'lose'].includes(p.role), ink = inkOf(p)
       const wide = textWidth(n.name, nameFont) / 2, named = r >= 19 && wide <= r * 1.25
       if (p.capital || p.standby) { free(x, y, 60, 30); later.push(() => { badge(x, y - (named ? 10 : 0), p); if (named) text(n.name, x, y + 15, nameFont, ink) }); continue }
       const inside = close && r >= Math.max(8.5, textWidth(count, countFont) / 2 + 1)
-      if (picked && !named) { free(x, y, 40, 26); later.push(() => pill(count, x, y, p, countFont)); continue }
+      if (picked && !named && p.tag !== '') { free(x, y, 40, 26); later.push(() => pill(p.tag ?? count, x, y, p, p.tag ? nameFont : countFont)); continue }
       // 한 명만 지키는 곳은 숫자를 쓰지 않는다. 숫자가 보이면 부대가 있는 곳이다.
-      const counted = (inside || !close && p.major && cam.k * geo.middle >= 8) && (!p.quiet || picked), extra = p.wings && r >= 22 ? 'wing' : n.highland && r >= 28 ? 'highland' : '', dim = p.far ? 0.5 : 1
+      const counted = (inside || !close && p.major && cam.k * geo.middle >= 8) && (!p.quiet || picked) && count !== '', extra = p.wings && r >= 22 ? 'wing' : n.highland && r >= 28 ? 'highland' : '', dim = p.far ? 0.5 : 1
       if (!counted && !named || !free(x, y, textWidth(count, countFont) + 2, 14)) continue
       const low = counted || extra
       if (named) text(n.name, x, y - (low ? 9 : 0), nameFont, ink, 0.85 * dim)
@@ -321,8 +353,16 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
     glyph(p.capital ? 'capital' : 'standby', x - w / 2 + 14, y, 16, s.onStrong)
     text(count, x + 9, y + 0.5, font, s.onStrong)
   }
-  function sea(i, x, y, nameFont, countFont) {
+  function sea(i, x, y, nameFont, countFont, free) {
     const n = map.nodes[i], p = drawn.nodes[i], near = cam.k * geo.middle >= 12
+    if (p.tag) {
+      const w = textWidth(p.tag, nameFont) + 20, on = p.role === 'from'
+      // 자리가 모자라면 점만 찍는다. 다가가면 이름이 보인다.
+      if (!free(x, y, w, 26)) { round(x, y, 13, 13, 6.5, theme.halo); return round(x, y, 10, 10, 5, theme.river) }
+      round(x, y, w + 3, 29, 14.5, on ? theme.halo : theme.river)
+      round(x, y, w, 26, 13, on ? theme.primary : theme.halo)
+      return text(p.tag, x, y + 0.5, nameFont, on ? theme.onPrimary : theme.onSea)
+    }
     if (near || p.role) text(n.name, x, y - (p.color ? 18 : 0), nameFont, theme.onSea)
     if (p.color && (near || p.role)) pill(String(p.troops), x, y, p, countFont)
     if (p.role === 'from' || p.role === 'open') { c2d.beginPath(); c2d.arc(x, y, 22, 0, 7); c2d.strokeStyle = theme.primary; c2d.lineWidth = p.role === 'from' ? 3 : 1.5; c2d.stroke() }
@@ -384,19 +424,24 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
         halt()
         if (gesture.trace) onTrace({ start: gesture.from })
       }
-      if (gesture.kind === 'trace') { const over = hit(p); if (over !== null && over !== gesture.over) { gesture.over = over; onTrace({ over }) } }
+      if (gesture.kind === 'trace') {
+        // 빠르게 훑어도 사이에 있는 지역을 빠뜨리지 않는다.
+        const steps = Math.ceil(Math.hypot(p[0] - old[0], p[1] - old[1]) / 8)
+        for (let i = 1; i <= steps; i++) { const over = hit([mix(old[0], p[0], i / steps), mix(old[1], p[1], i / steps)]); if (over !== null && over !== gesture.over) { gesture.over = over; onTrace({ over }) } }
+      }
       if (gesture.kind === 'pan') { cam.x -= (p[0] - old[0]) / cam.k; cam.y -= (p[1] - old[1]) / cam.k; keep() }
     }
     fingers.set(e.pointerId, p)
   })
   const release = e => {
     if (!fingers.delete(e.pointerId)) return
-    if (e.type === 'pointerup' && gesture?.kind === 'press') onTap(gesture.from)
+    if (e.type === 'pointerup' && gesture?.kind === 'press') { const [x, y] = gesture.start; onTap(gesture.from, { at: [x / cam.k + cam.x, y / cam.k + cam.y], more: e.shiftKey || e.ctrlKey || e.metaKey }) }
     if (fingers.size) return
     const traced = gesture?.kind === 'trace' ? gesture.over : undefined
     gesture = null
     ask()
-    if (traced !== undefined) reveal(traced)
+    // 칠하는 동안에는 화면을 옮기지 않는다.
+    if (traced !== undefined && onTrace({ end: true }) !== false) reveal(traced)
   }
   canvas.addEventListener('pointerup', release)
   canvas.addEventListener('pointercancel', release)
@@ -407,7 +452,7 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
   canvas.addEventListener('keydown', e => {
     if (!geo || !drawn) return
     if (e.key === '+' || e.key === '=' || e.key === '-') { zoom([view.w / 2, view.h / 2], e.key === '-' ? 0.8 : 1.25); return e.preventDefault() }
-    if (e.key === 'Enter' || e.key === ' ') { if (cursor !== null) onTap(cursor); return e.preventDefault() }
+    if (e.key === 'Enter' || e.key === ' ') { if (cursor !== null) onTap(cursor, { at: geo.tokens[cursor], more: e.shiftKey || e.ctrlKey || e.metaKey }); return e.preventDefault() }
     const way = ways[e.key]
     if (!way) return
     e.preventDefault()
@@ -431,7 +476,10 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
   }).observe(canvas)
 
   return {
-    load, draw, fit, frame, reveal, bump, zoom: by => { const { w, h } = room(); zoom([inset.left + w / 2, inset.top + h / 2], by) },
-    setInset(next) { inset = next }, setTheme(next) { theme = next; widths.clear(); if (geo) { geo.groups = null; ground.stale = true; ask() } }, where: i => toScreen(geo.tokens[i])
+    load, update, draw, fit, frame, reveal, bump, zoom: by => { const { w, h } = room(); zoom([inset.left + w / 2, inset.top + h / 2], by) },
+    setInset(next) { inset = next }, setTheme(next) { theme = next; widths.clear(); if (geo) { geo.groups = null; ground.stale = true; ask() } }, where: i => toScreen(geo.tokens[i]),
+    /** 맞닿은 두 지역의 목록과, 한 지역에 맞닿은 곳 */
+    borders: () => geo.borders ??= [...geo.shared.keys()].map(k => k.split(',').map(Number)),
+    touching(i) { geo.beside ??= this.borders().reduce((m, [a, b]) => { m[a].push(b); m[b].push(a); return m }, geo.rings.map(() => [])); return geo.beside[i] ?? [] }
   }
 }

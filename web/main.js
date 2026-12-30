@@ -1,31 +1,21 @@
-// 단독 모드 화면. 이 브라우저 안의 Host에게 명령을 보내고, 받은 상태만 그린다.
+// 단독 모드 화면. 이 브라우저 안의 Host에게 명령을 보내고, 받은 상태만 그린다. 맵 고르기와 편집 화면으로 오가는 일도 맡는다.
 import { Host } from '../src/host/host.js'
 import { MAX_FILL, NEUTRAL, canBase, canFill, canTake, commandMap, createContext, createGame, income, isFree, marchPlan, movable, researchError } from '../src/core/game.js'
-import { COLORS } from '../src/core/map.js'
-import { checkShape } from './geometry.js'
+import { COLORS, checkMap, sketchMap } from '../src/core/map.js'
+import { createEditor } from './editor.js'
 import { icon } from './icons.js'
+import { createLibrary } from './library.js'
 import { createMap } from './map.js'
 import { still } from './motion.js'
+import { $, aside, chips, dark, esc, group, head, josa, main, narrow, night, num, show, store } from './panel.js'
 import { routes, whyNot } from './routes.js'
+import { createShelf } from './shelf.js'
 import { colorName, css, mapColors, scheme, seeds } from './theme.js'
 
-const $ = id => document.getElementById(id)
-const file = async path => { const r = await fetch(new URL(`../${path}`, import.meta.url)); return r.ok ? r.json() : null }
-const store = { get(key) { try { return JSON.parse(localStorage.getItem(key)) } catch { return null } }, set(key, value) { try { value === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify(value)) } catch { /* 저장이 막힌 브라우저에서도 게임은 된다 */ } } }
-const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
-/** 받침에 맞는 조사. josa('서울', '을', '를') → '서울을' */
-const josa = (word, closed, open) => { const last = word.replace(/[^가-힣]/g, '').at(-1) ?? '가', end = (last.charCodeAt(0) - 0xac00) % 28; return word + (end && !(closed === '으로' && end === 8) ? closed : open) }
-const num = x => String(Math.round(x * 10) / 10)
-
-const settings = { scenario: true, first: true, tech: true, air: true, sandbox: false, seat: 1, color: 'purple', rivals: 4, level: 'normal', ...store.get('hop-settings') }
+const settings = { map: 'korea-draft', scenario: true, first: true, tech: true, air: true, sandbox: false, seat: 1, color: 'purple', rivals: 4, level: 'normal', ...store.get('hop-settings') }
 
 // ── 배색 ────────────────────────────────────────────────
 
-/** 휴대폰을 세워 든 화면. style.css의 조건과 같다. */
-const narrow = matchMedia('(max-width: 860px) and (max-aspect-ratio: 1)')
-const night = matchMedia('(prefers-color-scheme: dark)')
-/** 페이지를 담은 쪽에서 data-theme로 정해 주면 그것을, 아니면 기기 설정을 따른다. */
-const dark = () => ({ dark: true, light: false })[document.documentElement.dataset.theme] ?? night.matches
 let painted = ''
 function paint(accent) {
   const key = accent + dark()
@@ -34,24 +24,33 @@ function paint(accent) {
   const root = document.documentElement, colors = scheme(seeds[accent], dark())
   root.toggleAttribute('data-dark', dark())
   for (const [name, value] of Object.entries(colors)) root.style.setProperty(css(name), value)
-  map?.setTheme({ ...mapColors(seeds[accent], dark()), font: "'Google Sans Flex', 'Noto Sans KR', sans-serif" })
+  theme = { ...mapColors(seeds[accent], dark()), font: "'Google Sans Flex', 'Noto Sans KR', sans-serif" }
+  map?.setTheme(theme)
 }
-let map = null
+let map = null, theme = null
 paint(COLORS.includes(settings.color) ? settings.color : settings.color = 'purple')
 
 // ── 불러오기 ────────────────────────────────────────────
 
-const mapName = (new URLSearchParams(location.search).get('map') ?? 'korea-draft').replace(/[^\w-]/g, '')
-const [mapFile, rules, shapeFile] = await Promise.all([file(`maps/${mapName}.json`), file('rules/draft.json'), file(`maps/${mapName}.shape.json`)])
-const shapeErrors = shapeFile ? checkShape(shapeFile, mapFile) : []
-if (shapeErrors.length) console.warn('경계 파일을 쓰지 않는다:', shapeErrors)
+/** 주소에 ?map=이름을 적으면 그 맵을, 아니면 지난번에 고른 맵을 연다. */
+const wanted = new URLSearchParams(location.search).get('map')?.replace(/[^\w-]/g, '') ?? settings.map
+const [library, rules] = await Promise.all([createLibrary(), fetch(new URL('../rules/draft.json', import.meta.url)).then(r => r.json())])
+const playable = doc => !!doc && !checkMap(doc.map, rules).errors.length
+let doc = await library.open(wanted)
+if (!playable(doc)) doc = await library.open('korea-draft')
 
-let ctx, view, me = 0, host = null, seq = 0, timer = 0
+/** trial은 편집기에서 해 보는 판이라는 뜻이다. 저장하지 않고, 끝나면 편집기로 돌아간다. */
+let ctx, view, me = 0, host = null, seq = 0, timer = 0, trial = false
+const screen = () => document.body.dataset.screen, at = (...names) => names.includes(screen())
 /** 화면에서만 쓰는 상태: 고른 곳, 진격 경로, 병력, 고른 행동 */
 const ui = { sel: null, path: null, troops: 1, fill: 100, action: null, moving: false, filling: false, panel: false, note: '', news: '', lost: [], hurry: false, home: null }
 const clear = () => Object.assign(ui, { sel: null, path: null, action: null, moving: false, filling: false, note: '' })
 
-map = createMap($('map'), { onTap: tap, onTrace: trace, canTrace: i => myTurn() && view.phase === 'ops' && !ui.panel && held()[me].has(i) && movable(ctx, view, i) > 0, onFocus: i => { $('map').setAttribute('aria-description', describe(i)) } })
+map = createMap($('map'), {
+  onTap: (i, how) => at('edit') ? editor.tap(i, how) : at('maps') ? null : tap(i), onTrace: step => at('edit') ? editor.trace(step) : trace(step),
+  canTrace: i => at('edit') ? editor.canTrace(i) : myTurn() && view.phase === 'ops' && !ui.panel && held()[me].has(i) && movable(ctx, view, i) > 0,
+  onFocus: i => { if (at('setup', 'game')) $('map').setAttribute('aria-description', describe(i)) }
+})
 painted = ''
 
 const node = i => ctx.map.nodes[i]
@@ -71,23 +70,24 @@ const goal = () => Math.ceil(ctx.map.land.length * ctx.rules.victory.share)
 
 /** 내 자리와 세력 수에 따라 달라지는 설정까지 채운다. 후공이면 내 다음 자리부터 움직여 내가 마지막이 된다. */
 function options() {
-  const scenario = settings.scenario && !!mapFile.scenarios?.length, count = scenario ? mapFile.scenarios[0].factions.length : settings.rivals + 1
+  const scenario = settings.scenario && !!doc.map.scenarios?.length, count = scenario ? doc.map.scenarios[0].factions.length : settings.rivals + 1
   me = scenario ? Math.min(settings.seat, count - 1) : 0
   return { tech: settings.tech, air: settings.air, scenario, first: settings.first ? me : (me + 1) % count, sandbox: settings.sandbox ? me : null }
 }
 
 function preview() {
   host = null
-  ctx = createContext({ map: mapFile, rules, options: options() })
+  ctx = createContext({ map: doc.map, rules, options: options() })
   view = createGame(ctx, ctx.scenario ? {} : { seats: settings.rivals + 1 })
 }
 
-function start(saved) {
+function start(saved, test = false) {
+  trial = test
   // 자유 대전의 세력 색은 내가 고른 색에서 정해지므로 저장한 판의 색으로 돌린다.
   const chosen = options()
   if (saved) { me = saved.me; settings.color = saved.color ?? settings.color }
   const count = saved ? saved.game.seats.length : view.seats.length, level = settings.sandbox || settings.level !== 'idle' ? settings.level : 'normal'
-  host = new Host({ map: mapFile, rules, options: chosen, seed: Date.now() >>> 0, saved: saved?.game, seats: Array.from({ length: count }, (_, i) => i === me ? 'human' : level) })
+  host = new Host({ map: doc.map, rules, options: chosen, seed: Date.now() >>> 0, saved: saved?.game, seats: Array.from({ length: count }, (_, i) => i === me ? 'human' : level) })
   ctx = host.ctx
   clear()
   Object.assign(ui, { panel: false, news: '', lost: [], hurry: false, home: null })
@@ -105,7 +105,7 @@ function loop() {
   if (!host || view.phase === 'over' || myTurn()) {
     ui.hurry = false
     if (host && view.phase === 'over') requestAnimationFrame(() => { inset(); map.fit({ smooth: true }) })
-    if (host) store.set('hop-save', view.phase === 'over' ? null : { me, color: settings.color, game: host.save() })
+    if (host && !trial) store.set('hop-save', view.phase === 'over' ? null : { me, color: settings.color, game: host.save() })
     return render()
   }
   const until = performance.now() + 24
@@ -208,6 +208,7 @@ function extend(i) {
 
 /** 손가락으로 길을 그린다. */
 function trace(step) {
+  if (step?.end) return
   ui.note = ''
   if (!step) ui.path = null
   else if (step.start !== undefined) Object.assign(ui, { sel: step.start, path: [step.start], action: null, moving: false, filling: false, troops: movable(ctx, view, step.start) })
@@ -254,20 +255,29 @@ function actions() {
 
 // ── 그리기 ──────────────────────────────────────────────
 
-const show = (id, on) => { $(id).hidden = !on }
-const parts = ['tags', 'setup', 'techs', 'steps', 'amount', 'chips', 'aside', 'main']
+const parts = ['tags', 'setup', 'techs', 'steps', 'amount', 'chips', 'aside', 'main', 'seats', 'tabs', 'maps', 'undo', 'redo', 'quit']
 
 function render() {
   const before = $('panel').offsetHeight
-  paint(color(me))
-  const plan = ui.path?.length > 1 ? marchPlan(ctx, view, me, ui.path, ui.troops, held()) : null
-  map.draw(picture(plan?.steps))
   for (const id of parts) show(id, false)
-  show('seats', !!host)
-  show('quit', !!host)
-  $('round').textContent = host ? `${view.round}라운드` : 'HoP'
+  if (at('edit', 'maps')) {
+    paint(settings.color)
+    const page = at('edit') ? editor : shelf
+    for (const id of at('edit') ? ['quit', 'tabs', 'undo', 'redo'] : ['quit']) show(id, true)
+    $('round').textContent = at('edit') ? '맵 편집' : 'HoP'
+    map.draw(page.picture())
+    page.draw()
+  } else {
+    paint(color(me))
+    show('form', false)
+    const plan = ui.path?.length > 1 ? marchPlan(ctx, view, me, ui.path, ui.troops, held()) : null
+    map.draw(picture(plan?.steps))
+    for (const id of ['seats', 'quit']) show(id, !!host)
+    $('round').textContent = host ? `${view.round}라운드` : 'HoP'
+    if (host) { drawSeats(); drawGame(plan?.steps) } else drawSetup()
+  }
   document.body.toggleAttribute('data-panel', ui.panel)
-  if (host) { drawSeats(); drawGame(plan?.steps) } else drawSetup()
+  credit()
   // 휴대폰의 시트는 높이가 바뀔 때 미끄러지듯 따라간다.
   const by = $('panel').offsetHeight - before
   if (by && before && narrow.matches && !still()) $('panel').animate({ transform: [`translateY(${by}px)`, 'none'] }, { duration: 420, easing: 'cubic-bezier(.05, .7, .1, 1)' })
@@ -312,40 +322,12 @@ function drawSeats() {
   })
 }
 
-function head(name, text = '', bad = false) {
-  $('title').textContent = name
-  $('text').textContent = text
-  $('text').classList.toggle('bad', bad)
-  show('text', !!text)
-}
-function button(id, { label, look = '', off = false, dot = false, run }) {
-  const b = $(id)
-  b.textContent = label
-  b.className = `button ${look}${dot ? ' dot' : ''}`
-  b.disabled = off
-  b.onclick = run
-  show(id, true)
-}
-const main = x => button('main', x), aside = x => button('aside', { look: 'outlined', ...x })
-
-/** 하나만 고르는 단추 묶음. 다시 그리지 않고 값만 바꿔야 표시가 미끄러져 옮겨 간다. */
-function group(id, items, value) {
-  const box = $(id).querySelector('.group'), key = items.map(([v, label]) => v + label).join() + dark()
-  if (box.dataset.key !== key) {
-    box.dataset.key = key
-    box.style.setProperty('--n', items.length)
-    box.innerHTML = items.map(([v, label, style = '']) => `<label><input type="radio" name="${id}" value="${v}"><span style="${style}">${label}</span></label>`).join('')
-  }
-  const at = items.findIndex(([v]) => String(v) === String(value))
-  box.style.setProperty('--at', at)
-  if (at >= 0) box.querySelectorAll('input')[at].checked = true
-  show(id, true)
-}
-
 function drawSetup() {
-  const saved = store.get('hop-save'), sc = mapFile.scenarios?.[0]
+  const saved = store.get('hop-save'), sc = doc.map.scenarios?.[0]
   head('새 게임')
   show('setup', true)
+  show('maps', true)
+  $('maps-name').textContent = doc.map.name
   for (const id of ['seat', 'color', 'rivals']) show(id, false)
   $('scenario').disabled = !sc
   $('scenario-name').textContent = !sc ? '이 맵에는 시나리오가 없습니다' : ctx.scenario ? sc.name : '아무 데나 한 곳을 골라 시작합니다'
@@ -359,7 +341,7 @@ function drawSetup() {
   }
   const levels = [['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']]
   group('level', settings.sandbox ? [['idle', '멈춤'], ...levels] : levels, settings.sandbox || settings.level !== 'idle' ? settings.level : 'normal')
-  if (saved?.game?.state.map === `${mapFile.id}@${mapFile.rev}` && saved.game.state.rules === rules.id) aside({ label: '이어하기', run: () => start(saved) })
+  if (saved?.game?.state.map === `${doc.map.id}@${doc.map.rev}` && saved.game.state.rules === rules.id) aside({ label: '이어하기', run: () => start(saved) })
   main({ label: '시작', run: () => start() })
 }
 
@@ -429,18 +411,18 @@ function drawTags(i) {
 }
 
 function drawChips(list) {
-  $('chips').innerHTML = list.map((a, k) => `<button class="chip" data-k="${k}" aria-pressed="${a.moving ? ui.moving : a.filling ? ui.filling : JSON.stringify(a.cmd) === ui.action}">${icon(a.icon)}${esc(a.label)}</button>`).join('')
-  $('chips').onclick = e => {
-    const a = list[e.target.closest('[data-k]')?.dataset.k]
-    if (!a) return
-    const key = JSON.stringify(a.cmd)
-    ui.note = ''
-    if (a.at !== undefined) Object.assign(ui, { sel: a.at, path: null })
-    if (a.moving) Object.assign(ui, { moving: !ui.moving, action: null })
-    else if (a.filling) Object.assign(ui, { filling: !ui.filling, action: null, moving: false, troops: ui.fill })
-    else Object.assign(ui, { action: ui.action === key ? null : key, moving: false, filling: false })
-    render()
-  }
+  chips($('chips'), list.map(a => ({
+    icon: a.icon, label: a.label, on: a.moving ? ui.moving : a.filling ? ui.filling : JSON.stringify(a.cmd) === ui.action,
+    run() {
+      const key = JSON.stringify(a.cmd)
+      ui.note = ''
+      if (a.at !== undefined) Object.assign(ui, { sel: a.at, path: null })
+      if (a.moving) Object.assign(ui, { moving: !ui.moving, action: null })
+      else if (a.filling) Object.assign(ui, { filling: !ui.filling, action: null, moving: false, troops: ui.fill })
+      else Object.assign(ui, { action: ui.action === key ? null : key, moving: false, filling: false })
+      render()
+    }
+  })))
   show('chips', list.length > 0)
 }
 
@@ -492,22 +474,57 @@ function drawTechs() {
 
 function quit() {
   clearTimeout(timer)
-  if (host && view.phase !== 'over' && myTurn()) store.set('hop-save', { me, color: settings.color, game: host.save() })
+  if (host && !trial && view.phase !== 'over' && myTurn()) store.set('hop-save', { me, color: settings.color, game: host.save() })
   clear()
   ui.panel = false
-  document.body.dataset.screen = 'setup'
+  host = null
+  if (trial) { trial = false; map.load(sketchMap(editor.doc.map), editor.doc.shape, { stay: true }); return go('edit', true) }
   preview()
+  go('setup')
+}
+
+// ── 맵 고르기와 편집 ────────────────────────────────────
+
+function go(name, stay = false) {
+  document.body.dataset.screen = name
+  $('content').scrollTop = 0
   render()
-  requestAnimationFrame(() => { inset(); map.fit({ smooth: true }) })
+  requestAnimationFrame(() => { inset(); if (!stay) map.fit({ smooth: true }) })
+}
+/** 이 맵으로 시작 화면을 연다. */
+function use(next) {
+  doc = next
+  settings.map = doc.map.id
+  store.set('hop-settings', settings)
+  preview()
+  map.load(ctx.map, doc.shape)
+  go('setup')
+}
+async function openShelf(current = doc) { document.body.dataset.screen = 'maps'; await shelf.open(current); go('maps') }
+const shelf = createShelf({ map, library, rules, redraw: render, use, async edit(next) { await editor.open(next); go('edit') } })
+const editor = createEditor({
+  map, library, rules, redraw: render, look: () => theme, accent: () => settings.color,
+  /** 고친 맵에 틀린 곳이 남아 있으면 시작 화면 대신 맵 고르기로 간다. */
+  leave(next) { if (!next) use(doc); else if (playable(next)) use(next); else openShelf(next) },
+  play(next) { const before = doc; doc = next; preview(); map.load(ctx.map, doc.shape, { stay: true }); start(null, true); doc = before }
+})
+/** 보고 있는 맵의 출처. 경계 파일이 적어 둔 것을 그대로 보여 준다. */
+let credited = null
+function credit() {
+  const source = (at('edit') || trial ? editor : at('maps') ? shelf : { doc }).doc?.shape?.source ?? ''
+  if (source === credited) return
+  credited = source
+  show('credit', !!source)
+  $('credit').querySelector('p').innerHTML = esc(source).replace('OpenStreetMap contributors', '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">$&</a>')
 }
 
 /** 휴대폰에서는 시트에 가리지 않는 자리에 지도를 맞춘다. */
 function inset() {
   const small = narrow.matches, cover = small ? Math.max(0, $('board').getBoundingClientRect().bottom - innerHeight + $('panel').offsetHeight) : 0
-  $('credit').open = !small && !host || $('credit').dataset.opened === '1'
+  $('credit').open = !small && at('setup') || $('credit').dataset.opened === '1'
   $('credit').style.bottom = small ? `${cover + 12}px` : ''
   // 시작 화면에서는 출처 표시가 제주도를 가리지 않게 자리를 비운다.
-  map.setInset({ top: 0, left: 0, right: 0, bottom: cover + (!small && !host ? 40 : 0) })
+  map.setInset({ top: 0, left: 0, right: 0, bottom: cover + (!small && at('setup') ? 40 : 0) })
 }
 
 function choose(key, value) {
@@ -528,29 +545,41 @@ const setTroops = n => { ui.troops = n; render() }
 $('troops').addEventListener('input', e => setTroops(+e.target.value))
 $('less').addEventListener('click', () => setTroops(ui.troops - 1))
 $('more').addEventListener('click', () => setTroops(ui.troops + 1))
-$('quit').addEventListener('click', quit)
+$('quit').addEventListener('click', () => at('edit') ? editor.back() : !at('maps') ? quit() : shelf.back() || use(doc))
+$('maps').addEventListener('click', () => openShelf())
 for (const id of ['fit', 'whole']) $(id).addEventListener('click', () => { inset(); map.fit({ smooth: true }) })
 $('closer').addEventListener('click', () => map.zoom(1.6))
 $('wider').addEventListener('click', () => map.zoom(1 / 1.6))
 $('credit').querySelector('summary').addEventListener('click', e => { e.preventDefault(); $('credit').dataset.opened = '1'; $('credit').open = true })
 $('map').addEventListener('pointerdown', () => { if ($('credit').dataset.opened) { delete $('credit').dataset.opened; inset() } })
-for (const [id, name] of [['less', 'remove'], ['more', 'add'], ['closer', 'add'], ['wider', 'remove'], ['quit', 'back'], ['fit', 'fit'], ['whole', 'fit']]) $(id).innerHTML = icon(name)
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && host) { ui.panel = false; clear(); render() } })
+for (const [id, name] of [['less', 'remove'], ['more', 'add'], ['closer', 'add'], ['wider', 'remove'], ['quit', 'back'], ['fit', 'fit'], ['whole', 'fit'], ['undo', 'undo'], ['redo', 'redo'], ['maps-icon', 'map']]) $(id).innerHTML = icon(name)
+document.addEventListener('keydown', e => {
+  if (at('edit')) editor.key(e)
+  else if (e.key === 'Escape' && host) { ui.panel = false; clear(); render() }
+})
+// 맵 파일은 어디에 끌어다 놓아도 열린다.
+document.addEventListener('dragover', e => { if (at('setup', 'maps')) e.preventDefault() })
+document.addEventListener('drop', async e => {
+  if (!at('setup', 'maps') || !e.dataTransfer?.files.length) return
+  e.preventDefault()
+  const files = [...e.dataTransfer.files]
+  if (at('setup')) await openShelf()
+  shelf.receive(files)
+})
 // 조작부가 커져서 지금 다루는 곳을 가리면 지도를 옮긴다.
-new ResizeObserver(() => { inset(); if (host && myTurn() && !ui.panel && ui.sel !== null) map.reveal(ui.path?.at(-1) ?? ui.sel) }).observe($('panel'))
-addEventListener('resize', () => { inset(); if (!host) map.fit() })
+new ResizeObserver(() => {
+  inset()
+  const i = at('edit') ? editor.focus() : host && myTurn() && !ui.panel ? ui.path?.at(-1) ?? ui.sel : null
+  if (i !== null) map.reveal(i)
+}).observe($('panel'))
+addEventListener('resize', () => { inset(); if (at('setup', 'maps')) map.fit() })
 night.addEventListener('change', () => render())
 new MutationObserver(() => render()).observe(document.documentElement, { attributeFilter: ['data-theme'] })
 // 지도 글자는 글꼴이 도착한 뒤에 한 번 더 그려야 제 모양이 나온다.
-document.fonts?.addEventListener('loadingdone', () => { painted = ''; paint(color(me)) })
-
-// 출처는 경계 파일이 적어 둔 것을 그대로 보여 준다.
-const source = !shapeErrors.length && shapeFile?.source
-show('credit', !!source)
-if (source) $('credit').querySelector('p').innerHTML = esc(source).replace('OpenStreetMap contributors', '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">$&</a>')
+document.fonts?.addEventListener('loadingdone', () => { painted = ''; paint(at('edit', 'maps') ? settings.color : color(me)) })
 
 preview()
-map.load(ctx.map, shapeErrors.length ? null : shapeFile)
+map.load(ctx.map, doc.shape)
 render()
 inset()
 map.fit()

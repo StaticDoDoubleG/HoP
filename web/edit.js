@@ -1,0 +1,240 @@
+// 맵을 고치는 계산. 화면과 떨어져 있고, 넘겨받은 맵을 그 자리에서 고친다.
+// 어떤 것을 고쳐도 없는 지역을 가리키는 연결, 다리, 시나리오가 남지 않게 한다.
+import { COLORS, checkMap } from '../src/core/map.js'
+import { dissolve, middle } from './geometry.js'
+
+const joins = (ends, a, b) => (ends[0] === a && ends[1] === b) || (ends[0] === b && ends[1] === a)
+const fresh = (taken, stem) => { for (let n = 1; ; n++) if (!taken.has(`${stem}-${n}`)) return `${stem}-${n}` }
+const places = map => new Set([...map.regions, ...(map.seas ?? [])].map(n => n.id))
+const round = p => p.map(v => Math.round(v * 100) / 100)
+/** 비었으면 항목을 지운다. 파일에 빈 목록을 남기지 않는다. */
+const trim = (object, key) => { if (object[key] && !Object.keys(object[key]).length) delete object[key] }
+
+// ── 지역 ────────────────────────────────────────────────
+
+/** 연결, 다리, 시나리오에서 이 지역을 뺀다. */
+function forget(map, id) {
+  map.links = map.links.filter(l => !l.slice(0, 2).includes(id))
+  if (map.bridges) map.bridges = map.bridges.filter(b => !b.between.includes(id))
+  for (const s of map.scenarios ?? []) {
+    if (s.bridgesDown) s.bridgesDown = s.bridgesDown.filter(e => !e.includes(id))
+    for (const f of s.factions) drop(f, id)
+  }
+}
+function drop(f, id) {
+  delete f.holds[id]
+  for (const key of ['capital', 'standby']) if (f[key] === id) delete f[key]
+}
+
+/**
+ * 여러 지역을 keep 하나로 합치고 새 경계를 돌려준다. 이름과 등급은 keep의 것을 쓴다.
+ * 바깥 이웃과는 가장 건너기 쉬운 길로 잇고, 병력은 더한다. 두 세력이 나눠 가진 곳은 수도가 있거나 더 많이 가진 쪽이 갖는다.
+ */
+export function mergeRegions(map, shape, ids, keep = ids[0]) {
+  const all = new Set(ids), ways = new Map(), ease = ['land', 'river', 'pass']
+  for (const [a, b, type = 'land'] of map.links) if (all.has(a) !== all.has(b)) {
+    const out = all.has(a) ? b : a
+    if (!ways.has(out) || ease.indexOf(type) < ease.indexOf(ways.get(out))) ways.set(out, type)
+  }
+  const spans = new Map()
+  for (const b of map.bridges ?? []) { const out = b.between.filter(id => !all.has(id)); if (out.length === 1 && ways.get(out[0]) === 'river' && !spans.has(out[0])) spans.set(out[0], b) }
+  const wars = (map.scenarios ?? []).map(s => {
+    const parts = s.factions.map(f => ids.filter(id => Object.hasOwn(f.holds, id))), weight = (f, k) => parts[k].length && parts[k].length + (all.has(f.capital) ? ids.length : 0)
+    const best = s.factions.reduce((b, f, k) => weight(f, k) > (b < 0 ? 0 : weight(s.factions[b], b)) ? k : b, -1), f = s.factions[best]
+    return { s, f, troops: f && parts[best].reduce((n, id) => n + f.holds[id], 0), capital: f && all.has(f.capital), standby: f && all.has(f.standby), down: [...spans].filter(([, b]) => (s.bridgesDown ?? []).some(e => joins(e, ...b.between))).map(([out]) => out) }
+  })
+  for (const id of ids) forget(map, id)
+  map.regions = map.regions.filter(r => r.id === keep || !all.has(r.id))
+  for (const [out, type] of ways) map.links.push(type === 'land' ? [keep, out] : [keep, out, type])
+  for (const [out, b] of spans) map.bridges.push({ ...b, between: [keep, out] })
+  for (const { s, f, troops, capital, standby, down } of wars) {
+    for (const out of down) s.bridgesDown.push([keep, out])
+    if (!f) continue
+    f.holds[keep] = troops
+    if (capital) f.capital = keep
+    if (standby && !capital) f.standby = keep
+  }
+  const parts = shape ? ids.flatMap(id => Object.hasOwn(shape.shapes, id) ? [shape.shapes[id]] : []) : []
+  if (!parts.length) return
+  const whole = dissolve(parts)
+  map.regions.find(r => r.id === keep).at = round(middle(whole))
+  return { ...shape, shapes: { ...Object.fromEntries(Object.entries(shape.shapes).filter(([id]) => !all.has(id))), [keep]: whole } }
+}
+
+/** 지역을 맵에서 뺀다. 땅의 모양은 게임에 쓰지 않는 주변 땅으로 남긴다. */
+export function removeRegions(map, shape, ids) {
+  const gone = new Set(ids)
+  for (const id of ids) forget(map, id)
+  map.regions = map.regions.filter(r => !gone.has(r.id))
+  if (!shape) return
+  const kept = Object.entries(shape.shapes).filter(([id]) => !gone.has(id))
+  return { ...shape, backdrop: [...(shape.backdrop ?? []), ...ids.flatMap(id => shape.shapes[id] ?? [])], shapes: Object.fromEntries(kept) }
+}
+
+/** 등급을 바꾼다. value가 null이면 지방의 등급을 따른다. */
+export function setGrade(map, ids, key, value) {
+  for (const r of map.regions) if (ids.includes(r.id)) { if (value === null && map.zones?.some(z => z.id === r.zone && z[key] !== undefined)) delete r[key]; else if (value !== null) r[key] = value }
+}
+
+/** 지방에 넣는다. zone이 null이면 지방에서 빼고, 물려받던 등급을 지역에 적어 둔다. */
+export function setZone(map, ids, zone) {
+  for (const r of map.regions) if (ids.includes(r.id)) {
+    const old = map.zones?.find(z => z.id === r.zone)
+    if (zone) { r.zone = zone; continue }
+    delete r.zone
+    for (const key of ['grain', 'industry']) r[key] ??= old?.[key] ?? 2
+  }
+}
+
+export function addZone(map, name) {
+  const id = fresh(new Set((map.zones ?? []).map(z => z.id)), 'zone')
+  ;(map.zones ??= []).push({ id, name, grain: 2, industry: 2 })
+  return id
+}
+export function removeZone(map, id) {
+  setZone(map, map.regions.filter(r => r.zone === id).map(r => r.id), null)
+  map.zones = map.zones.filter(z => z.id !== id)
+}
+
+// ── 연결과 바다 ─────────────────────────────────────────
+
+export const linkOf = (map, a, b) => { const l = map.links.find(l => joins(l, a, b)); return l ? l[2] ?? 'land' : null }
+export const bridgeOf = (map, a, b) => map.bridges?.find(x => joins(x.between, a, b))
+
+/** 두 곳을 잇는 방법을 바꾼다. kind가 null이면 끊는다. 강이 아니게 되면 다리도 없앤다. */
+export function setLink(map, a, b, kind) {
+  const k = map.links.findIndex(l => joins(l, a, b)), ends = k < 0 ? [a, b] : map.links[k].slice(0, 2)
+  if (kind === null) { if (k >= 0) map.links.splice(k, 1) }
+  else map.links[k < 0 ? map.links.length : k] = kind === 'land' ? ends : [...ends, kind]
+  if (kind !== 'river') setBridge(map, a, b, null)
+}
+
+/** 다리를 놓거나 이름을 바꾼다. name이 null이면 없앤다. */
+export function setBridge(map, a, b, name) {
+  const old = bridgeOf(map, a, b)
+  if (name !== null) { if (old) old.name = name; else (map.bridges ??= []).push({ name, between: [a, b] }); return }
+  if (!old) return
+  map.bridges = map.bridges.filter(x => x !== old)
+  for (const s of map.scenarios ?? []) setDown(s, a, b, false)
+}
+
+/** 시나리오를 다리가 끊긴 채로 시작할지 정한다. */
+export function setDown(s, a, b, on) {
+  s.bridgesDown = (s.bridgesDown ?? []).filter(e => !joins(e, a, b))
+  if (on) s.bridgesDown.push([a, b])
+  trim(s, 'bridgesDown')
+}
+
+export function addSea(map, at) {
+  const id = fresh(places(map), 'sea')
+  ;(map.seas ??= []).push({ id, name: '새 바다', at: round(at), allow: ['submarine'] })
+  return id
+}
+export function removeSea(map, id) {
+  forget(map, id)
+  map.seas = map.seas.filter(s => s.id !== id)
+}
+export function setAt(map, id, at) { [...map.regions, ...(map.seas ?? [])].find(n => n.id === id).at = round(at) }
+
+// ── 시나리오 ────────────────────────────────────────────
+
+export function addScenario(map) {
+  const id = fresh(new Set((map.scenarios ?? []).map(s => s.id)), 'scenario')
+  ;(map.scenarios ??= []).push({ id, name: '새 시나리오', factions: [{ name: '1세력', color: 'blue', holds: {} }, { name: '2세력', color: 'red', holds: {} }] })
+}
+
+/** 색을 비워 둔 세력에 순서대로 색을 적는다. 하나만 바꾸려 해도 모두 적혀 있어야 한다. */
+export function fillColors(s) {
+  const used = new Set(s.factions.map(f => f.color))
+  for (const f of s.factions) if (!f.color) used.add(f.color = COLORS.find(c => !used.has(c)))
+}
+/** 색을 바꾼다. 다른 세력이 쓰던 색이면 서로 맞바꾼다. */
+export function setColor(s, k, color) {
+  fillColors(s)
+  const other = s.factions.find(f => f.color === color)
+  if (other) other.color = s.factions[k].color
+  s.factions[k].color = color
+}
+export function addFaction(s) {
+  fillColors(s)
+  s.factions.push({ name: `${s.factions.length + 1}세력`, color: COLORS.find(c => s.factions.every(f => f.color !== c)), holds: {} })
+}
+
+/** 지역을 k번째 세력에게 주고 병력을 놓는다. 수도가 없으면 처음 받은 땅이 수도가 된다. */
+export function give(map, s, k, ids, troops) {
+  const land = new Set(map.regions.map(r => r.id)), f = s.factions[k]
+  for (const id of ids) {
+    s.factions.forEach((x, i) => { if (i !== k) drop(x, id) })
+    f.holds[id] = troops
+    if (!f.capital && land.has(id)) f.capital = id
+  }
+}
+/** 가진 땅을 내놓는다. 수도였으면 수도도 비운다. */
+export const release = drop
+export function setCapital(f, id) { f.capital = id; if (f.standby === id) delete f.standby }
+
+/** 시작 기술을 켜고 끈다. 먼저 필요한 기술은 함께 켜고, 이 기술이 있어야 하는 기술은 함께 끈다. */
+export function setTech(f, tech, on, rules) {
+  const has = new Set(f.tech ?? [])
+  const add = t => { has.add(t); rules.tech[t].needs.forEach(add) }, cut = t => { has.delete(t); for (const x of [...has]) if (rules.tech[x].needs.includes(t)) cut(x) }
+  on ? add(tech) : cut(tech)
+  f.tech = Object.keys(rules.tech).filter(t => has.has(t))
+  trim(f, 'tech')
+}
+
+/** 쓸 수 없는 것을 켜고 끈다. owner는 맵이나 세력이고, 금지한 기술과 바다에 둔 함대는 시작 상황에서도 뺀다. */
+export function setBan(map, owner, item, on, rules) {
+  owner.ban = [...(owner.ban ?? []).filter(x => x !== item), ...(on ? [item] : [])]
+  trim(owner, 'ban')
+  if (!on) return
+  for (const f of owner === map ? (map.scenarios ?? []).flatMap(s => s.factions) : [owner]) {
+    if (item !== 'navy') { if (f.tech?.includes(item)) setTech(f, item, false, rules) }
+    else for (const { id } of map.seas ?? []) drop(f, id)
+  }
+}
+
+/** 규칙 하나를 덮어쓴다. 기본값과 같거나 null이면 지운다. path는 'march.reach'처럼 적는다. */
+export function setRule(owner, path, value, base) {
+  const [group, key] = path.split('.')
+  owner.rules ??= {}
+  owner.rules[group] ??= {}
+  if (value === null || value === base) delete owner.rules[group][key]
+  else owner.rules[group][key] = value
+  trim(owner.rules, group)
+  trim(owner, 'rules')
+}
+
+// ── 살펴보기 ────────────────────────────────────────────
+
+/** 이어진 곳끼리 묶는다. 큰 묶음부터 돌려준다. */
+export function islands(sketch) {
+  const seen = new Set(), groups = []
+  sketch.nodes.forEach((_, i) => {
+    if (seen.has(i)) return
+    const group = [i]
+    seen.add(i)
+    for (const u of group) for (const v of sketch.near[u].keys()) if (!seen.has(v)) { seen.add(v); group.push(v) }
+    groups.push(group)
+  })
+  return groups.sort((a, b) => b.length - a.length)
+}
+
+/** 게임에 쓰려면 고쳐야 할 곳. ids가 있으면 지도에서 그곳을, seat가 있으면 그 세력을 보여 준다. */
+export function problems(map, sketch, rules) {
+  const name = id => sketch.nodes[sketch.index.get(id)]?.name ?? id, few = ids => ids.slice(0, 2).map(name).join(', ') + (ids.length > 2 ? ` 외 ${ids.length - 2}곳` : ''), list = []
+  for (const part of islands(sketch).slice(1)) list.push({ text: `${few(part.map(i => sketch.nodes[i].id))}: 다른 지역과 이어지지 않았습니다`, ids: part.map(i => sketch.nodes[i].id) })
+  ;(map.scenarios ?? []).forEach((s, war) => s.factions.forEach((f, seat) => { if (!f.capital) list.push({ text: `${f.name}: 수도를 정하지 않았습니다`, war, seat }) }))
+  const known = /이어지지 않은 곳|수도는 가진 지역/
+  const plain = text => sketch.nodes.reduce((t, n) => t.replaceAll(`"${n.id}"`, `"${n.name}"`), text)
+  return [...list, ...checkMap(map, rules).errors.filter(e => !known.test(e)).map(e => ({ text: plain(e) }))]
+}
+
+/** 시나리오의 시작 상황을 지도에 그릴 모양으로 바꾼다. */
+export function territory(sketch, s) {
+  const nodes = sketch.nodes.map(() => ({ troops: null, quiet: true, role: '' }))
+  s?.factions.forEach((f, k) => {
+    for (const [id, troops] of Object.entries(f.holds)) { const i = sketch.index.get(id); if (i !== undefined) nodes[i] = { seat: k, color: f.color ?? COLORS[k], troops, quiet: troops === 1, capital: f.capital === id, standby: f.standby === id, role: '' } }
+  })
+  const bridges = sketch.bridges.map(({ ends }) => ({ up: !(s?.bridgesDown ?? []).some(e => joins(e, ...ends.map(i => sketch.nodes[i].id))), fixing: false }))
+  return { nodes, bridges, path: null }
+}

@@ -150,3 +150,45 @@ export function crossing(line) {
 
 /** 고리가 둘러싼 넓이 */
 export const area = rings => rings.reduce((s, ring) => s + Math.abs(ring.reduce((t, p, i) => { const q = ring[(i + 1) % ring.length]; return t + p[0] * q[1] - q[0] * p[1] }, 0)) / 2, 0)
+
+/** 점이 고리들 안에 있는지. 구멍 안은 바깥이다. */
+export const inside = ([x, y], rings) => rings.reduce((n, r) => { for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [ax, ay] = r[j], [bx, by] = r[i]; if ((ay > y) !== (by > y) && x < ax + (bx - ax) * (y - ay) / (by - ay)) n = !n } return n }, false)
+
+/** 안쪽에서 경계와 가장 먼 점. 이름과 병력을 쓸 자리다. */
+export function middle(rings) {
+  const all = rings.flat(), xs = all.map(p => p[0]), ys = all.map(p => p[1]), low = list => list.reduce((a, b) => Math.min(a, b)), high = list => list.reduce((a, b) => Math.max(a, b))
+  const [x0, y0, x1, y1] = [low(xs), low(ys), high(xs), high(ys)], fine = Math.max(x1 - x0, y1 - y0) / 100
+  const probe = (x, y, half) => { const d = clearance([x, y], rings) * (inside([x, y], rings) ? 1 : -1); return { x, y, half, d, most: d + half * Math.SQRT2 } }
+  const size = Math.min(x1 - x0, y1 - y0) / 2 || fine, queue = []
+  for (let x = x0 + size / 2; x < x1 + size / 2; x += size) for (let y = y0 + size / 2; y < y1 + size / 2; y += size) queue.push(probe(x, y, size / 2))
+  let best = queue[0]
+  while (queue.length) {
+    const c = queue.splice(queue.reduce((k, q, i) => q.most > queue[k].most ? i : k, 0), 1)[0]
+    if (c.d > best.d) best = c
+    if (c.most - best.d <= fine) break
+    for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) queue.push(probe(c.x + i * c.half / 2, c.y + j * c.half / 2, c.half / 2))
+  }
+  return [best.x, best.y]
+}
+
+/** 여러 지역을 하나로 합친 고리. 서로 맞닿은 선만 빼고 남은 선을 이으므로 바깥 경계의 점은 하나도 바뀌지 않는다. */
+export function dissolve(shapes) {
+  const { arcs } = topology(shapes), rest = arcs.filter(a => a.nodes.length === 1), rings = rest.filter(a => a.loop).map(a => a.points.slice(0, -1))
+  const open = rest.filter(a => !a.loop).map(a => a.points), key = p => p.join(), ends = new Map()
+  open.forEach((line, i) => { for (const p of [line[0], line.at(-1)]) ends.set(key(p), [...(ends.get(key(p)) ?? []), i]) })
+  const used = new Set()
+  open.forEach((line, i) => {
+    if (used.has(i)) return
+    used.add(i)
+    const ring = [...line]
+    while (key(ring[0]) !== key(ring.at(-1))) {
+      const next = ends.get(key(ring.at(-1))).find(k => !used.has(k))
+      if (next === undefined) break
+      used.add(next)
+      ring.push(...(key(open[next][0]) === key(ring.at(-1)) ? open[next] : open[next].toReversed()).slice(1))
+    }
+    ring.pop()
+    if (ring.length > 2) rings.push(ring)
+  })
+  return rings
+}

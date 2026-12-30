@@ -8,6 +8,7 @@
     "start": "node tools/serve.js",
     "test": "node --test",
     "check-map": "node tools/check-map.js",
+    "pack-map": "node tools/pack-map.js",
     "sim": "node tools/sim.js"
   }
 }

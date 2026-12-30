@@ -47,6 +47,9 @@ export function scheme(seed, dark) {
   }
 }
 
+/** 0~5 등급의 [바탕색, 글자색]. 강조색 하나를 옅은 데서 짙은 데로 나눈다. */
+const grades = (seed, dark) => { const { c, h } = toOklch(seed); return (dark ? [28, 36, 44, 53, 63, 74] : [94, 87, 79, 70, 55, 44]).map((t, i) => [tone(h, Math.min(c, 0.13) * (i + 0.5) / 5.5, t), dark ? i < 4 ? tone(h, 0.02, 97) : tone(h, 0.04, 14) : i < 4 ? tone(h, 0.06, 20) : '#ffffff']) }
+
 /** 지도에 쓰는 색. 주인 없는 땅은 회색이고, 바다는 어느 세력의 색도 띠지 않는다. */
 export function mapColors(seed, dark) {
   const ui = scheme(seed, dark), alpha = (hex, a) => hex + Math.round(a * 255).toString(16).padStart(2, '0')
@@ -59,7 +62,7 @@ export function mapColors(seed, dark) {
   return {
     sea, outside, land, onLand: tone(250, 0.01, dark ? 82 : 42), onSea: tone(235, 0.03, dark ? 72 : 50), neutral: tone(250, 0.01, dark ? 75 : 45), onNeutral: dark ? '#111111' : '#ffffff',
     halo: dark ? tone(235, 0.012, 14) : '#ffffff', line: alpha(ui.onSurface, dark ? 0.11 : 0.1), zone: alpha(ui.onSurface, dark ? 0.26 : 0.26), front: dark ? tone(235, 0.012, 14) : '#ffffff',
-    river: tone(235, dark ? 0.07 : 0.09, dark ? 58 : 72), bridge: ui.onSurface, broken: ui.error, primary: ui.primary, error: ui.error, veil: alpha(sea, 0.6),
+    river: tone(235, dark ? 0.07 : 0.09, dark ? 58 : 72), pass: tone(55, 0.09, dark ? 68 : 55), grades: grades(seed, dark), bridge: ui.onSurface, broken: ui.error, primary: ui.primary, onPrimary: ui.onPrimary, error: ui.error, veil: alpha(sea, 0.6),
     seats: Object.fromEntries(Object.entries(seeds).map(([name, hex]) => [name, seat(hex, lift[name])]))
   }
 }

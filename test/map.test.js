@@ -10,7 +10,7 @@ const broken = change => { const map = structuredClone(field); change(map); retu
 const mini = { format: 'hop-map/2', id: 'mini', rev: 1, name: '최소', regions: [['a', 0], ['b', 1]].map(([id, x]) => ({ id, name: id, at: [x, 0], grain: 2, industry: 2 })), links: [['a', 'b']] }
 
 test('한반도와 격자 맵은 규약에 맞는다', () => {
-  assert.deepEqual(checkMap(loadMap(), rules), { errors: [], warnings: [] })
+  assert.deepEqual(checkMap(loadMap(), rules), { errors: [], warnings: [], broken: false })
   assert.deepEqual(checkMap(gridMap(10, 8), rules).errors, [])
 })
 
