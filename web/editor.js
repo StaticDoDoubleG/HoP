@@ -4,21 +4,13 @@ import { COLORS, mergeRules, pickScenario, sketchMap, startTech } from '../src/c
 import * as ops from './edit.js'
 import { exportMap, rename } from './library.js'
 import { $, aside, esc, form, group, head, josa, main } from './panel.js'
+import { RULES } from './rules.js'
 import { banned, holds } from './tech.js'
 import { colorName } from './theme.js'
 
 const TABS = [['region', '지역'], ['link', '연결'], ['sea', '바다'], ['war', '시나리오'], ['map', '맵']]
 const WAYS = { land: '육로', river: '강', pass: '고개' }
 const DEPTH = [['', '막힘'], ['submarine', '잠수함'], ['carrier', '항모'], ['submarine,carrier', '모두']]
-/** 맵 제작자가 자주 바꾸는 규칙. 나머지는 파일에서 고칠 수 있다. */
-const RULES = [
-  ['victory.share', '이기는 땅(%)', { percent: true, min: 1, max: 100 }], ['victory.maxRounds', '라운드 제한', { min: 1 }],
-  ['start.capitalTroops', '수도의 첫 병력', { min: 1 }], ['start.neutralTroops', '중립 병력', {}], ['start.lateTroops', '후공이 더 받는 병력', {}],
-  ['recruit.min', '최소 충원', { min: 1 }], ['recruit.perRegion', '지역마다 충원', { step: 0.01 }], ['recruit.perGrain', '곡창 1등급마다 충원', { step: 0.01 }], ['research.perIndustry', '산업 1등급마다 연구', { step: 0.01 }], ['research.hub', '거점마다 연구 할인(%)', { percent: true, max: 100 }],
-  ['march.reach', '내 땅에서 옮기는 칸', { min: 1 }], ['march.garrison', '남기는 병력', { min: 1 }],
-  ['air.strike', '한 편대의 병력 피해', { min: 0.5, step: 0.5 }], ['air.range', '편대가 닿는 칸', {}], ['air.refill', '한 턴에 채우는 비행기', {}], ['air.industryPerWing', '비행단마다 필요한 산업', { min: 1 }], ['air.maxWings', '최대 비행단(0은 제한 없음)', {}],
-  ['bridge.rebuildTurns', '다리 복구 턴', { min: 1 }], ['command.afterFall', '수도를 옮긴 뒤 통제 칸', {}]
-]
 
 /** look은 지도에 쓰는 색, leave는 편집을 마쳤을 때, play는 편집 중인 시나리오로 시험 플레이를 시작할 때 부른다. */
 export function createEditor({ map, rules, library, look, accent, redraw, leave, play }) {

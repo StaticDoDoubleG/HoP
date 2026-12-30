@@ -6,6 +6,7 @@ import { createGame, marchPlan, movable } from '../src/core/game.js'
 import { gridMap, loadMap, loadRules } from '../tools/load.js'
 import { area, cells, checkShape, clearance, crossing, outlines, seams, topology, weights } from '../web/geometry.js'
 import { routes, whyNot } from '../web/routes.js'
+import { RULES } from '../web/rules.js'
 import { banned, gains, holds } from '../web/tech.js'
 import { make } from './fixture.js'
 
@@ -113,4 +114,8 @@ test('규칙에 있는 단계마다 달라지는 점이 있고, 금지된 까닭
   assert.equal(banned('air', rules.tech, { bans: ['air'], map: [] }), '이 시나리오에서는 쓸 수 없습니다')
   assert.match(banned('carrier', rules.tech, { bans: ['air'], map: [] }), /^공군 기술을 쓸 수 없어/)
   assert.equal(banned('armor', rules.tech, { bans: ['air'], map: [] }), null)
+})
+
+test('편집기에 나오는 규칙은 모두 규칙 파일에 있다', () => {
+  for (const [path, label] of RULES) assert.equal(typeof path.split('.').reduce((o, k) => o?.[k], rules), 'number', `${label}(${path})`)
 })
