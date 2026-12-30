@@ -13,7 +13,7 @@ import { createShelf } from './shelf.js'
 import { banned, gains, holds } from './tech.js'
 import { colorName, css, mapColors, scheme, seeds } from './theme.js'
 
-const settings = { map: 'korea-draft', scenario: true, story: '', first: true, tech: true, air: true, sandbox: false, seat: 1, color: 'purple', rivals: 4, level: 'normal', ...store.get('hop-settings') }
+const settings = { map: 'korea-draft', scenario: true, story: '', first: true, tech: true, air: true, sandbox: false, seat: 1, color: 'purple', rivals: 4, level: 'easy', ...store.get('hop-settings') }
 
 // ── 배색 ────────────────────────────────────────────────
 
@@ -93,7 +93,7 @@ function start(saved, test = false) {
   trial = test
   // 자유 대전의 세력 색은 내가 고른 색에서 정해지므로 저장한 판의 색으로 돌린다.
   if (saved) { me = saved.me; settings.color = saved.color ?? settings.color }
-  const count = saved ? saved.game.seats.length : view.seats.length, level = settings.sandbox || settings.level !== 'idle' ? settings.level : 'normal'
+  const count = saved ? saved.game.seats.length : view.seats.length, level = settings.sandbox || settings.level !== 'idle' ? settings.level : 'easy'
   host = new Host({ map: doc.map, rules, options: ctx.options, seed: Date.now() >>> 0, saved: saved?.game, seats: Array.from({ length: count }, (_, i) => i === me ? 'human' : level) })
   ctx = host.ctx
   clear()
@@ -373,7 +373,7 @@ function drawSetup() {
     group('rivals', [1, 2, 3, 4, 5].map(n => [n, n]), settings.rivals)
   }
   const levels = [['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']]
-  group('level', settings.sandbox ? [['idle', '멈춤'], ...levels] : levels, settings.sandbox || settings.level !== 'idle' ? settings.level : 'normal')
+  group('level', settings.sandbox ? [['idle', '멈춤'], ...levels] : levels, settings.sandbox || settings.level !== 'idle' ? settings.level : 'easy')
   if (resumable(saved?.game?.state)) aside({ label: '이어하기', run: () => start(saved) })
   main({ label: '시작', run: () => start() })
 }
