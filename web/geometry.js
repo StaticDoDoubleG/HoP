@@ -3,17 +3,17 @@ const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
 
 /** 경계 파일이 맵에 맞는지 검사한다. 문제 목록을 돌려준다. */
 export function checkShape(file, map) {
-  if (file?.format !== 'hop-shape/1') return ['format은 "hop-shape/1"만 지원']
+  if (file?.format !== 'hop-shape/1') return ['format은 "hop-shape/1"만 지원합니다']
   const errors = [], ids = new Set(map.regions.map(n => n.id)), shapes = file.shapes
   const good = rings => Array.isArray(rings) && rings.every(r => Array.isArray(r) && r.length > 2 && r.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)))
-  if (!file.source) errors.push('source에 자료의 출처를 적는다')
-  if (file.map !== map.id) errors.push(`맵 "${file.map}"의 경계 파일이다`)
-  if (typeof shapes !== 'object' || !shapes || Array.isArray(shapes)) return [...errors, 'shapes에 지역 id마다 고리의 목록을 적는다']
+  if (!file.source) errors.push('source에 자료의 출처를 적어야 합니다')
+  if (file.map !== map.id) errors.push(`맵 "${file.map}"의 경계 파일입니다`)
+  if (typeof shapes !== 'object' || !shapes || Array.isArray(shapes)) return [...errors, 'shapes에 지역 id마다 고리의 목록을 적어야 합니다']
   for (const [id, rings] of Object.entries(shapes)) {
     if (!ids.has(id)) errors.push(`맵에 없는 지역 "${id}"`)
-    if (!good(rings) || !rings.length) errors.push(`${id}: 고리의 목록으로 적는다. 고리 하나에 점이 3개 이상 필요하다`)
+    if (!good(rings) || !rings.length) errors.push(`${id}: 고리의 목록으로 적어야 합니다. 고리 하나에 점이 3개 이상 필요합니다`)
   }
-  if (file.backdrop !== undefined && !good(file.backdrop)) errors.push('backdrop은 고리의 목록으로 적는다. 고리 하나에 점이 3개 이상 필요하다')
+  if (file.backdrop !== undefined && !good(file.backdrop)) errors.push('backdrop은 고리의 목록으로 적어야 합니다. 고리 하나에 점이 3개 이상 필요합니다')
   return errors
 }
 

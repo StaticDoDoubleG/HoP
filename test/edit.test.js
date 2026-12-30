@@ -210,11 +210,11 @@ test('고칠 곳은 어느 시나리오의 어느 세력인지 알려 준다', (
   assert.deepEqual(look(structuredClone(field), lose), [{ text: '남: 수도를 정하지 않았습니다', scenario: 'war', seat: 0 }])
   assert.deepEqual(look(structuredClone(wars), lose), [{ text: '휴전, 동: 수도를 정하지 않았습니다', scenario: 'truce', seat: 0 }])
   const shallow = m => { m.scenarios.at(-1).factions[1].tech = ['air'] }
-  assert.deepEqual(look(structuredClone(field), shallow), [{ text: '북: "air"보다 "signals"가 먼저 필요함', scenario: 'war', seat: 1 }])
-  assert.deepEqual(look(structuredClone(wars), shallow), [{ text: '휴전, 서: "air"보다 "signals"가 먼저 필요함', scenario: 'truce', seat: 1 }])
+  assert.deepEqual(look(structuredClone(field), shallow), [{ text: '북: "air"보다 "signals"가 먼저 필요합니다', scenario: 'war', seat: 1 }])
+  assert.deepEqual(look(structuredClone(wars), shallow), [{ text: '휴전, 서: "air"보다 "signals"가 먼저 필요합니다', scenario: 'truce', seat: 1 }])
   const same = m => { m.scenarios.at(-1).factions[1].color = m.scenarios.at(-1).factions[0].color }
-  assert.deepEqual(look(structuredClone(field), same), [{ text: '시나리오: 두 세력의 색이 같다', scenario: 'war' }])
-  assert.deepEqual(look(structuredClone(wars), same), [{ text: '휴전: 두 세력의 색이 같다', scenario: 'truce' }])
+  assert.deepEqual(look(structuredClone(field), same), [{ text: '시나리오: 두 세력의 색이 같습니다', scenario: 'war' }])
+  assert.deepEqual(look(structuredClone(wars), same), [{ text: '휴전: 두 세력의 색이 같습니다', scenario: 'truce' }])
   // 지도의 문제에는 시나리오가 붙지 않는다.
   assert.deepEqual(look(structuredClone(wars), m => { m.regions[0].grain = 9 }).map(x => x.scenario), [undefined])
 })
@@ -233,7 +233,7 @@ test('시나리오가 여럿인 맵도 파일 하나로 오가고 검사를 받�
     assert.deepEqual([good.status, /시나리오 2/.test(good.stdout)], [0, true], good.stdout)
     bad.scenarios[1].factions[2].holds.home = 1
     const { status, stdout } = run(bad)
-    assert.deepEqual([status, /시나리오 truce 북: "home"를 다른 세력도 가짐/.test(stdout)], [1, true], stdout)
+    assert.deepEqual([status, /시나리오 truce 북: "home"를 다른 세력도 가지고 있습니다/.test(stdout)], [1, true], stdout)
   } finally { rmSync(dir, { recursive: true }) }
 })
 

@@ -6,7 +6,7 @@ import { loadDoc, loadRules } from './load.js'
 
 const { map, shape } = loadDoc(process.argv[2]), rules = loadRules()
 const { errors, warnings } = checkMap(map, rules), count = key => map[key]?.length ?? 0, few = list => `${list.slice(0, 8).join(', ')}${list.length > 8 ? ` 외 ${list.length - 8}곳` : ''}`
-if (!shape) warnings.push('경계가 없다. 화면에서는 표시 위치로 나눈 칸을 그린다')
+if (!shape) warnings.push('경계가 없습니다. 화면에서는 표시 위치로 나눈 칸을 그립니다')
 else if (!errors.length) {
   const wrong = checkShape(shape, map)
   errors.push(...wrong.map(e => `경계: ${e}`))
@@ -29,4 +29,4 @@ console.log(`${map.name}: 지역 ${count('regions')}, 바다 ${count('seas')}, �
 for (const w of warnings) console.log(`주의  ${w}`)
 for (const e of errors) console.log(`오류  ${e}`)
 if (errors.length) process.exitCode = 1
-else console.log('규약에 맞는다')
+else console.log('규약에 맞습니다')
