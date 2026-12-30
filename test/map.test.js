@@ -171,7 +171,12 @@ test('기술이 쓰지 않는 효과를 적으면 어디인지 주의를 준다'
 
 test('비행단을 처음부터 기지에 둔다', () => {
   const put = (tech, wings) => broken(m => { const [f] = m.scenarios[0].factions; f.holds.deep = 1; Object.assign(f, { tech, wings }) })
-  for (const [tech, wings] of [[{ signals: 1 }, []], [['signals', 'air'], ['home', 'plain', 'valley']], [{ signals: 1, air: 3 }, ['home', 'plain', 'valley', 'isle']], [{ signals: 1, air: 1, carrier: 1 }, ['home', 'deep']]]) assert.deepEqual([put(tech, wings).errors, put(tech, wings).warnings.filter(w => w.includes('wings'))], [[], []])
+  for (const [tech, wings] of [[{ signals: 1 }, []], [['signals', 'air'], ['home', 'plain', 'valley']], [{ signals: 1, air: 3 }, ['home', 'plain', 'valley', 'isle']], [{ signals: 1, air: 1, carrier: 1 }, ['home', 'deep']]]) assert.deepEqual(put(tech, wings).errors, [])
+  // 산업이나 상한보다 많으면 오류가 아니라 주의다.
+  const over = air => broken(m => { Object.assign(m.scenarios[0].factions[0], { tech: ['signals', 'air'], wings: ['home', 'plain', 'valley'] }); m.rules = { air } }), notes = air => over(air).warnings.filter(w => w.includes('비행단'))
+  assert.deepEqual([over({ industryPerWing: 2 }).errors, notes({ industryPerWing: 2 })], [[], []])
+  assert.deepEqual([over({ industryPerWing: 3 }).errors, notes({ industryPerWing: 3 })], [[], ['시나리오 war 남: 비행단이 3개인데 산업으로는 2개까지 둘 수 있습니다. 넘치는 비행단은 첫 턴에 없어집니다']])
+  assert.match(notes({ industryPerWing: 1, maxWings: 2 }).join(), /air\.maxWings는 2입니다/)
 })
 
 test('공군 작전 규칙이 든 규칙 파일도 받고, 없앤 규칙은 예전 맵에서 버린다', () => {

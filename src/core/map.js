@@ -180,7 +180,8 @@ export function checkMap(map, rules) {
   checkBan(map.ban, 'map', rules, errors)
   rules = applyRules(rules, map.rules, '맵 rules', errors, warnings)
   const water = new Map(seas.map(s => [s.id, Array.isArray(s.allow) ? s.allow : []]))
-  for (const s of scenarios) checkScenario(s, { land, water, spans, rules, mapBan: map.ban ?? [], errors, warnings, lost, spell })
+  const works = new Map(regions.map(r => [r.id, grade(map, r, 'industry')]))
+  for (const s of scenarios) checkScenario(s, { land, water, works, spans, rules, mapBan: map.ban ?? [], errors, warnings, lost, spell })
   if (new Set(scenarios.map(s => s.id)).size !== scenarios.length) lost('시나리오 id가 중복됩니다')
   if (new Set(scenarios.map(s => s.name)).size !== scenarios.length) warnings.push('시나리오 이름이 겹쳐 고를 때 구별할 수 없습니다')
   if (errors.length) return { errors, warnings, broken }
@@ -200,7 +201,7 @@ function checkBan(ban = [], at, rules, errors) {
   for (const x of ban) if (x !== 'navy' && !Object.hasOwn(rules.tech, x)) errors.push(`${at}: ban에 모르는 항목 "${x}"`)
 }
 
-function checkScenario(s, { land, water, spans, rules, mapBan, errors, warnings, lost, spell }) {
+function checkScenario(s, { land, water, works, spans, rules, mapBan, errors, warnings, lost, spell }) {
   const at = `시나리오 ${s.id}`, taken = new Set(), { factions, bridgesDown = [] } = s
   if (!isText(s.name)) errors.push(`${at}: name이 필요합니다`)
   if (!Array.isArray(factions) || !factions.every(isObj)) return lost(`${at}: factions는 { }의 목록으로 적어야 합니다`)
@@ -230,7 +231,7 @@ function checkScenario(s, { land, water, spans, rules, mapBan, errors, warnings,
     if (f.standby !== undefined && (!land.has(f.standby) || !Object.hasOwn(holds, f.standby) || f.standby === f.capital)) lost(`${who}: 임시 수도는 가진 지역 중 수도가 아닌 곳으로 정해야 합니다`)
     if (f.points !== undefined && !(isNum(f.points) && f.points >= 0)) errors.push(`${who}: points는 0 이상의 수로 적어야 합니다`)
     checkBan(f.ban, who, rules, errors)
-    if (f.wings !== undefined) checkWings(f.wings, { who, holds, tech, land, water, rules, errors, lost })
+    if (f.wings !== undefined) checkWings(f.wings, { who, holds, tech, land, water, works, rules, errors, warnings, lost })
     for (const [t, level] of Object.entries(tech)) {
       if (!Object.hasOwn(rules.tech, t)) { lost(`${who}: 모르는 기술 "${t}"`); continue }
       const { needs, levels } = rules.tech[t]
@@ -248,7 +249,7 @@ function checkScenario(s, { land, water, spans, rules, mapBan, errors, warnings,
 }
 
 /** 처음부터 비행단이 있는 기지. 가진 지역이나 항모를 띄울 수 있는 바다에 하나씩만 둔다. */
-function checkWings(wings, { who, holds, tech, land, water, rules, errors, lost }) {
+function checkWings(wings, { who, holds, tech, land, water, works, rules, errors, warnings, lost }) {
   if (!Array.isArray(wings) || !wings.every(isText)) return lost(`${who}: wings는 ["지역"]처럼 id의 목록으로 적어야 합니다`)
   for (const id of new Set(wings)) {
     const allow = water.get(id)
@@ -261,6 +262,10 @@ function checkWings(wings, { who, holds, tech, land, water, rules, errors, lost 
   const limit = rules.tech.air?.levels[tech.air - 1]?.wings ?? 0
   if (!Object.hasOwn(tech, 'air')) errors.push(`${who}: 비행단을 두려면 "air" 기술이 필요합니다`)
   else if (limit && wings.length > limit) errors.push(`${who}: 비행단이 ${wings.length}개입니다. 공군 ${tech.air}단계에서는 ${limit}개까지 둘 수 있습니다`)
+  // 산업이나 맵의 상한을 넘으면 게임은 되지만 첫 턴에 남는 비행단이 없어진다.
+  const { industryPerWing, maxWings } = rules.air, industry = Object.keys(holds).reduce((sum, id) => sum + (works.get(id) ?? 0), 0), most = 1 + Math.floor(industry / industryPerWing)
+  if (wings.length > most) warnings.push(`${who}: 비행단이 ${wings.length}개인데 산업으로는 ${most}개까지 둘 수 있습니다. 넘치는 비행단은 첫 턴에 없어집니다`)
+  if (maxWings && wings.length > maxWings) warnings.push(`${who}: 비행단이 ${wings.length}개인데 air.maxWings는 ${maxWings}입니다. 넘치는 비행단은 첫 턴에 없어집니다`)
 }
 
 export function compileMap(map, rules) {
