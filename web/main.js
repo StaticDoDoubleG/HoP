@@ -433,16 +433,16 @@ const describe = i => {
 }
 
 function picture(steps) {
-  const s = view.seats, source = myTurn() && view.phase === 'ops' && ui.sel !== null && held()[me].has(ui.sel) && !ui.panel && !ui.placing && !ui.dropping
+  const s = view.seats, source = myTurn() && view.phase === 'ops' && ui.sel !== null && held()[me].has(ui.sel) && !ui.panel && !ui.placing && !ui.filling && !ui.dropping
   const open = source && !steps ? routes(ctx, view, me, ui.sel) : null, results = new Map((steps ?? []).map(x => [x.to, x]))
   // 비행단을 지을 때는 지을 수 없는 곳을, 지을 곳을 정했으면 거기서 폭격할 수 없는 곳을 흐리게 한다.
   const { placing } = ui, range = placing && farthest()
   const away = i => placing && !node(i).sea && (ui.sel === null ? !vacant(i) : ctx.map.dist[ui.sel][i] > range)
   // 멀리서 볼 때는 병력이 많은 곳만 숫자를 쓴다.
   const large = view.troops.map((t, i) => node(i).sea || view.owner[i] === NEUTRAL ? 0 : t).sort((a, b) => b - a)[12] ?? 0
-  const ready = view.phase === 'ops' && myTurn() ? front() : null, raid = !steps && !placing && raidOn(ui.sel)
+  const ready = view.phase === 'ops' && myTurn() ? front() : null, raid = !steps && !placing && !ui.filling && raidOn(ui.sel)
   // 주 버튼이 할 일을 화살표로 그린다. 합동 공격은 부대마다 하나씩이다.
-  const joint = jointNow(), lead = raid || steps || placing || ui.sel === null || view.owner[ui.sel] === me ? null : fireOn(leadOn(ui.sel) === 'missile' ? 'missile' : 'shell', ui.sel)
+  const joint = jointNow(), lead = raid || steps || placing || ui.filling || ui.sel === null || view.owner[ui.sel] === me ? null : fireOn(leadOn(ui.sel) === 'missile' ? 'missile' : 'shell', ui.sel)
   const bombed = new Set(joint ? joint.from.map(x => x.at) : raid && leadOn(ui.sel) === 'strike' ? raid.around.map(h => h.at) : [])
   const sent = new Map(joint?.from.map(x => [x.at, x.troops])), last = steps && ui.path.at(-1), sails = steps && carried(steps)
   const paths = joint ? joint.from.map(x => ({ nodes: [x.at, joint.to], lose: !joint.win }))
@@ -527,7 +527,8 @@ function drawGame(steps) {
     return main({ label: first ? '여기서 시작' : '수도로 정하기', off: !ok, run: () => send({ type: view.phase, region: i }) })
   }
   if (view.options.tech && !steps) aside({ label: free() ? '연구' : `연구 ${Math.floor(s.points)}점`, dot: !free() && Object.keys(ctx.rules.tech).some(t => !researchError(ctx, view, me, t)), run: () => { ui.panel = true; ui.order = null; ui.action = null; ui.note = ''; render() } })
-  drawChips(list)
+  // 병력 수를 정하는 동안에는 다른 일을 고르지 않으므로 칩을 감춘다.
+  drawChips(ui.filling || ui.dropping ? [] : list)
   if (ui.placing) return drawPlacing(i)
   if (ui.joint) return drawJoint(jointNow())
   if (view.phase === 'deploy') {
@@ -619,7 +620,7 @@ function drawPlacing(i) {
 
 function drawChips(list) {
   chips($('chips'), list.map(a => ({
-    icon: a.icon, label: a.label, on: a.moving ? ui.moving : a.filling ? ui.filling : a.placing ? ui.placing : a.dropping ? ui.dropping : a.now || a.joint !== undefined ? undefined : JSON.stringify(a.cmd) === ui.action,
+    icon: a.icon, label: a.label, on: a.moving ? ui.moving : a.placing ? ui.placing : a.filling || a.dropping || a.now || a.joint !== undefined ? undefined : JSON.stringify(a.cmd) === ui.action,
     run() {
       const key = JSON.stringify(a.cmd)
       ui.note = ''
@@ -627,9 +628,9 @@ function drawChips(list) {
       if (a.at !== undefined) Object.assign(ui, { sel: a.at, path: null })
       if (a.placing) ui.placing = !ui.placing
       else if (a.joint !== undefined) Object.assign(ui, { sel: a.joint, path: null, action: null, joint: { to: a.joint, out: [] } })
-      else if (a.dropping) Object.assign(ui, { dropping: true, action: null, moving: false, troops: view.seats[me].pool })
+      else if (a.dropping) Object.assign(ui, { dropping: true, action: null, moving: false, placing: false, troops: view.seats[me].pool })
       else if (a.moving) Object.assign(ui, { moving: !ui.moving, action: null })
-      else if (a.filling) Object.assign(ui, { filling: !ui.filling, action: null, moving: false, troops: ui.fill })
+      else if (a.filling) Object.assign(ui, { filling: true, action: null, moving: false, placing: false, troops: ui.fill })
       else Object.assign(ui, { action: ui.action === key ? null : key, moving: false, filling: false })
       render()
     }
