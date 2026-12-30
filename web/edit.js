@@ -24,11 +24,12 @@ function forget(map, id) {
 function drop(f, id) {
   delete f.holds[id]
   for (const key of ['capital', 'standby']) if (f[key] === id) delete f[key]
+  setWing(f, id, false)
 }
 
 /**
  * 여러 지역을 keep 하나로 합치고 새 경계를 돌려준다. 이름과 등급은 keep의 것을 쓴다.
- * 바깥 이웃과는 가장 건너기 쉬운 길로 잇고, 병력은 더한다. 한 이웃과 다리가 여럿이면 하나만 남기고, 모두 끊긴 시나리오에서만 끊는다. 두 세력이 나눠 가진 곳은 수도가 있거나 더 많이 가진 쪽이 갖는다.
+ * 바깥 이웃과는 가장 건너기 쉬운 길로 잇고, 병력은 더하고 비행단은 하나만 남긴다. 한 이웃과 다리가 여럿이면 하나만 남기고, 모두 끊긴 시나리오에서만 끊는다. 두 세력이 나눠 가진 곳은 수도가 있거나 더 많이 가진 쪽이 갖는다.
  */
 export function mergeRegions(map, shape, ids, keep = ids[0]) {
   const all = new Set(ids), ways = new Map(), ease = ['land', 'river', 'pass']
@@ -41,18 +42,19 @@ export function mergeRegions(map, shape, ids, keep = ids[0]) {
   const wars = (map.scenarios ?? []).map(s => {
     const parts = s.factions.map(f => ids.filter(id => Object.hasOwn(f.holds, id))), weight = (f, k) => parts[k].length && parts[k].length + (all.has(f.capital) ? ids.length : 0)
     const best = s.factions.reduce((b, f, k) => weight(f, k) > (b < 0 ? 0 : weight(s.factions[b], b)) ? k : b, -1), f = s.factions[best]
-    return { s, f, troops: f && parts[best].reduce((n, id) => n + f.holds[id], 0), capital: f && all.has(f.capital), standby: f && all.has(f.standby), down: [...spans].filter(([, list]) => list.every(b => (s.bridgesDown ?? []).some(e => joins(e, ...b.between)))).map(([out]) => out) }
+    return { s, f, troops: f && parts[best].reduce((n, id) => n + f.holds[id], 0), capital: f && all.has(f.capital), standby: f && all.has(f.standby), wing: f?.wings?.some(id => all.has(id)), down: [...spans].filter(([, list]) => list.every(b => (s.bridgesDown ?? []).some(e => joins(e, ...b.between)))).map(([out]) => out) }
   })
   for (const id of ids) forget(map, id)
   map.regions = map.regions.filter(r => r.id === keep || !all.has(r.id))
   for (const [out, type] of ways) map.links.push(type === 'land' ? [keep, out] : [keep, out, type])
   for (const [out, [b]] of spans) map.bridges.push({ ...b, between: [keep, out] })
-  for (const { s, f, troops, capital, standby, down } of wars) {
+  for (const { s, f, troops, capital, standby, wing, down } of wars) {
     for (const out of down) s.bridgesDown.push([keep, out])
     if (!f) continue
     f.holds[keep] = troops
     if (capital) f.capital = keep
     if (standby && !capital) f.standby = keep
+    if (wing) setWing(f, keep, true)
   }
   const parts = shape ? ids.flatMap(id => Object.hasOwn(shape.shapes, id) ? [shape.shapes[id]] : []) : []
   if (!parts.length) return
@@ -190,9 +192,33 @@ export function give(map, s, k, ids, troops) {
 export const release = drop
 export function setCapital(f, id) { f.capital = id; if (f.standby === id) delete f.standby }
 
+/** 이 세력이 처음부터 둘 수 있는 비행단 수 */
+export function wingLimit(f, rules) {
+  const level = startTech(f).air
+  return level ? rules.tech.air.levels[level - 1]?.wings || Infinity : 0
+}
+/** 이곳에 비행단을 더 둘 수 없는 까닭. 둘 수 있으면 null이다. rules는 맵과 시나리오가 덮어쓴 규칙이다. */
+export function wingError(map, f, id, rules) {
+  const sea = map.seas?.find(s => s.id === id), limit = wingLimit(f, rules)
+  if (!Object.hasOwn(f.holds, id)) return '이 세력이 가진 곳에만 둘 수 있습니다'
+  if (f.wings?.includes(id)) return '비행단은 한곳에 하나만 둘 수 있습니다'
+  if (!limit) return '시작 기술에 공군이 있어야 합니다'
+  if (sea && !sea.allow.includes('carrier')) return '항모를 띄울 수 없는 바다입니다'
+  if (sea && !startTech(f).carrier) return '시작 기술에 항모전단이 있어야 합니다'
+  if ((f.wings?.length ?? 0) >= limit) return `공군 ${startTech(f).air}단계에서는 ${limit}개까지 둘 수 있습니다`
+  return null
+}
+/** 비행단을 두거나 뺀다. */
+export function setWing(f, id, on) {
+  if (!on && !f.wings) return
+  f.wings = [...(f.wings ?? []).filter(x => x !== id), ...(on ? [id] : [])]
+  trim(f, 'wings')
+}
+
 /**
  * 시작 기술의 단계를 정한다. 0이면 뺀다. 먼저 필요한 기술은 1단계로 함께 넣고, 이 기술이 있어야 하는 기술은 함께 뺀다.
  * 넣은 기술은 이 세력의 금지에서 뺀다. 맵 전체의 금지는 그대로 두므로 화면에서 고르지 못하게 한다.
+ * 공군 단계가 낮아지면 넘치는 비행단은 나중에 둔 것부터 뺀다.
  */
 export function setTech(f, tech, level, rules) {
   const own = startTech(f), added = new Set([tech])
@@ -206,6 +232,8 @@ export function setTech(f, tech, level, rules) {
   } else cut(tech)
   f.tech = Object.fromEntries(Object.keys(rules.tech).filter(t => own[t]).map(t => [t, own[t]]))
   trim(f, 'tech')
+  if (f.wings) f.wings = f.wings.slice(0, wingLimit(f, rules))
+  trim(f, 'wings')
 }
 
 /** 쓸 수 없는 것을 켜고 끈다. owner는 맵이나 세력이고, 금지한 기술과 바다에 둔 함대는 시작 상황에서도 뺀다. */
@@ -268,7 +296,7 @@ export function problems(map, sketch, rules) {
 export function territory(sketch, s) {
   const nodes = sketch.nodes.map(() => ({ troops: null, quiet: true, role: '' }))
   s?.factions.forEach((f, k) => {
-    for (const [id, troops] of Object.entries(f.holds)) { const i = sketch.index.get(id); if (i !== undefined) nodes[i] = { seat: k, color: f.color ?? COLORS[k], troops, quiet: troops === 1, capital: f.capital === id, standby: f.standby === id, role: '' } }
+    for (const [id, troops] of Object.entries(f.holds)) { const i = sketch.index.get(id); if (i !== undefined) nodes[i] = { seat: k, color: f.color ?? COLORS[k], troops, quiet: troops === 1, capital: f.capital === id, standby: f.standby === id, wings: f.wings?.includes(id) ? 1 : 0, role: '' } }
   })
   const bridges = sketch.bridges.map(({ ends }) => ({ up: !(s?.bridgesDown ?? []).some(e => joins(e, ...ends.map(i => sketch.nodes[i].id))), fixing: false }))
   return { nodes, bridges, path: null }
