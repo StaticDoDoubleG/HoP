@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { NEUTRAL, apply, bestStrike, bridgeError, canWing, commanded, createGame, effect, entryError, flightCap, holdings, income, kindsOf, level, marchPlan, movable, moveReach, researchError, sorties, strength, strikePlan, strikers, techCost, wingAt, wingCap } from '../src/core/game.js'
+import { NEUTRAL, apply, bestStrike, bridgeError, canWing, clash, commanded, createGame, effect, entryError, flightCap, holdings, income, kindsOf, level, marchPlan, movable, moveReach, researchError, sorties, strength, strikePlan, strikers, techCost, wingAt, wingCap } from '../src/core/game.js'
 import { startTech } from '../src/core/map.js'
 import { loadMap } from '../tools/load.js'
 import { field, make } from './fixture.js'
@@ -369,7 +369,15 @@ test('고고도 폭격은 맞닿은 곳까지 함께 치고, 내 땅과 고르�
   assert.deepEqual(bomb(s, 'high', 'port', 'bay').hits.map(h => name(h.at))[0], 'bay', '바다는 고른 곳일 때 맞는다')
 })
 
-test('비행기는 맞붙을 때만 잃고, 공군 단계가 낮은 쪽이 더 잃는다', () => {
+test('공중전은 비행기 수와 기술 점수를 곱해 견준다', () => {
+  const { survive } = ctx.rules.air, meet = (a, b, keep = survive) => clash([a, 3], [b, 10], keep)
+  assert.deepEqual([meet(1, 1), meet(4, 1), meet(7, 2), meet(10, 3)], [[0, 1], [1, 0], [0, 0], [0, 0]], '3점과 10점')
+  assert.deepEqual([clash([3, 2], [1, 5], 0.5), clash([3, 2], [1, 5], 0.51)], [[1, 0], [0, 0]], '나머지가 딱 절반이면 살아남는다')
+  assert.deepEqual([clash([3, 0.2], [1, 0.5], 0.5), clash([3, 0.1], [1, 0.3], 0)], [[1, 0], [0, 0]], '소수 점수에서도 경계가 흔들리지 않는다')
+  assert.deepEqual([clash([4, 3], [1, 6], 0), clash([4, 3], [0, 6], 0.5)], [[2, 0], [4, 0]], '나누어떨어지면 더 살지 않는다')
+})
+
+test('비행기는 맞붙을 때만 잃고, 미리 본 손실이 그대로 나온다', () => {
   const fight = (mine, theirs, change = () => {}) => {
     const s = flying({ town: [1, 20], base: [1, 5] }, [[mine, 0], [theirs, 0]])
     s.seats[1].capital = id('town')
@@ -378,27 +386,28 @@ test('비행기는 맞붙을 때만 잃고, 공군 단계가 낮은 쪽이 더 �
     return s
   }
   const duel = (...args) => { const { duel } = bomb(fight(...args)); return duel && [duel.lost, duel.killed] }
-  assert.deepEqual([duel(1, 1), duel(2, 1), duel(1, 2), duel(3, 1), duel(1, 3), duel(4, 1)], [[2, 2], [1, 3], [3, 1], [0, 4], [4, 0], [0, 4]])
-  let s = fight(1, 1), seen = bomb(s), r = apply(ctx, s, 0, strike('home', 'town'))
-  assert.deepEqual([seen.hits[0].lost, seen.duel], [3, { seat: 1, at: id('town'), lost: 2, killed: 2 }], '살아남은 만큼만 폭격한다')
+  // 세로줄이 폭격한 쪽, 가로줄이 막은 쪽의 공군 단계다. 한 편대끼리 맞붙어 잃는 수를 적는다.
+  assert.deepEqual([1, 2, 3, 4].map(a => [1, 2, 3, 4].map(b => duel(a, b).join(':')).join(' ')), ['4:4 4:2 4:1 4:1', '2:4 4:4 4:2 4:2', '1:4 2:4 4:4 4:3', '1:4 2:4 3:4 4:4'])
+  let s = fight(2, 1), seen = bomb(s), r = apply(ctx, s, 0, strike('home', 'town'))
+  assert.deepEqual([seen.hits[0].lost, seen.duel], [3, { seat: 1, at: id('town'), lost: 2, killed: 4 }], '살아남은 만큼만 폭격한다')
   assert.deepEqual([r.events[0].hits, r.events[0].duel], [seen.hits, seen.duel])
-  assert.deepEqual([wingAt(r.state, 0, id('home')), wingAt(r.state, 1, id('town'))], [{ at: id('home'), all: 2, ready: 0, alert: 4 }, { at: id('town'), all: 2, ready: 4, alert: 0 }])
+  assert.deepEqual([wingAt(r.state, 0, id('home')), wingAt(r.state, 1, id('town'))], [{ at: id('home'), all: 2, ready: 0, alert: 4 }, { at: id('town'), all: 0, ready: 4, alert: 0 }])
   assert.equal(bomb(r.state, 'low', 'port').duel, null, '한 차례에 정원까지만 요격한다')
   s = apply(ctx, fight(1, 3), 0, strike('home', 'town'))
   assert.deepEqual([s.events[0].hits, s.state.troops[id('town')], wingAt(s.state, 0, id('home')).all], [[], 20, 0], '모두 격추되면 폭격하지 못한다')
   assert.equal(duel(1, 1, s => { s.seats[1].fuel = 0 }), null, '항공유가 없으면 요격도 못 한다')
   assert.equal(duel(1, 1, s => { s.seats[1].capital = id('base'); s.seats[1].wings = [wing('town')] }), null, '통제가 끊긴 땅에서는 요격이 없다')
   assert.equal(bomb(fight(4, 3), 'stealth').duel, null, '스텔스는 스텔스가 있는 상대만 요격한다')
-  assert.deepEqual([bomb(fight(4, 4), 'stealth').duel.lost, bomb(fight(4, 3), 'low').duel.lost], [2, 1])
+  assert.deepEqual([bomb(fight(4, 4), 'stealth').duel.lost, bomb(fight(4, 3), 'low').duel.lost], [4, 3])
 })
 
 test('상대 턴에 요격한 비행기는 다시 요격하고, 격추된 비행기는 내 턴에 채워진다', () => {
-  let s = flying({ town: [1, 20] }, [[1, 0], [1, 0]])
+  let s = flying({ town: [1, 20] }, [[2, 0], [1, 0]])
   s.seats[1].capital = id('town')
   s.seats[1].wings = [wing('town')]
   s = run(s, strike('home', 'town'))
   s = run(s, { type: 'end' })
-  assert.deepEqual([wingAt(s, 1, id('town')), wingAt(s, 0, id('home'))], [wing('town', 4), { at: id('home'), all: 2, ready: 0, alert: 2 }], '내 턴에 떴어도 상대 턴에는 요격한다')
+  assert.deepEqual([wingAt(s, 1, id('town')), wingAt(s, 0, id('home'))], [wing('town', 2), { at: id('home'), all: 2, ready: 0, alert: 2 }], '내 턴에 떴어도 상대 턴에는 요격한다')
   s = run(deployAll(s), { type: 'end' })
   assert.deepEqual(wingAt(s, 0, id('home')), wing('home', 4))
 })

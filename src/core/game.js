@@ -270,11 +270,23 @@ function interceptor(ctx, state, seat, kind, to, held) {
   return state.seats[def].wings.filter(w => w.alert > 0 && held[def].has(w.at) && dist[w.at][to] <= air.range).sort((a, b) => dist[a.at][to] - dist[b.at][to])[0] ?? null
 }
 
-/** 공중전에서 양쪽이 잃는 비행기. 공군 단계가 낮은 쪽이 더 잃는다. */
+/**
+ * 공중전에서 살아남는 비행기 [왼쪽, 오른쪽]. 한쪽은 [비행기 수, 한 대의 점수]다.
+ * 점수의 합이 작은 쪽은 모두 격추되고, 같으면 둘 다 격추된다. 큰 쪽은 남은 점수만큼 살아남고, 한 대에 못 미치는 나머지는 survive 이상이어야 한 대로 친다.
+ */
+export function clash([n, a], [m, b], survive) {
+  const lead = n * a - m * b, tiny = 1e-9
+  if (Math.abs(lead) < tiny) return [0, 0]
+  const left = Math.abs(lead) / (lead > 0 ? a : b), whole = Math.floor(left + tiny), rest = left - whole
+  const alive = whole + (rest > tiny && rest >= survive - tiny ? 1 : 0)
+  return lead > 0 ? [alive, 0] : [0, alive]
+}
+
+/** 요격당했을 때 양쪽이 잃는 비행기 */
 function dogfight(ctx, state, seat, n, def, wing) {
-  const { kill, killStep, size } = ctx.rules.air, gap = airLevel(ctx, state, seat) - airLevel(ctx, state, def), m = Math.min(size, wing.alert)
-  const downed = (mine, theirs, lead) => Math.min(theirs, Math.round(mine * Math.min(1, Math.max(0, kill + killStep * lead)) + 1e-9))
-  return { seat: def, at: wing.at, lost: downed(m, n, -gap), killed: downed(n, m, gap) }
+  const { size, survive } = ctx.rules.air, m = Math.min(size, wing.alert), score = who => effect(ctx, state, who, 'air', 'score', 1)
+  const [mine, theirs] = clash([n, score(seat)], [m, score(def)], survive)
+  return { seat: def, at: wing.at, lost: n - mine, killed: m - theirs }
 }
 
 /** 비행기 planes기의 kind 편대가 at에 주는 피해. 방공망은 통제하는 지역과 함대만 지킨다. */

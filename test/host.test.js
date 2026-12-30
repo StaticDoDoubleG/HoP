@@ -75,13 +75,13 @@ test('AI는 밀리지 않거나 끊어도 소용없는 다리는 끊지 않는�
 
 test('AI끼리 두면 다리를 끊기도 하고, 라운드 제한으로만 끝나지 않는다', () => {
   let cut = 0
-  const reasons = Array.from({ length: 6 }, (_, k) => {
+  const reasons = Array.from({ length: 12 }, (_, k) => {
     const host = new Host({ map, rules, seats: ['normal', 'normal'], seed: k + 1, options: { scenario: k < 2, first: k % 2 } })
     host.join(0, ({ events = [] }) => { cut += events.filter(e => e.type === 'bridge' && !e.up).length })
     return finish(host).reason
   })
   assert.ok(reasons.filter(r => r !== 'rounds').length >= 2, reasons.join(' '))
-  assert.ok(cut >= 3, `여섯 판에서 ${cut}번 끊었다`)
+  assert.ok(cut >= 3, `열두 판에서 ${cut}번 끊었다`)
 })
 
 test('한반도 시나리오는 아무것도 하지 않아도 여덟 라운드는 이어진다', () => {

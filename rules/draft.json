@@ -1,6 +1,6 @@
 {
   "format": "hop-rules/5",
-  "id": "draft-6",
+  "id": "draft-7",
   "victory": { "share": 0.5, "maxRounds": 40 },
   "start": { "capitalTroops": 8, "neutralTroops": 2, "lateTroops": 3 },
   "recruit": { "firstRound": 1, "min": 3, "perRegion": 0.3, "perGrain": 0.25, "zoneTiers": [[0.6, 0.1], [1, 0.25]] },
@@ -8,7 +8,7 @@
   "march": { "reach": 3, "garrison": 1 },
   "combat": { "defense": 1.2, "capital": 1.25 },
   "bridge": { "rebuildTurns": 2 },
-  "air": { "range": 2, "industryPerWing": 12, "maxWings": 0, "strike": 4, "size": 4, "refill": 2, "kill": 0.5, "killStep": 0.25,
+  "air": { "range": 2, "industryPerWing": 12, "maxWings": 0, "strike": 4, "size": 4, "refill": 2, "survive": 0.5,
     "kinds": {
       "low":     { "name": "저고도 폭격", "strike": 1.5 },
       "mid":     { "name": "중고도 폭격", "strike": 1.25, "range": 1 },
@@ -22,10 +22,10 @@
     "artillery": { "name": "화력",       "needs": [], "levels": [{ "cost": 8, "highland": 1.25 }, { "cost": 12, "highland": 1.4, "power": 1.1 }, { "cost": 18, "highland": 1.6, "power": 1.2 }] },
     "armor":     { "name": "기갑",       "needs": [], "levels": [{ "cost": 10, "power": 1.25 }, { "cost": 14, "power": 1.4 }, { "cost": 20, "power": 1.6 }] },
     "air":       { "name": "공군",       "needs": ["signals"], "levels": [
-      { "cost": 9,  "wings": 3, "flights": 1, "kinds": ["low"] },
-      { "cost": 14, "wings": 6, "flights": 1, "kinds": ["low", "mid"] },
-      { "cost": 20, "wings": 0, "flights": 2, "kinds": ["low", "mid", "high"] },
-      { "cost": 28, "wings": 0, "flights": 2, "kinds": ["low", "mid", "high", "stealth"] }
+      { "cost": 9,  "wings": 3, "flights": 1, "score": 3,  "kinds": ["low"] },
+      { "cost": 14, "wings": 6, "flights": 1, "score": 6,  "kinds": ["low", "mid"] },
+      { "cost": 20, "wings": 0, "flights": 2, "score": 10, "kinds": ["low", "mid", "high"] },
+      { "cost": 28, "wings": 0, "flights": 2, "score": 15, "kinds": ["low", "mid", "high", "stealth"] }
     ] },
     "airdef":    { "name": "방공망",     "needs": [], "levels": [
       { "cost": 8,  "block": { "low": 0.5 } },

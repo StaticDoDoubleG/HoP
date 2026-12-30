@@ -98,7 +98,8 @@ function bombard(w) {
   if (!wings.length || !sorties(ctx, w.view, seat)) return null
   const view = { ...w.view, seats: w.view.seats.with(seat, { ...me, wings }) }, most = sorties(ctx, view, seat), options = []
   const plan = (kind, from, to) => ({ kind, from, to, ...strikePlan(ctx, view, seat, kind, from, to, held) })
-  const best = to => { const x = view.troops[to] ? bestStrike(ctx, view, seat, to, held) : null; return x && plan(x.kind, x.from, to) }
+  /** 폭격하기 전에 모두 격추될 곳은 치지 않는다. */
+  const best = to => { const x = view.troops[to] ? bestStrike(ctx, view, seat, to, held) : null, y = x && plan(x.kind, x.from, to); return y?.hits.length ? y : null }
   /** 공중전으로 얻고 잃는 비행기의 값 */
   const duel = x => x.duel ? (x.duel.killed - x.duel.lost) * 0.3 : 0
   const add = (x, gain) => options.push({ x, gain: gain + duel(x) })
@@ -106,8 +107,7 @@ function bombard(w) {
   for (const [to, units] of front) {
     const x = best(to)
     if (!x) continue
-    const left = view.troops[to], damage = x.hits[0]?.lost ?? 0, unit = units[0], power = unit.n / unit.ratio
-    if (!damage) { add(x, 0); continue }
+    const left = view.troops[to], damage = x.hits[0].lost, unit = units[0], power = unit.n / unit.ratio
     const can = Math.min(most, wings.reduce((n, a) => n + (ctx.map.dist[a.at][to] <= strikeRange(ctx, x.kind) ? Math.ceil(a.ready / air.size) : 0), 0)), clear = Math.ceil(left / damage)
     // 비우면 1칸을 쓰지 않으므로 그 너머까지 갈 수 있다.
     const beyond = w.profile.plan && clear <= can && !node(w, to).sea ? Math.max(0, ...neighbors(w, to).filter(j => isTarget(w, j) && !node(w, j).sea && view.troops[j] * unit.ratio < unit.n - 2).map(j => targetValue(w, j))) * 0.7 : 0
@@ -130,7 +130,7 @@ function bombard(w) {
   if (first && first.gain > 0) return order(first.x)
   const rest = view.owner.flatMap((_, to) => isEnemy(w, to) && view.troops[to] && wings.some(a => ctx.map.dist[a.at][to] <= air.range + 2) ? best(to) ?? [] : [])
   const target = max(rest, x => x.hits.reduce((s, h) => s + h.lost, 0) + duel(x) * 3 + view.troops[x.to] * 0.1 + (neighbors(w, x.to).some(j => w.mine.has(j)) ? 3 : 0))
-  return target && (target.hits.length || duel(target) > 0) ? order(target) : null
+  return target ? order(target) : null
 }
 const order = ({ kind, from, to }) => ({ type: 'strike', kind, from, to })
 
