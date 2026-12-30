@@ -250,8 +250,20 @@ test('저장한 판은 그 시나리오로 이어지고, 시나리오가 없어�
 
 test('시작 기술과 금지를 함께 맞춘다', () => {
   const map = structuredClone(field), [f] = map.scenarios[0].factions
-  edit.setTech(f, 'carrier', true, rules)
-  assert.deepEqual(f.tech, ['signals', 'air', 'carrier'])
+  edit.setTech(f, 'carrier', 2, rules)
+  assert.deepEqual(f.tech, { signals: 1, air: 1, carrier: 2 })
+  edit.setTech(f, 'air', 3, rules)
+  edit.setTech(f, 'carrier', 1, rules)
+  edit.setTech(f, 'armor', 9, rules)
+  assert.deepEqual(f.tech, { signals: 1, armor: 3, air: 3, carrier: 1 }, '먼저 필요한 기술의 단계는 낮추지 않고, 마지막 단계를 넘지 않는다')
+  edit.setTech(f, 'air', 0, rules)
+  assert.deepEqual(f.tech, { signals: 1, armor: 3 })
+  f.ban = ['signals', 'network']
+  edit.setTech(f, 'air', 1, rules)
+  assert.deepEqual([f.tech, f.ban], [{ signals: 1, armor: 3, air: 1 }, ['network']], '넣은 기술은 금지에서 빠진다')
+  fine(map)
+  delete f.ban
+  edit.setTech(f, 'armor', 0, rules)
   edit.setBan(map, f, 'signals', true, rules)
   assert.deepEqual([f.tech, f.ban], [undefined, ['signals']])
   edit.setBan(map, map, 'navy', true, rules)

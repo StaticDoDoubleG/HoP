@@ -1,6 +1,6 @@
 // 맵 편집 화면. 한 번에 한 가지만 다룬다: 지역, 연결, 바다, 시나리오, 맵 전체.
 // 고치는 계산은 edit.js가 하고, 여기서는 무엇을 골랐는지와 되돌리기, 저장을 맡는다.
-import { COLORS, pickScenario, sketchMap } from '../src/core/map.js'
+import { COLORS, pickScenario, sketchMap, startTech } from '../src/core/map.js'
 import * as ops from './edit.js'
 import { exportMap, rename } from './library.js'
 import { $, aside, esc, form, group, head, josa, main } from './panel.js'
@@ -334,7 +334,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
       { id: 'acts', type: 'chips', items: [chip('brush', '영토 칠하기', go({ mode: 'give', erase: false })), ...s.factions.length > 2 ? [chip('delete', '세력 지우기', () => { at.seat = null; change(x => war(x).factions.splice(k, 1)) })] : []] },
       { id: 'name', type: 'text', label: '이름', value: f.name, set: v => change(x => { me(x).name = v }, `seat ${s.id} ${k}`) },
       { id: 'color', type: 'group', label: '색', bare: true, colors: true, items: COLORS.map(c => [c, `<span class="sr">${colorName[c]}</span>`, `--seat: ${look().seats[c].strong}`]), value: f.color ?? COLORS[k], set: c => change(x => ops.setColor(war(x), k, c)) },
-      { id: 'tech', type: 'chips', label: '시작 기술', items: all.map(([id, t]) => ({ label: t.name, on: !!f.tech?.includes(id), run: () => change(x => { if (!f.tech?.includes(id)) for (const need of [id, ...t.needs]) ops.setBan(x, me(x), need, false, rules); ops.setTech(me(x), id, !f.tech?.includes(id), rules) }) })) },
+      { id: 'tech', type: 'chips', label: '시작 기술', items: all.map(([id, t]) => ({ label: t.name, on: !!startTech(f)[id], run: () => change(x => ops.setTech(me(x), id, startTech(f)[id] ? 0 : 1, rules)) })) },
       { id: 'points', type: 'number', label: '연구 점수', value: f.points ?? null, hint: '0', set: v => change(x => { if (v) me(x).points = v; else delete me(x).points }, `points ${s.id} ${k}`) },
       { id: 'ban', type: 'chips', label: '쓸 수 없는 것', items: [...all.map(([id, t]) => [id, t.name]), ['navy', '해군']].filter(([id]) => !m.ban?.includes(id)).map(([id, name]) => ({ label: name, on: bans.includes(id), run: () => change(x => ops.setBan(x, me(x), id, !bans.includes(id), rules)) })) }
     ] }

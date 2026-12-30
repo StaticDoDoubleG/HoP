@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkMap, compileMap, mergeRules } from '../src/core/map.js'
+import { createContext, createGame } from '../src/core/game.js'
+import { checkMap, compileMap, mergeRules, startTech } from '../src/core/map.js'
 import { gridMap, loadMap, loadRules } from '../tools/load.js'
 import { checkShape, clearance, outlines, seams, topology } from '../web/geometry.js'
 import { field, wars } from './fixture.js'
@@ -47,6 +48,23 @@ test('규약을 어긴 맵은 이유와 함께 거절한다', () => {
     [m => { home(m).capital = 'camp' }, /수도는 가진/],
     [m => { base(m).tech = ['air'] }, /"signals"가 먼저/],
     [m => { base(m).tech = ['signals', 'air', 'carrier'] }, /금지된 기술 "carrier"/],
+    [m => { base(m).tech = { air: 1 } }, /"signals"가 먼저/],
+    [m => { base(m).tech = { signals: 1, air: 1, carrier: 1 } }, /금지된 기술 "carrier"/],
+    [m => { base(m).tech = { magic: 1 } }, /war 북: 모르는 기술 "magic"/],
+    ...[-1, 4, 1.5, '2', null].map(level => [m => { base(m).tech = { armor: level } }, /war 북: "armor"의 단계는 1~3/]),
+    [m => { base(m).tech = 'armor' }, /war 북: tech는/],
+    [m => { base(m).tech = [['armor', 2]] }, /war 북: tech는/],
+    [m => { base(m).tech = { armor: 2 }; m.rules = { tech: { armor: { levels: [{ cost: 5 }] } } } }, /"armor"의 단계는 1~1/],
+    [m => { m.rules = { tech: { armor: { levels: [] } } } }, /맵 rules\.tech\.armor\.levels: 단계를 1~5개/],
+    [m => { m.rules = { tech: { armor: { levels: Array(6).fill({ cost: 1 }) } } } }, /levels: 단계를 1~5개/],
+    [m => { m.rules = { tech: { armor: { levels: [{ cost: 5 }, 14] } } } }, /armor\.levels의 2단계: \{ \}로/],
+    [m => { m.rules = { tech: { armor: { levels: [{ power: 2 }] } } } }, /armor\.levels의 1단계: cost가 필요합니다/],
+    [m => { m.rules = { tech: { armor: { levels: [{ cost: 5 }, { cost: 5, pwoer: 2 }] } } } }, /armor\.levels의 2단계: 모르는 효과 "pwoer"/],
+    [m => { m.rules = { tech: { armor: { levels: [{ cost: 5, power: 0 }] } } } }, /1단계 power: 0보다 큰 수/],
+    [m => { m.rules = { tech: { air: { levels: [{ cost: 5, wings: 1.5 }] } } } }, /1단계 wings: 0 이상의 정수/],
+    [m => { m.rules = { tech: { network: { levels: [{ cost: 5, free: true }] } } } }, /1단계 free: 0이나 1/],
+    [m => { m.rules = { combat: { armor: 1.4 } } }, /combat\.armor: 바꿀 수 없는 규칙입니다\. tech\.armor\.levels에/],
+    [m => { m.rules = { tech: { air: { cost: 9 } } } }, /tech\.air\.cost: 바꿀 수 없는 규칙입니다\. tech\.air\.levels에/],
     [m => { home(m).color = 'pink' }, /색은 blue/],
     [m => { home(m).color = 'red' }, /색이 같습니다/],
     [m => { delete home(m).color }, /모든 세력에/],
@@ -87,6 +105,32 @@ test('시나리오끼리 id가 겹치면 거절하고, 이름이 겹치면 주�
   const twin = key => { const map = structuredClone(wars); map.scenarios[1][key] = map.scenarios[0][key]; return checkMap(map, rules) }
   assert.deepEqual([twin('id').errors, twin('id').broken], [['시나리오 id가 중복됩니다'], true])
   assert.deepEqual([twin('name').errors, twin('name').warnings.filter(w => w.includes('시나리오'))], [[], ['시나리오 이름이 겹쳐 고를 때 구별할 수 없습니다']])
+})
+
+test('시작 기술은 이름만 적은 목록과 단계를 적은 것을 모두 받는다', () => {
+  assert.deepEqual([startTech({}), startTech({ tech: ['signals', 'armor'] }), startTech({ tech: { armor: 3, air: 0 } })], [{}, { signals: 1, armor: 1 }, { armor: 3 }])
+  const f = { tech: { armor: 1 } }
+  startTech(f).armor = 2
+  assert.equal(f.tech.armor, 1, '맵은 그대로다')
+  const { errors } = broken(m => { Object.assign(m.scenarios[0].factions[1], { tech: { signals: 1, air: 2, armor: 3 } }) })
+  assert.deepEqual(errors, [])
+  // 단계를 바꾼 맵에서는 그 단계까지 적을 수 있다.
+  assert.deepEqual(broken(m => { m.rules = { tech: { armor: { levels: Array(5).fill({ cost: 5, power: 1.5, note: '설명' }) } } }; m.scenarios[0].factions[1].tech = { armor: 5 } }).errors, [])
+})
+
+test('단계가 없던 때의 맵이 그대로 열린다', () => {
+  const old = { ...structuredClone(mini), ban: ['carrier'], rules: { march: { reach: 4 }, air: { range: 4, industryPerWing: 120, maxWings: 3 } }, scenarios: [{ id: 'war', name: '전쟁', factions: [
+    { name: '갑', capital: 'a', tech: ['signals', 'air', 'armor'], ban: ['network'], holds: { a: 5 } }, { name: '을', capital: 'b', points: 3, holds: { b: 5 } }
+  ] }] }
+  const before = JSON.stringify(old)
+  assert.deepEqual(checkMap(old, rules), { errors: [], warnings: [], broken: false })
+  assert.deepEqual(compileMap(old, rules).scenarios[0].factions.map(startTech), [{ signals: 1, air: 1, armor: 1 }, {}])
+  assert.equal(JSON.stringify(old), before)
+  // 단계를 적은 맵과 똑같이 시작한다.
+  const now = structuredClone(old), begin = map => { const ctx = createContext({ map, rules, options: { scenario: true } }); return createGame(ctx) }
+  now.scenarios[0].factions[0].tech = { signals: 1, air: 1, armor: 1 }
+  assert.deepEqual(begin(old), begin(now))
+  assert.deepEqual(begin(old).seats[0].tech, { signals: 1, air: 1, armor: 1 })
 })
 
 test('무엇을 잘못 적어도 검사는 멈추지 않고 이유를 알려 준다', () => {

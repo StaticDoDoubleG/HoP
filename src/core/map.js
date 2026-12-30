@@ -33,9 +33,22 @@ const LIMITS = [
   [x => x > 0 && x <= 1, '0보다 크고 1 이하로 적어야 합니다', ['victory.share']]
 ]
 
-/** 세력의 시작 기술을 { 기술: 단계 }로 돌려준다. 목록으로 적은 것은 모두 1단계다. */
-export function startTech({ tech = {} }) {
-  return Object.fromEntries((Array.isArray(tech) ? tech.map(t => [t, 1]) : Object.entries(tech)).filter(([, n]) => n !== 0))
+/** 기술 단계에 적을 수 있는 항목. cost만 꼭 적는다. */
+const POSITIVE = [x => isNum(x) && x > 0, '0보다 큰 수로 적어야 합니다'], COUNT = [x => Number.isInteger(x) && x >= 0, '0 이상의 정수로 적어야 합니다']
+const EFFECTS = {
+  cost: [x => isNum(x) && x >= 0, '0 이상의 수로 적어야 합니다'], power: POSITIVE, highland: POSITIVE, sea: POSITIVE,
+  ops: COUNT, wings: COUNT, support: COUNT, range: COUNT, afterFall: COUNT, free: [x => x === 0 || x === 1, '0이나 1로 적어야 합니다']
+}
+export const MAX_LEVEL = 5
+
+function checkLevels(levels, at) {
+  if (!Array.isArray(levels) || levels.length < 1 || levels.length > MAX_LEVEL) return [`${at}: 단계를 1~${MAX_LEVEL}개 적어야 합니다`]
+  return levels.flatMap((level, i) => {
+    const here = `${at}의 ${i + 1}단계`
+    if (!isObj(level)) return [`${here}: { }로 적어야 합니다`]
+    const wrong = Object.entries(level).filter(([key]) => key !== 'note').flatMap(([key, value]) => !Object.hasOwn(EFFECTS, key) ? [`${here}: 모르는 효과 "${key}"`] : EFFECTS[key][0](value) ? [] : [`${here} ${key}: ${EFFECTS[key][1]}`])
+    return Object.hasOwn(level, 'cost') ? wrong : [`${here}: cost가 필요합니다`, ...wrong]
+  })
 }
 
 /** 덮어쓴 규칙으로 게임이 끝까지 돌아가는지 본다. */
@@ -43,9 +56,9 @@ function checkRules(rules, at) {
   const errors = LIMITS.flatMap(([ok, why, paths]) => paths.filter(path => !ok(path.split('.').reduce((o, key) => o[key], rules))).map(path => `${at}.${path}: ${why}`))
   if (!rules.recruit.zoneTiers.every(t => Array.isArray(t) && t.length === 2 && t.every(x => isNum(x) && x >= 0))) errors.push(`${at}.recruit.zoneTiers: [차지한 비율, 더 받는 비율]의 목록으로 적어야 합니다`)
   for (const [id, { name, needs, levels }] of Object.entries(rules.tech)) {
-    if (levels.length < 1 || levels.length > 5 || !levels.every(l => isObj(l) && isNum(l.cost) && Object.values(l).every(x => isNum(x) && x >= 0))) errors.push(`${at}.tech.${id}.levels: { "cost": 점수 }를 1~5개 적어야 합니다`)
     if (!isText(name)) errors.push(`${at}.tech.${id}: name이 필요합니다`)
     for (const need of needs) if (!Object.hasOwn(rules.tech, need)) errors.push(`${at}.tech.${id}.needs: 모르는 기술 "${need}"`)
+    errors.push(...checkLevels(levels, `${at}.tech.${id}.levels`))
   }
   return errors
 }
@@ -62,19 +75,29 @@ function applyRules(base, change, at, errors) {
   }
 }
 
+/** 기술 단계로 옮겨 간 예전 규칙 */
+const MOVED = { 'combat.armor': 'armor', 'combat.artilleryOnHighland': 'artillery', 'combat.airMax': 'air', 'combat.carrier': 'carrier' }
+function movedTo(at) {
+  const [group, key, last] = at.replace(/^.*?rules\./, '').split('.'), tech = last === 'cost' && group === 'tech' ? key : MOVED[`${group}.${key}`]
+  return tech ? `. tech.${tech}.levels에 단계마다 적어야 합니다` : ''
+}
+
 /** 기본 규칙 위에 맵이나 시나리오가 바꾼 값만 덮어쓴다. 없는 항목이나 종류가 다른 값은 거절한다. */
 export function mergeRules(base, change = {}, where = 'rules') {
   if (!isObj(change)) throw new Error(`${where}: 값의 종류가 다릅니다`)
   const out = { ...base }
   for (const [key, value] of Object.entries(change)) {
     const at = `${where}.${key}`, old = base[key]
-    if (!Object.hasOwn(base, key) || key === 'format' || key === 'id') throw new Error(`${at}: 바꿀 수 없는 규칙입니다`)
+    if (!Object.hasOwn(base, key) || key === 'format' || key === 'id') throw new Error(`${at}: 바꿀 수 없는 규칙입니다${movedTo(at)}`)
     if (Array.isArray(old) !== Array.isArray(value) || typeof old !== typeof value || value === null) throw new Error(`${at}: 값의 종류가 다릅니다`)
     if (typeof value === 'number' && !(isNum(value) && value >= 0)) throw new Error(`${at}: 0 이상의 수가 필요합니다`)
     out[key] = typeof old === 'object' && !Array.isArray(old) ? mergeRules(old, value, at) : value
   }
   return out
 }
+
+/** 시나리오의 세력이 처음부터 가진 기술을 { 기술: 단계 }로 돌려준다. 이름만 적은 목록은 모두 1단계고, 0단계는 없는 것과 같다. */
+export const startTech = ({ tech = {} }) => Object.fromEntries((Array.isArray(tech) ? tech.map(t => [t, 1]) : Object.entries(tech)).filter(([, level]) => level !== 0))
 
 /**
  * 맵이 규약과 규칙에 맞는지 검사한다. errors가 비어 있어야 게임에 쓸 수 있다.
@@ -176,17 +199,18 @@ function checkScenario(s, { land, water, spans, rules, mapBan, errors, lost, spe
     const who = `${at} ${isText(f.name) ? f.name : `${i + 1}번째 세력`}`, { holds = {} } = f
     if (!isText(f.name)) errors.push(`${who}: name이 필요합니다`)
     spell(f, 'factions', who)
-    const lists = ['tech', 'ban'].filter(key => f[key] !== undefined && !Array.isArray(f[key]) && !(key === 'tech' && isObj(f.tech)))
-    for (const key of lists) lost(key === 'tech' ? `${who}: tech는 목록이나 { "기술": 단계 }로 적어야 합니다` : `${who}: ${key}는 배열로 적어야 합니다`)
+    const badBan = f.ban !== undefined && !Array.isArray(f.ban), badTech = f.tech !== undefined && !isObj(f.tech) && !(Array.isArray(f.tech) && f.tech.every(isText))
+    if (badBan) lost(`${who}: ban은 배열로 적어야 합니다`)
+    if (badTech) lost(`${who}: tech는 { "기술": 단계 }나 기술의 목록으로 적어야 합니다`)
     if (!isObj(holds)) lost(`${who}: holds는 { "지역": 병력 }으로 적어야 합니다`)
-    if (lists.length || !isObj(holds)) return
-    const ban = [...mapBan, ...(f.ban ?? [])], tech = startTech(f)
+    if (badBan || badTech || !isObj(holds)) return
+    const ban = [...mapBan, ...(f.ban ?? [])], tech = startTech(f), owns = t => Object.hasOwn(tech, t)
     for (const [id, troops] of Object.entries(holds)) {
       const allow = water.get(id)
       if (!land.has(id) && !allow) lost(`${who}: 없는 지역 "${id}"`)
       if (taken.has(id)) lost(`${who}: "${id}"를 다른 세력도 가지고 있습니다`)
       if (allow && ban.includes('navy')) errors.push(`${who}: 해군이 없는데 바다 "${id}"를 가지고 있습니다`)
-      else if (allow && !allow.includes('submarine') && !(allow.includes('carrier') && tech.carrier)) errors.push(`${who}: 들어갈 수 없는 바다 "${id}"를 가지고 있습니다`)
+      else if (allow && !allow.includes('submarine') && !(allow.includes('carrier') && owns('carrier'))) errors.push(`${who}: 들어갈 수 없는 바다 "${id}"를 가지고 있습니다`)
       if (!Number.isInteger(troops) || troops < 1) errors.push(`${who}: "${id}"의 병력은 1 이상의 정수로 적어야 합니다`)
       taken.add(id)
     }
@@ -196,10 +220,11 @@ function checkScenario(s, { land, water, spans, rules, mapBan, errors, lost, spe
     if (f.points !== undefined && !(isNum(f.points) && f.points >= 0)) errors.push(`${who}: points는 0 이상의 수로 적어야 합니다`)
     checkBan(f.ban, who, rules, errors)
     for (const [t, level] of Object.entries(tech)) {
-      if (!Object.hasOwn(rules.tech, t)) lost(`${who}: 모르는 기술 "${t}"`)
-      else if (ban.includes(t)) errors.push(`${who}: 금지된 기술 "${t}"를 가지고 있습니다`)
-      else if (!Number.isInteger(level) || level < 1 || level > rules.tech[t].levels.length) errors.push(`${who}: "${t}"의 단계는 1~${rules.tech[t].levels.length}로 적어야 합니다`)
-      else for (const need of rules.tech[t].needs) if (!tech[need]) errors.push(`${who}: "${t}"보다 "${need}"가 먼저 필요합니다`)
+      if (!Object.hasOwn(rules.tech, t)) { lost(`${who}: 모르는 기술 "${t}"`); continue }
+      const { needs, levels } = rules.tech[t]
+      if (!Number.isInteger(level) || level < 1 || level > levels.length) errors.push(`${who}: "${t}"의 단계는 1~${levels.length} 중에서 적어야 합니다`)
+      if (ban.includes(t)) errors.push(`${who}: 금지된 기술 "${t}"를 가지고 있습니다`)
+      else for (const need of needs) if (!owns(need)) errors.push(`${who}: "${t}"보다 "${need}"가 먼저 필요합니다`)
     }
   })
   const colors = factions.flatMap(f => f.color === undefined ? [] : [f.color])

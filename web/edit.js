@@ -1,6 +1,6 @@
 // 맵을 고치는 계산. 화면과 떨어져 있고, 넘겨받은 맵을 그 자리에서 고친다.
 // 어떤 것을 고쳐도 없는 지역을 가리키는 연결, 다리, 시나리오가 남지 않게 한다.
-import { COLORS, checkMap } from '../src/core/map.js'
+import { COLORS, checkMap, startTech } from '../src/core/map.js'
 import { dissolve, middle } from './geometry.js'
 
 const joins = (ends, a, b) => (ends[0] === a && ends[1] === b) || (ends[0] === b && ends[1] === a)
@@ -190,12 +190,21 @@ export function give(map, s, k, ids, troops) {
 export const release = drop
 export function setCapital(f, id) { f.capital = id; if (f.standby === id) delete f.standby }
 
-/** 시작 기술을 켜고 끈다. 먼저 필요한 기술은 함께 켜고, 이 기술이 있어야 하는 기술은 함께 끈다. */
-export function setTech(f, tech, on, rules) {
-  const has = new Set(f.tech ?? [])
-  const add = t => { has.add(t); rules.tech[t].needs.forEach(add) }, cut = t => { has.delete(t); for (const x of [...has]) if (rules.tech[x].needs.includes(t)) cut(x) }
-  on ? add(tech) : cut(tech)
-  f.tech = Object.keys(rules.tech).filter(t => has.has(t))
+/**
+ * 시작 기술의 단계를 정한다. 0이면 뺀다. 먼저 필요한 기술은 1단계로 함께 넣고, 이 기술이 있어야 하는 기술은 함께 뺀다.
+ * 넣은 기술은 이 세력의 금지에서 뺀다. 맵 전체의 금지는 그대로 두므로 화면에서 고르지 못하게 한다.
+ */
+export function setTech(f, tech, level, rules) {
+  const own = startTech(f), added = new Set([tech])
+  const cut = t => { delete own[t]; for (const x of Object.keys(own)) if (rules.tech[x]?.needs.includes(t)) cut(x) }
+  if (level > 0) {
+    for (const t of added) for (const need of rules.tech[t].needs) added.add(need)
+    for (const t of added) own[t] ??= 1
+    own[tech] = Math.min(level, rules.tech[tech].levels.length)
+    if (f.ban) f.ban = f.ban.filter(x => !added.has(x))
+    trim(f, 'ban')
+  } else cut(tech)
+  f.tech = Object.fromEntries(Object.keys(rules.tech).filter(t => own[t]).map(t => [t, own[t]]))
   trim(f, 'tech')
 }
 
@@ -205,7 +214,7 @@ export function setBan(map, owner, item, on, rules) {
   trim(owner, 'ban')
   if (!on) return
   for (const f of owner === map ? (map.scenarios ?? []).flatMap(s => s.factions) : [owner]) {
-    if (item !== 'navy') { if (f.tech?.includes(item)) setTech(f, item, false, rules) }
+    if (item !== 'navy') { if (startTech(f)[item]) setTech(f, item, 0, rules) }
     else for (const { id } of map.seas ?? []) drop(f, id)
   }
 }
