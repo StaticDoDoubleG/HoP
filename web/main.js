@@ -13,7 +13,18 @@ import { createShelf } from './shelf.js'
 import { banned, gains, holds } from './tech.js'
 import { colorName, css, mapColors, scheme, seeds } from './theme.js'
 
-const settings = { map: 'korea-draft', scenario: true, story: '', first: true, tech: true, air: true, sandbox: false, seat: 1, color: 'purple', rivals: 4, level: 'easy', ...store.get('hop-settings') }
+const defaults = { map: 'korea-draft', scenario: true, story: '', first: true, tech: true, air: true, sandbox: false, seat: 1, color: 'purple', rivals: 4, level: 'easy' }
+/** 직접 고른 설정만 저장한다. 그래야 기본값을 바꾸면 고르지 않은 사람에게도 바뀐다. */
+const SAVED = 2, { v, ...chosen } = store.get('hop-settings') ?? {}
+// 예전에는 고르지 않은 난이도도 함께 저장했으므로 한 번 버린다.
+if (v !== SAVED) delete chosen.level
+const settings = { ...defaults, ...chosen }
+function remember(key, value) {
+  settings[key] = chosen[key] = value
+  store.set('hop-settings', { ...chosen, v: SAVED })
+}
+/** 상대의 난이도. '멈춤'은 샌드박스에서만 쓴다. */
+const rivalLevel = () => settings.sandbox || settings.level !== 'idle' ? settings.level : defaults.level
 
 // ── 배색 ────────────────────────────────────────────────
 
@@ -93,7 +104,7 @@ function start(saved, test = false) {
   trial = test
   // 자유 대전의 세력 색은 내가 고른 색에서 정해지므로 저장한 판의 색으로 돌린다.
   if (saved) { me = saved.me; settings.color = saved.color ?? settings.color }
-  const count = saved ? saved.game.seats.length : view.seats.length, level = settings.sandbox || settings.level !== 'idle' ? settings.level : 'easy'
+  const count = saved ? saved.game.seats.length : view.seats.length, level = rivalLevel()
   host = new Host({ map: doc.map, rules, options: ctx.options, seed: Date.now() >>> 0, saved: saved?.game, seats: Array.from({ length: count }, (_, i) => i === me ? 'human' : level) })
   ctx = host.ctx
   clear()
@@ -373,7 +384,7 @@ function drawSetup() {
     group('rivals', [1, 2, 3, 4, 5].map(n => [n, n]), settings.rivals)
   }
   const levels = [['easy', '쉬움'], ['normal', '보통'], ['hard', '어려움']]
-  group('level', settings.sandbox ? [['idle', '멈춤'], ...levels] : levels, settings.sandbox || settings.level !== 'idle' ? settings.level : 'easy')
+  group('level', settings.sandbox ? [['idle', '멈춤'], ...levels] : levels, rivalLevel())
   if (resumable(saved?.game?.state)) aside({ label: '이어하기', run: () => start(saved) })
   main({ label: '시작', run: () => start() })
 }
@@ -569,8 +580,7 @@ function go(name, stay = false) {
 /** 이 맵으로 시작 화면을 연다. */
 function use(next) {
   doc = next
-  settings.map = doc.map.id
-  store.set('hop-settings', settings)
+  remember('map', doc.map.id)
   preview()
   map.load(ctx.map, doc.shape)
   go('setup')
@@ -603,8 +613,7 @@ function inset() {
 }
 
 function choose(key, value) {
-  settings[key] = value
-  store.set('hop-settings', settings)
+  remember(key, value)
   const before = ctx.scenario
   preview()
   render()
