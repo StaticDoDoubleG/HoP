@@ -41,6 +41,7 @@ export function createGame(ctx, { seats } = {}) {
     tired: map.nodes.map(() => 0),     // 이번 턴에 이미 움직인 병력
     loose: map.nodes.map(() => false), // 수도를 잃어 통제가 끊긴 잔류 세력
     moved: map.nodes.map(() => false), // 이번 턴에 병력이 나가거나 들어온 곳
+    sent: map.nodes.map(() => false),  // 이번 턴에 부대가 나간 곳. 남은 병력은 포격하지 못한다
     dug: map.nodes.map(() => false),   // 방어 진지가 된 곳
     cleared: map.nodes.map(() => false), // 지금 차례인 세력의 공군이 이번 턴에 비운 곳
     bridges: map.bridges.map(() => ({ up: true, by: null, left: 0 })),
@@ -423,6 +424,7 @@ export function shellPlan(ctx, state, seat, from, to, held = commanded(ctx, stat
   if (nodes[to].sea) return { error: '바다는 포격할 수 없습니다' }
   if (dist[from][to] > range) return { error: `포격은 ${range}칸 안만 칠 수 있습니다` }
   if (!held.has(from)) return { error: '수도와 끊긴 부대는 방어만 합니다' }
+  if (state.sent[from]) return { error: '이번 턴에 부대가 나간 곳입니다. 남은 병력은 포격하지 못합니다' }
   if (resting(state, from) < 1) return { error: '이번 턴에 이미 움직인 부대입니다' }
   return { from, hit: wound(ctx, state, to, Math.max(1, Math.floor(resting(state, from) * ctx.rules.fire.shell + 1e-9))) }
 }
@@ -606,6 +608,7 @@ function beginTurn(ctx, state, events) {
   state.tired.fill(0)
   state.cleared.fill(false)
   state.moved.fill(false)
+  state.sent.fill(false)
   for (const x of state.seats) for (const w of x.wings) w.alert = w.all
   s.flown = 0
   s.fired = false
@@ -668,6 +671,9 @@ function digIn(ctx, state, seat) {
 
 /** 병력이 드나들어 진지를 떠난다. */
 function stir(state, i) { state.moved[i] = true; state.dug[i] = false }
+
+/** 부대가 나갔다. 한 부대가 한 턴에 두 번 공격하지 못하게 적어 둔다. */
+function depart(state, seat, i) { stir(state, i); if (!isFree(state, seat)) state.sent[i] = true }
 
 function endTurn(ctx, state, events) {
   digIn(ctx, state, state.turn)
@@ -852,7 +858,7 @@ const commands = {
     const { error, def, power, lost, win, stay } = jointPlan(ctx, state, seat, to, from)
     if (error) return error
     const units = from.map(({ at, troops }) => ({ at, troops }))
-    for (const { at, troops } of units) { state.troops[at] -= troops; stir(state, at) }
+    for (const { at, troops } of units) { state.troops[at] -= troops; depart(state, seat, at) }
     events.push({ type: 'battle', seat, to, def, power, lost, win, stay, from: units })
     state.troops[to] = win ? stay : state.troops[to] - lost[1]
     if (win) {
@@ -867,7 +873,7 @@ const commands = {
     const { error, steps } = marchPlan(ctx, state, seat, path, troops)
     if (error) return error
     state.troops[path[0]] -= troops
-    stir(state, path[0])
+    depart(state, seat, path[0])
     for (const step of steps) {
       const { to, own, win, stay, lost } = step
       if (own) { state.loose[to] = false; state.troops[to] += stay }

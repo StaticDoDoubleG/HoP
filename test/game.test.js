@@ -572,6 +572,21 @@ test('포격은 움직이지 않은 병력만큼 줄이고, 쏜 부대는 움직
   assert.equal(shell(s, 'port', 'town').hit.lost, 1, '적어도 1명')
 })
 
+test('부대가 나간 곳에 남은 병력은 그 턴에 포격하지 못한다', () => {
+  const land = { home: [0, 20], port: [0, 20], plain: [0, 5], valley: [0, 9], bay: [0, 9], isle: [1, 9], town: [1, 30] }
+  const s = skilled(land, { signals: 2, artillery: 3, fleet: 2 }), why = (state, from, to = 'town') => shellPlan(ctx, state, 0, id(from), id(to)).error
+  assert.equal(why(s, 'home') ?? why(s, 'port') ?? why(s, 'bay', 'isle'), undefined)
+  const unit = (n, troops) => ({ at: id(n), troops })
+  for (const [cmd, from, to] of [[march(['home', 'town'], 5), 'home'], [march(['home', 'plain'], 5), 'home'], [march(['bay', 'isle'], 3), 'bay', 'isle'], [{ type: 'joint', to: id('town'), from: [unit('home', 3), unit('port', 3)] }, 'port']]) {
+    const after = run(s, cmd)
+    assert.match(why(after, from, to), /부대가 나간 곳/)
+    assert.equal(why(nextTurn(after), from, to), undefined, '다음 턴에는 다시 쏜다')
+  }
+  assert.equal(why(run(s, march(['home', 'plain'], 5)), 'plain'), undefined, '부대가 들어온 곳에 원래 있던 병력은 쏜다')
+  const c = make({ sandbox: 0 })
+  assert.equal(shellPlan(c, run({ ...s, options: c.options }, march(['home', 'plain'], 5), 0, c), 0, id('home'), id('town')).error, undefined, '샌드박스에서는 거듭 움직인다')
+})
+
 test('함포는 움직이지 않은 함대가 맞닿은 해안만 친다', () => {
   const land = { plain: [0, 2], bay: [0, 10], valley: [1, 8], isle: [NEUTRAL, 2], edge: [1, 3] }, shell = (s, to) => shellPlan(ctx, s, 0, id('bay'), id(to))
   assert.match(shell(skilled(land, { fleet: 1, artillery: 3 }), 'valley').error, /함포/)
