@@ -5,7 +5,7 @@
 //                 { t: 'events', seq, events, view }        상태가 바뀔 때마다 모두에게
 //                 { t: 'reject', seq, reason }              잘못된 명령을 낸 사람에게만
 // seq는 상태 번호다. 옛 화면을 보고 낸 명령(두 번 누르기, 지연)은 번호가 달라 거절된다.
-import { apply, createContext, createGame, viewFor } from '../core/game.js'
+import { FORMAT, apply, createContext, createGame, viewFor } from '../core/game.js'
 import { decide } from '../ai/ai.js'
 import { next } from '../ai/rng.js'
 
@@ -18,7 +18,7 @@ export class Host {
     this.ctx = createContext({ map, rules, options: saved ? saved.state.options : options })
     this.links = new Map()
     if (saved) {
-      if (saved.state.map !== `${map.id}@${map.rev}` || saved.state.rules !== rules.id) throw new Error('맵이나 규칙이 바뀌어 이어할 수 없습니다')
+      if (saved.state.format !== FORMAT || saved.state.map !== `${map.id}@${map.rev}` || saved.state.rules !== rules.id) throw new Error('맵이나 규칙이 바뀌어 이어할 수 없습니다')
       Object.assign(this, structuredClone(saved))
       this.state.options = this.ctx.options // 전에 저장한 판에 없던 설정은 기본값으로 채운다
     } else {

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { NEUTRAL, apply, commanded, createGame, entryError, holdings, income, marchPlan, wingCap } from '../src/core/game.js'
+import { NEUTRAL, apply, canWing, commanded, createGame, effect, entryError, holdings, income, level, marchPlan, opsPerTurn, researchError, strength, wingCap, wingsAt } from '../src/core/game.js'
+import { startTech } from '../src/core/map.js'
 import { loadMap } from '../tools/load.js'
 import { field, make } from './fixture.js'
 
@@ -14,7 +15,7 @@ function scene(land = {}, { tech = [[], []], c = ctx } = {}) {
   for (const [n, [seat, troops]] of Object.entries({ home: [0, 10], base: [1, 10], ...land })) { state.owner[id(n)] = seat; state.troops[id(n)] = troops }
   state.seats[0].capital = id('home')
   state.seats[1].capital = id('base')
-  tech.forEach((list, i) => { state.seats[i].tech = list })
+  tech.forEach((list, i) => { state.seats[i].tech = startTech({ tech: list }) })
   return state
 }
 const run = (state, cmd, seat = state.turn, c = ctx) => {
@@ -52,7 +53,7 @@ test('잘못된 명령은 거절한다', () => {
   bad(march(['base', 'depot'], 3))
   bad(march(['base', 'depot'], 3), 1)
   for (const cmd of [null, {}, { type: 'constructor' }, { type: 'march' }, { type: 'demolish', link: ['length', 0] }, { type: 'demolish' },
-    { type: 'research', tech: 'constructor' }, { type: 'air', wing: 'length', region: 0 }, { type: 'standby', region: 'x' }]) bad(cmd)
+    { type: 'research', tech: 'constructor' }, { type: 'air', from: 'length', to: 0, count: 1 }, { type: 'air', from: null, to: 0, count: 0 }, { type: 'research', tech: 'signals', level: 1 }, { type: 'wings', region: 0, count: 1 }, { type: 'standby', region: 'x' }]) bad(cmd)
   bad({ type: 'deploy', region: 'length', troops: 1 }, 0, { ...s, phase: 'deploy' })
 })
 
@@ -83,7 +84,7 @@ test('다리가 끊기면 보병만 건너 손실이 커지고, 복구하면 돌
   const whole = cost(s)
   s = run(s, { type: 'demolish', link })
   assert.equal(s.opsLeft, 2, '작전 1회를 쓴다')
-  assert.equal(cost(s), Math.ceil(whole * ctx.rules.combat.armor - 0.5), '기갑 없이 싸운다')
+  assert.equal(cost(s), Math.ceil(whole * ctx.rules.tech.armor.levels[0].power - 0.5), '기갑 없이 싸운다')
   const noArmor = scene({ home: [0, 30], town: [1, 8] }, { tech: [[], ['armor']] })
   assert.equal(cost(s), cost(noArmor), '보병만 있는 세력과 같아진다')
   assert.match(apply(ctx, s, 0, { type: 'demolish', link }).error, /이미 끊긴/)
@@ -97,7 +98,7 @@ test('다리가 끊기면 보병만 건너 손실이 커지고, 복구하면 돌
 
 test('다리가 없는 강은 보병만 건넌다', () => {
   const s = scene({ plain: [0, 30], ford: [1, 8] }, { tech: [['armor'], ['armor']] }), cost = (path, state = s) => plan(state, path, 20).steps.at(-1).lost[0]
-  assert.equal(cost(['plain', 'ford']), cost(['plain', 'ford'], { ...s, seats: s.seats.with(0, { ...s.seats[0], tech: [] }) }))
+  assert.equal(cost(['plain', 'ford']), cost(['plain', 'ford'], { ...s, seats: s.seats.with(0, { ...s.seats[0], tech: {} }) }))
 })
 
 test('바다는 제해권이 있어야 건넌다', () => {
@@ -110,14 +111,14 @@ test('바다는 제해권이 있어야 건넌다', () => {
   assert.match(plan(s, ['valley', 'strait'], 2).error, /해군/)
 })
 
-test('항모는 깊은 바다에서만 비행대의 기지가 된다', () => {
+test('항모는 깊은 바다에서만 비행단의 기지가 된다', () => {
   const tech = [['signals', 'air', 'carrier'], []], s = scene({ plain: [0, 1], bay: [0, 2], strait: [0, 2], deep: [0, 2] }, { tech })
-  s.seats[0].wings = [{ at: null, moved: false }]
-  const base = (n, state = s) => apply(ctx, state, 0, { type: 'air', wing: 0, region: id(n) }).error
+  s.seats[0].wings = [{ at: null, all: 1, ready: 1 }]
+  const base = (n, state = s) => apply(ctx, state, 0, { type: 'air', from: null, to: id(n), count: 1 }).error
   assert.equal(base('deep'), undefined, '수도에서 제해권을 따라 이어진다')
   assert.ok(base('deep', { ...s, owner: s.owner.with(id('strait'), NEUTRAL) }), '중간 바다를 잃으면 끊긴다')
   assert.ok(base('bay'), '얕은 바다에는 잠수함만 들어간다')
-  s.seats[0].tech = ['signals', 'air']
+  s.seats[0].tech = { signals: 1, air: 1 }
   assert.ok(base('deep'), '항모 기술이 없으면 안 된다')
 })
 
@@ -126,11 +127,12 @@ test('공군은 기술을 연 뒤에 생기고, 사거리 안의 공격과 방�
   assert.equal(wingCap(ctx, s, 0), 0)
   s.seats[0].points = 14
   const open = run(s, { type: 'research', tech: 'air' })
-  assert.equal(open.seats[0].wings.length, 1)
+  assert.deepEqual(wingsAt(open, 0, null), { all: 1, ready: 1 })
   assert.equal(open.seats[0].points, 0)
-  const based = run(open, { type: 'air', wing: 0, region: id('home') })
+  const based = run(open, { type: 'air', from: null, to: id('home'), count: 1 })
   assert.equal(based.opsLeft, s.opsLeft, '작전을 쓰지 않는다')
-  assert.match(apply(ctx, based, 0, { type: 'air', wing: 0, region: id('home') }).error, /한 번/)
+  s.owner[id('port')] = based.owner[id('port')] = 0
+  assert.match(apply(ctx, based, 0, { type: 'air', from: id('home'), to: id('port'), count: 1 }).error, /한 번/)
   const cost = state => plan(state, ['home', 'plain'], 9).steps[0].lost[0]
   assert.ok(cost(based) < cost(open))
   const c = make({ air: false })
@@ -210,21 +212,114 @@ test('수도가 포위되어도 임시 수도를 준비했으면 나머지 땅�
   assert.deepEqual([...commanded(ctx, s, 1)].map(name).sort(), ['base', 'camp', 'town'])
 })
 
-test('지휘 통신망이 있으면 수도를 잃어도, 떨어져 있어도 통제한다', () => {
-  const s = fall(beforeFall({}, ['signals', 'network']))
-  assert.ok(!s.loose.some(Boolean))
-  assert.ok(commanded(ctx, s, 1).has(id('cape')))
+test('지휘 통신망은 1단계에서 새 수도 둘레를 더 넓게, 2단계에서 모두 통제한다', () => {
+  const near = run(run(fall(beforeFall({}, ['signals', 'network'])), { type: 'end' }), { type: 'capital', region: id('base') })
+  assert.deepEqual([...commanded(ctx, near, 1)].map(name).sort(), ['base', 'camp', 'outpost'])
+  const s = beforeFall()
+  s.seats[1].tech = { signals: 1, network: 2 }
+  const after = fall(s)
+  assert.ok(!after.loose.some(Boolean))
+  assert.ok(commanded(ctx, after, 1).has(id('cape')))
 })
 
-test('지휘 통신망은 고지를 가져야 연구하고, 연구하면 잔류 세력이 돌아온다', () => {
-  const s = scene({ cape: [0, 3] }, { tech: [['signals'], []] })
+test('지휘 통신망은 고지를 가져야 연구하고, 끝까지 연구하면 잔류 세력이 돌아온다', () => {
+  let s = scene({ cape: [0, 3] }, { tech: [['signals'], []] })
   s.seats[0].points = 50
   s.loose[id('cape')] = true
   assert.match(apply(ctx, s, 0, { type: 'research', tech: 'network' }).error, /고지/)
   s.owner[id('hill')] = 0
-  const after = run(s, { type: 'research', tech: 'network' })
-  assert.ok(commanded(ctx, after, 0).has(id('cape')))
-  assert.equal(after.loose[id('cape')], false)
+  s = run(s, { type: 'research', tech: 'network' })
+  assert.equal(s.loose[id('cape')], true)
+  s.owner[id('hill')] = NEUTRAL // 2단계부터는 고지를 보지 않는다
+  s = run(s, { type: 'research', tech: 'network' })
+  assert.ok(commanded(ctx, s, 0).has(id('cape')))
+  assert.equal(s.loose[id('cape')], false)
+})
+
+// ── 기술 단계와 비행단 ──────────────────────────────────
+
+test('기술은 한 단계씩 비용을 내고 연구하며, 마지막 단계에서 멈춘다', () => {
+  let s = scene()
+  s.seats[0].points = 100
+  const { levels } = ctx.rules.tech.armor
+  levels.forEach(({ cost }, k) => {
+    const before = s.seats[0].points, r = apply(ctx, s, 0, { type: 'research', tech: 'armor' })
+    assert.deepEqual(r.events, [{ type: 'research', seat: 0, tech: 'armor', level: k + 1 }])
+    s = r.state
+    assert.deepEqual([level(s, 0, 'armor'), before - s.seats[0].points, strength(ctx, s, 0, id('home'), id('plain'), true)], [k + 1, cost, levels[k].power])
+  })
+  assert.match(researchError(ctx, s, 0, 'armor'), /끝까지 연구한/)
+  assert.equal(effect(ctx, s, 0, 'armor', '없는 항목', 7), 7)
+})
+
+test('통신 단계가 오르면 그 턴부터 작전이 늘어난다', () => {
+  const s = scene({}, { tech: [['signals'], []] }), ops = opsPerTurn(ctx, s, 0)
+  s.seats[0].points = 10
+  const after = run(s, { type: 'research', tech: 'signals' })
+  assert.deepEqual([after.opsLeft, opsPerTurn(ctx, after, 0), opsPerTurn(ctx, after, 1)], [s.opsLeft + 1, ops + 1, ops])
+})
+
+test('비행단은 산업과 공군 단계 가운데 작은 쪽까지 늘고, 0은 제한이 없다는 뜻이다', () => {
+  const rich = (rules = {}) => make({}, { ...field, rules, regions: field.regions.map(r => ({ ...r, industry: 5 })) })
+  const cap = (c, air) => { const s = scene({}, { c }); for (const i of c.map.land) s.owner[i] = 0; s.seats[0].tech = { signals: 1, air }; return wingCap(c, s, 0) }
+  assert.deepEqual([1, 2, 3].map(n => cap(rich(), n)), [3, 6, 7], '이어진 산업 75, 비행단마다 12')
+  assert.equal(cap(rich({ air: { maxWings: 2 } }), 3), 2)
+  const off = make({ tech: false }, { ...field, regions: field.regions.map(r => ({ ...r, industry: 5 })) }), s = scene({}, { c: off })
+  for (const i of off.map.land) s.owner[i] = 0
+  assert.equal(wingCap(off, s, 0), 7, '기술을 끄면 마지막 단계로 본다')
+})
+
+test('비행단은 여럿을 한 번에 옮기고, 옮긴 만큼만 그 턴에 묶인다', () => {
+  let s = scene({ port: [0, 1], plain: [0, 1] }, { tech: [['signals', 'air'], []] })
+  s.seats[0].wings = [{ at: null, all: 3, ready: 3 }]
+  const r = apply(ctx, s, 0, { type: 'air', from: null, to: id('home'), count: 2 })
+  assert.deepEqual(r.events, [{ type: 'air', seat: 0, from: null, to: id('home'), count: 2 }])
+  s = r.state
+  assert.deepEqual([wingsAt(s, 0, null), wingsAt(s, 0, id('home')), wingsAt(s, 0, id('port'))], [{ all: 1, ready: 1 }, { all: 2, ready: 0 }, { all: 0, ready: 0 }])
+  assert.ok(apply(ctx, s, 0, { type: 'air', from: null, to: id('home'), count: 2 }).error)
+  s = run(s, { type: 'air', from: null, to: id('home'), count: 1 })
+  assert.deepEqual(wingsAt(s, 0, id('home')), { all: 3, ready: 0 })
+  // 1단계에서는 셋이 있어도 둘까지만 돕는다.
+  const power = n => strength(ctx, { ...s, seats: s.seats.with(0, { ...s.seats[0], tech: { signals: 1, air: n } }) }, 0, id('home'), id('town'), true)
+  assert.deepEqual([power(1), power(2)], [1.5, 1.75])
+})
+
+test('기지를 빼앗기면 비행단은 대기로 돌아가고, 산업이 줄면 대기 중인 것부터 줄어든다', () => {
+  let s = scene({ port: [1, 1], town: [1, 9], home: [0, 40] }, { tech: [[], ['signals', 'air']] })
+  s.seats[1].wings = [{ at: id('port'), all: 1, ready: 1 }, { at: id('base'), all: 1, ready: 1 }]
+  s = run(s, march(['home', 'port'], 20))
+  assert.deepEqual([wingsAt(s, 1, id('port')).all, wingsAt(s, 1, null).all], [0, 1])
+  s = run(s, { type: 'end' })
+  assert.deepEqual([wingsAt(s, 1, null).all, wingsAt(s, 1, id('base'))], [0, { all: 1, ready: 1 }])
+})
+
+test('샌드박스는 비행단 수, 연구 단계, 금지에 제한이 없다', () => {
+  const banned = { ...field, ban: ['armor', 'carrier'] }, c = make({ sandbox: 0 }, banned), at = n => c.map.index.get(n)
+  let s = scene({ bay: [0, 1], deep: [0, 1] }, { c })
+  Object.assign(s, { turn: 0 })
+  const go = cmd => { s = run(s, cmd, 0, c) }, bad = cmd => assert.ok(apply(c, s, 0, cmd).error, JSON.stringify(cmd))
+  go({ type: 'wings', region: at('home'), count: 40 })
+  go({ type: 'wings', region: at('deep'), count: 5 })
+  assert.deepEqual(['home', 'deep', 'bay', 'base'].map(n => canWing(c, s, 0, at(n))), [true, true, false, false])
+  for (const [n, count] of [['bay', 1], ['base', 1], ['home', 100], ['home', -1], ['home', 1.5]]) bad({ type: 'wings', region: at(n), count })
+  assert.equal(strength(c, s, 0, at('home'), at('plain'), true), 11, '한 전투를 40개가 모두 돕는다')
+  go({ type: 'air', from: at('home'), to: at('deep'), count: 10 })
+  go({ type: 'air', from: at('deep'), to: at('home'), count: 15 })
+  go({ type: 'wings', region: at('home'), count: 30 })
+  go({ type: 'research', tech: 'armor', level: 3 })
+  go({ type: 'research', tech: 'armor', level: 1 })
+  go({ type: 'research', tech: 'armor' })
+  go({ type: 'research', tech: 'network', level: 2 })
+  go({ type: 'research', tech: 'network', level: 0 })
+  assert.deepEqual(s.seats[0].tech, { armor: 2 })
+  for (const n of [-1, 4, 1.5, null]) bad({ type: 'research', tech: 'armor', level: n })
+  s = run(s, { type: 'end' }, 0, c)
+  assert.match(researchError(c, s, 1, 'armor'), /연구할 수 없는/, '상대에게는 금지가 그대로다')
+  s = run(s, { type: 'deploy', region: at('base'), troops: s.seats[1].pool }, 1, c)
+  s = run(s, { type: 'end' }, 1, c)
+  assert.deepEqual(wingsAt(s, 0, at('home')), { all: 30, ready: 30 }, '다음 턴에도 줄지 않는다')
+  const off = make({ sandbox: 0, air: false })
+  assert.equal(canWing(off, scene({}, { c: off }), 0, id('home')), false)
 })
 
 test('샌드박스 자리는 충원, 작전, 연구, 통제에 제한이 없다', () => {

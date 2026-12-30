@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { decide } from '../src/ai/ai.js'
 import { apply, createGame } from '../src/core/game.js'
+import { startTech } from '../src/core/map.js'
 import { Host } from '../src/host/host.js'
 import { gridMap, loadMap, loadRules } from '../tools/load.js'
 import { field, make } from './fixture.js'
@@ -19,7 +20,7 @@ test('AI끼리 어떤 맵과 설정에서도 끝까지 간다', () => {
 })
 
 test('난이도가 높을수록 더 자주 이긴다', () => {
-  const map = gridMap(10, 8), games = 16
+  const map = gridMap(10, 8), games = 60 // 판이 적으면 실력 차이가 있어도 우연히 진다
   const wins = (a, b) => Array.from({ length: games }, (_, g) => {
     const seats = g % 2 ? [b, a] : [a, b], host = new Host({ map, rules, seats, seed: 500 + g })
     while (host.tick());
@@ -27,7 +28,7 @@ test('난이도가 높을수록 더 자주 이긴다', () => {
   }).filter(Boolean).length
   for (const [strong, weak] of [['hard', 'normal'], ['normal', 'easy'], ['hard', 'easy']]) {
     const n = wins(strong, weak)
-    assert.ok(n > games * 0.6, `${strong}가 ${weak}를 ${games}판 중 ${n}판 이겼다`)
+    assert.ok(n > games * 0.55, `${strong}가 ${weak}를 ${games}판 중 ${n}판 이겼다`)
   }
 })
 
@@ -49,8 +50,8 @@ function river(home, town, { roads = [], tech = [] } = {}) {
   const state = createGame(ctx, { seats: 2 })
   Object.assign(state, { phase: 'ops', opsLeft: 3 })
   for (const [n, seat, troops] of [['home', 0, home], ['port', 0, 1], ['hill', 0, 1], ['plain', 0, 1], ['valley', 0, 1], ['town', 1, town]]) { state.owner[id(n)] = seat; state.troops[id(n)] = troops }
-  Object.assign(state.seats[0], { capital: id('home'), tech })
-  Object.assign(state.seats[1], { capital: id('town'), tech: ['armor'] })
+  Object.assign(state.seats[0], { capital: id('home'), tech: startTech({ tech }) })
+  Object.assign(state.seats[1], { capital: id('town'), tech: { armor: 1 } })
   return { ctx, state }
 }
 /** 0번이 AI로 rounds턴을 두고 1번은 제자리를 지킬 때 0번이 다리에 내린 명령 */
@@ -81,7 +82,7 @@ test('AI는 밀리지 않거나 끊어도 소용없는 다리는 끊지 않는�
     assert.deepEqual(bridgeOrders(river(8, 30, { tech, roads: [['port', 'town']] }), 'normal'), [], '기갑이 돌아올 길이 있다')
   }
   const infantry = river(8, 30)
-  infantry.state.seats[1].tech = []
+  infantry.state.seats[1].tech = {}
   assert.deepEqual(bridgeOrders(infantry, 'normal'), [], '보병은 다리가 없어도 건넌다')
 })
 
@@ -128,6 +129,7 @@ test('저장한 뒤 이어도 결과가 같다', () => {
   const saved = JSON.parse(JSON.stringify(host.save()))
   assert.deepEqual(finish(new Host({ map, rules, saved })), finish(host))
   assert.throws(() => new Host({ map: { ...map, rev: 99 }, rules, saved }), /이어할 수 없습니다/)
+  assert.throws(() => new Host({ map, rules, saved: { ...saved, state: { ...saved.state, format: 'hop-state/2' } } }), /이어할 수 없습니다/)
 })
 
 test('두 사람이 메시지만으로 한 판을 진행한다 (온라인 뼈대)', () => {

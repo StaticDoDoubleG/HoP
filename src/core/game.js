@@ -2,15 +2,17 @@
 //   ctx   = createContext({ map, rules, options })   바뀌지 않는 것
 //   state = JSON으로 저장 가능한 값                   바뀌는 것
 //   apply(ctx, state, seat, cmd) → { state, events } 또는 { error }
-import { compileMap, distances, mergeRules } from './map.js'
+import { compileMap, distances, mergeRules, startTech } from './map.js'
 
 export const NEUTRAL = -1
+/** 저장한 판의 형식. 다르면 이어하지 않는다. */
+export const FORMAT = 'hop-state/3'
 const sum = list => list.reduce((a, b) => a + b, 0)
 
 /**
  * 시작 전에 플레이어가 고르는 설정. scenario에는 true(첫 번째 권장 시나리오), false, 시나리오 id를 쓴다.
  * first에는 먼저 움직이는 자리 번호를 쓴다. 나머지는 그다음 번호부터 차례로 움직인다.
- * sandbox에는 샌드박스로 하는 자리 번호를 쓴다. 그 자리에는 충원, 작전, 연구 점수, 통제의 제한이 없다.
+ * sandbox에는 샌드박스로 하는 자리 번호를 쓴다. 그 자리에는 충원, 작전, 연구, 비행단, 통제, 금지의 제한이 없다.
  */
 export const defaultOptions = { tech: true, air: true, scenario: false, first: 0, sandbox: null }
 
@@ -32,7 +34,7 @@ export function createGame(ctx, { seats } = {}) {
   if (!Number.isInteger(options.first) || options.first < 0 || options.first >= count) throw new Error('먼저 움직일 세력이 없습니다')
   const at = id => map.index.get(id)
   const state = {
-    format: 'hop-state/2', map: `${map.id}@${map.rev}`, rules: rules.id, options,
+    format: FORMAT, map: `${map.id}@${map.rev}`, rules: rules.id, options,
     phase: 'pick', round: 1, turn: options.first, opsLeft: 0, winner: null, reason: null,
     owner: map.nodes.map(() => NEUTRAL),
     troops: map.nodes.map(n => n.sea ? 0 : n.garrison ?? rules.start.neutralTroops),
@@ -41,14 +43,15 @@ export function createGame(ctx, { seats } = {}) {
     bridges: map.bridges.map(() => ({ up: true, by: null, left: 0 })),
     seats: Array.from({ length: count }, (_, i) => ({
       name: scenario?.factions[i].name ?? `세력 ${i + 1}`, alive: true, capital: null, standby: null,
-      pool: 0, carry: 0, points: 0, tech: [], ban: [...map.ban], wings: []
+      pool: 0, carry: 0, points: 0, tech: {}, ban: options.sandbox === i ? [] : [...map.ban],
+      wings: [] // 기지마다 { at, all, ready } 하나. at이 null이면 대기 중이다
     }))
   }
   if (!scenario) return state
   scenario.factions.forEach((f, seat) => {
     Object.assign(state.seats[seat], {
       capital: at(f.capital), standby: f.standby ? at(f.standby) : null, points: f.points ?? 0,
-      tech: options.tech ? [...(f.tech ?? [])] : [], ban: [...map.ban, ...(f.ban ?? [])]
+      tech: options.tech ? startTech(f) : {}, ban: options.sandbox === seat ? [] : [...map.ban, ...(f.ban ?? [])]
     })
     for (const [id, troops] of Object.entries(f.holds)) { state.owner[at(id)] = seat; state.troops[at(id)] = troops }
   })
@@ -62,27 +65,46 @@ export const isFree = (state, seat) => state.options.sandbox === seat
 
 // ── 기술과 자격 ─────────────────────────────────────────
 
-/** 기술을 연구했는지. 전투력 보너스를 매길 때 쓴다. 기술을 끈 게임에는 보너스도 없다. */
-export const has = (state, seat, tech) => state.options.tech && state.seats[seat].tech.includes(tech)
+/** 연구한 단계. 없으면 0이다. */
+export const level = (state, seat, tech) => state.options.tech ? state.seats[seat].tech[tech] ?? 0 : 0
+
+/** 1단계 이상 연구했는지 */
+export const has = (state, seat, tech) => level(state, seat, tech) > 0
+
+/** 지금 단계의 효과 값. 그 단계에 적혀 있지 않으면 none이다. 기술을 끈 게임에서 공군은 마지막 단계로 보고 나머지는 효과가 없다. */
+export function effect(ctx, state, seat, tech, item, none) {
+  const { levels } = ctx.rules.tech[tech], last = !state.options.tech && tech === 'air' && state.options.air && can(state, seat, tech)
+  return levels[(last ? levels.length : level(state, seat, tech)) - 1]?.[item] ?? none
+}
 
 /** 해도 되는지. 기술을 끈 게임에서는 맵 제작자가 금지한 것만 막힌다. */
 export function can(state, seat, tech) {
   const s = state.seats[seat]
-  return !s.ban.includes(tech) && (!state.options.tech || s.tech.includes(tech))
+  return !s.ban.includes(tech) && (!state.options.tech || has(state, seat, tech))
 }
 
-export function researchError(ctx, state, seat, tech) {
-  const t = Object.hasOwn(ctx.rules.tech, tech) && ctx.rules.tech[tech], s = state.seats[seat]
-  if (!t) return '없는 기술입니다'
+/** 점수나 순서와 상관없이 이 판에서 아예 연구할 수 없는 까닭 */
+function closedError(ctx, state, seat, tech) {
+  if (!Object.hasOwn(ctx.rules.tech, tech)) return '없는 기술입니다'
   if (!state.options.tech) return '기술을 끄고 시작한 게임입니다'
   if (!state.options.air && (tech === 'air' || tech === 'carrier')) return '공군을 끄고 시작한 게임입니다'
-  if (s.ban.includes(tech)) return '이 세력은 연구할 수 없는 기술입니다'
-  if (s.tech.includes(tech)) return '이미 연구한 기술입니다'
+  if (state.seats[seat].ban.includes(tech)) return '이 세력은 연구할 수 없는 기술입니다'
+  return null
+}
+
+/** 다음 단계를 연구할 수 없는 까닭. 먼저 필요한 기술과 고지는 1단계에서만 본다. */
+export function researchError(ctx, state, seat, tech) {
+  const closed = closedError(ctx, state, seat, tech)
+  if (closed) return closed
+  const { needs, holdHighland = 0, levels } = ctx.rules.tech[tech], now = level(state, seat, tech)
+  if (now >= levels.length) return '끝까지 연구한 기술입니다'
   if (isFree(state, seat)) return null
-  const need = t.needs.find(n => !s.tech.includes(n))
-  if (need) return `${ctx.rules.tech[need].name} 기술을 먼저 연구해야 합니다`
-  if (highlandsHeld(ctx, state, seat) < (t.holdHighland ?? 0)) return `고지를 ${t.holdHighland}곳 이상 확보해야 합니다`
-  if (s.points < t.cost) return '연구 점수가 모자랍니다'
+  if (!now) {
+    const need = needs.find(n => !has(state, seat, n))
+    if (need) return `${ctx.rules.tech[need].name} 기술을 먼저 연구해야 합니다`
+    if (holdHighland && highlandsHeld(ctx, state, seat) < holdHighland) return `고지를 ${holdHighland}곳 이상 확보해야 합니다`
+  }
+  if (state.seats[seat].points < levels[now].cost) return '연구 점수가 모자랍니다'
   return null
 }
 
@@ -90,17 +112,20 @@ const highlandsHeld = (ctx, state, seat) => [...commanded(ctx, state, seat)].fil
 
 // ── 조회 ────────────────────────────────────────────────
 
+/** 수도를 잃거나 길이 끊겨도 모두 통제하는지 */
+const isUnbound = (ctx, state, seat) => isFree(state, seat) || !!effect(ctx, state, seat, 'network', 'free', 0)
+
 export const holdings = (state, seat) => state.owner.flatMap((o, i) => o === seat ? [i] : [])
 
 /**
  * 중앙의 통제를 받는 곳. 수도나 준비한 임시 수도에서 내 땅과 내 바다로 이어져 있고 잔류 세력이 아니어야 한다.
  * 그래서 수도가 포위되어도 임시 수도를 준비했으면 나머지 땅은 계속 싸운다.
  * 통제 밖의 병력은 제자리 방어만 하고, 충원·연구·영토 계산에서 빠진다.
- * 지휘 통신망이 있으면 떨어져 있어도 모두 통제한다.
+ * 지휘 통신망을 free가 있는 단계까지 연구하면 떨어져 있어도 모두 통제한다.
  */
 export function commanded(ctx, state, seat) {
   const mine = holdings(state, seat), { capital, standby } = state.seats[seat]
-  if (has(state, seat, 'network') || isFree(state, seat)) return new Set(mine)
+  if (isUnbound(ctx, state, seat)) return new Set(mine)
   if (capital === null) return new Set()
   const reach = [capital, standby].filter(i => i !== null).map(from => distances(ctx.map, from, i => state.owner[i] === seat && !state.loose[i]))
   return new Set(mine.filter(i => reach.some(dist => dist[i] < Infinity)))
@@ -122,21 +147,38 @@ export function income(ctx, state, seat) {
   }
 }
 
-export function opsPerTurn({ map, rules: { ops } }) {
-  return Math.min(ops.max, Math.max(ops.min, 1 + Math.ceil(map.land.length / ops.regionsPerOp)))
+export function opsPerTurn(ctx, state, seat) {
+  const { map, rules: { ops } } = ctx
+  return Math.min(ops.max, Math.max(ops.min, 1 + Math.ceil(map.land.length / ops.regionsPerOp))) + effect(ctx, state, seat, 'signals', 'ops', 0)
 }
 
+/** 둘 수 있는 비행단 수. 산업에 따라 늘고, 공군 단계와 맵이 정한 상한(0이면 없음)에서 멈춘다. */
 export function wingCap(ctx, state, seat) {
   const { air } = ctx.rules
-  if (!state.options.air || !can(state, seat, 'air')) return 0
+  if (!state.options.air) return 0
+  if (isFree(state, seat)) return Infinity
+  if (!can(state, seat, 'air')) return 0
   const industry = sum(landOf(ctx, commanded(ctx, state, seat)).map(i => ctx.map.nodes[i].industry))
-  return Math.min(air.maxWings, 1 + Math.floor(industry / air.industryPerWing))
+  const limits = [effect(ctx, state, seat, 'air', 'wings', 0), air.maxWings].filter(n => n > 0)
+  return Math.min(...limits, 1 + Math.floor(industry / air.industryPerWing))
 }
 
-/** 비행대를 둘 수 있는 곳: 통제하는 지역, 또는 항모를 띄울 수 있는 내 바다 */
+/** 그곳에 있는 비행단 수(all)와 이번 턴에 옮길 수 있는 수(ready). i가 null이면 대기 중인 비행단이다. */
+export function wingsAt(state, seat, i) {
+  const { all = 0, ready = 0 } = state.seats[seat]?.wings.find(w => w.at === i) ?? {}
+  return { all, ready }
+}
+
+/** 비행단이 닿는 칸 수 */
+export const wingRange = (ctx, state, seat) => ctx.rules.air.range + effect(ctx, state, seat, 'air', 'range', 0)
+
+/** 한 전투를 함께 도울 수 있는 비행단 수 */
+export const wingSupport = (ctx, state, seat) => isFree(state, seat) ? Infinity : effect(ctx, state, seat, 'air', 'support', 0)
+
+/** 비행단을 둘 수 있는 곳: 통제하는 지역, 또는 항모를 띄울 수 있는 내 바다 */
 export function canBase(ctx, state, seat, i, held = commanded(ctx, state, seat)) {
   const n = ctx.map.nodes[i]
-  return held.has(i) && (!n.sea || (n.allow.includes('carrier') && can(state, seat, 'carrier')))
+  return held.has(i) && (!n.sea || (n.allow.includes('carrier') && (isFree(state, seat) || can(state, seat, 'carrier'))))
 }
 
 /** 이번 턴에 움직인 병력을 뺀, 지금 출발할 수 있는 최대 병력 */
@@ -146,6 +188,14 @@ export function movable({ rules }, state, i) {
 
 /** 샌드박스에서 한곳에 둘 수 있는 병력 */
 export const MAX_FILL = 999
+/** 샌드박스에서 한곳에 둘 수 있는 비행단 */
+export const MAX_WINGS = 99
+
+/** 샌드박스에서 비행단 수를 바로 정할 수 있는 곳: 내 지역과, 맵이 항모를 허용한 내 바다 */
+export function canWing(ctx, state, seat, i) {
+  const n = Number.isInteger(i) && ctx.map.nodes[i]
+  return isFree(state, seat) && state.options.air && !!n && state.owner[i] === seat && (!n.sea || n.allow.includes('carrier'))
+}
 
 /** 샌드박스에서 병력을 바꿀 수 있는 곳: 모든 지역과 함대가 있는 바다 */
 export function canFill(ctx, state, seat, i) {
@@ -179,16 +229,18 @@ function canTakeHighland(state, seat) {
 }
 
 function wingsOver(ctx, state, seat, target) {
-  return state.seats[seat].wings.filter(w => w.at !== null && ctx.map.dist[w.at][target] <= ctx.rules.air.range).length
+  const range = wingRange(ctx, state, seat)
+  return sum(state.seats[seat].wings.map(w => w.at !== null && ctx.map.dist[w.at][target] <= range ? w.all : 0))
 }
 
 /** 병력 1명의 전투력. 공격과 방어를 같은 기준으로 매긴다. heavy는 기갑이 함께 가는지를 뜻한다. */
 export function strength(ctx, state, seat, from, target, heavy) {
-  const { map: { nodes }, rules: { combat } } = ctx
-  let power = 1 + combat.airPerWing * Math.min(combat.airMax, wingsOver(ctx, state, seat, target))
-  if (nodes[target].sea) return power * (nodes[target].allow.includes('carrier') && can(state, seat, 'carrier') ? combat.carrier : 1)
-  if (heavy && has(state, seat, 'armor')) power *= combat.armor
-  if (nodes[from].highland && has(state, seat, 'artillery')) power *= combat.artilleryOnHighland
+  const { map: { nodes }, rules: { combat } } = ctx, bonus = (tech, item) => effect(ctx, state, seat, tech, item, 1)
+  let power = 1 + combat.airPerWing * Math.min(wingSupport(ctx, state, seat), wingsOver(ctx, state, seat, target))
+  if (nodes[target].sea) return power * (nodes[target].allow.includes('carrier') ? bonus('carrier', 'sea') : 1)
+  power *= bonus('artillery', 'power')
+  if (heavy) power *= bonus('armor', 'power')
+  if (nodes[from].highland) power *= bonus('artillery', 'highland')
   return power
 }
 
@@ -282,7 +334,7 @@ const order = (state, seat) => (seat - state.options.first + state.seats.length)
 
 function beginTurn(ctx, state, events) {
   const seat = state.turn, s = state.seats[seat]
-  state.opsLeft = opsPerTurn(ctx)
+  state.opsLeft = opsPerTurn(ctx, state, seat)
   state.tired.fill(0)
   state.bridges.forEach((b, i) => {
     if (b.by !== seat) return
@@ -312,13 +364,37 @@ function muster(ctx, state, events) {
   events.push({ type: 'muster', seat: state.turn, pool: s.pool, points: gain.points })
 }
 
-/** 기지를 잃은 비행대는 대기로 돌아오고, 산업이 늘면 비행대도 늘어난다. */
+/** 그곳의 비행단 수를 더하거나 뺀다. 빈 묶음은 지운다. */
+function shiftWings(s, at, all, ready) {
+  const w = s.wings.find(w => w.at === at)
+  if (w) Object.assign(w, { all: w.all + all, ready: w.ready + ready })
+  else s.wings.push({ at, all, ready })
+  s.wings = s.wings.filter(w => w.all > 0)
+}
+
+/** 산업이나 공군 단계가 늘었으면 새 비행단이 대기한다. */
+function raiseWings(ctx, state, seat) {
+  if (isFree(state, seat)) return
+  const s = state.seats[seat], more = wingCap(ctx, state, seat) - sum(s.wings.map(w => w.all))
+  if (more > 0) shiftWings(s, null, more, more)
+}
+
+/** 턴을 시작할 때 비행단을 다시 옮길 수 있게 한다. 기지를 잃은 비행단은 대기로 돌아오고, 산업이 줄었으면 비행단도 줄어든다. */
 function refreshWings(ctx, state, seat) {
   const s = state.seats[seat], held = commanded(ctx, state, seat)
-  s.wings = Array.from({ length: wingCap(ctx, state, seat) }, (_, i) => {
-    const at = s.wings[i]?.at ?? null
-    return { at: at !== null && canBase(ctx, state, seat, at, held) ? at : null, moved: false }
-  })
+  for (const { at, all } of s.wings.filter(w => w.at !== null && !canBase(ctx, state, seat, w.at, held))) {
+    shiftWings(s, at, -all, 0)
+    shiftWings(s, null, all, 0)
+  }
+  // 대기 중인 것부터, 그다음은 나중에 자리 잡은 것부터 줄인다.
+  let extra = Math.max(0, sum(s.wings.map(w => w.all)) - wingCap(ctx, state, seat))
+  for (const { at, all } of s.wings.toReversed().sort((a, b) => (b.at === null) - (a.at === null))) {
+    const cut = Math.min(all, extra)
+    if (cut) shiftWings(s, at, -cut, 0)
+    extra -= cut
+  }
+  for (const w of s.wings) w.ready = w.all
+  raiseWings(ctx, state, seat)
 }
 
 function endTurn(ctx, state, events) {
@@ -346,7 +422,8 @@ function capture(ctx, state, seat, b, events) {
   state.loose[b] = false
   if (def === NEUTRAL) return
   const d = state.seats[def]
-  for (const w of d.wings) if (w.at === b) w.at = null
+  const lost = wingsAt(state, def, b)
+  if (lost.all) { shiftWings(d, b, -lost.all, 0); shiftWings(d, null, lost.all, lost.ready) }
   if (d.standby === b) d.standby = null
   if (!holdings(state, def).some(i => !ctx.map.nodes[i].sea)) {
     Object.assign(d, { alive: false, capital: null, standby: null, pool: 0, carry: 0, wings: [] })
@@ -356,8 +433,8 @@ function capture(ctx, state, seat, b, events) {
     d.capital = d.standby
     d.standby = null
     if (d.capital !== null) return events.push({ type: 'relocated', seat: def, region: d.capital })
-    // 준비한 임시 수도가 없으면 남은 병력은 모두 잔류 세력이 된다. 지휘 통신망이 있으면 흩어지지 않는다.
-    if (!has(state, def, 'network') && !isFree(state, def)) for (const i of holdings(state, def)) state.loose[i] = true
+    // 준비한 임시 수도가 없으면 남은 병력은 모두 잔류 세력이 된다. 지휘 통신망의 단계가 높으면 흩어지지 않는다.
+    if (!isUnbound(ctx, state, def)) for (const i of holdings(state, def)) state.loose[i] = true
     events.push({ type: 'capital-lost', seat: def })
   }
 }
@@ -386,8 +463,9 @@ const commands = {
     if (state.phase !== 'capital') return '지금은 수도를 정할 수 없습니다'
     if (!ctx.map.land.includes(region) || state.owner[region] !== seat) return '내 지역이 아닙니다'
     state.seats[seat].capital = region
-    // 새 수도와 바로 옆의 내 땅만 다시 통제한다. 나머지는 병력을 보내 되찾아야 한다.
-    for (const i of holdings(state, seat)) if (ctx.map.dist[region][i] <= ctx.rules.command.afterFall) state.loose[i] = false
+    // 새 수도와 가까운 내 땅만 다시 통제한다. 나머지는 병력을 보내 되찾아야 한다.
+    const reach = ctx.rules.command.afterFall + effect(ctx, state, seat, 'network', 'afterFall', 0)
+    for (const i of holdings(state, seat)) if (ctx.map.dist[region][i] <= reach) state.loose[i] = false
     events.push({ type: 'capital', seat, region })
     muster(ctx, state, events)
   },
@@ -401,25 +479,32 @@ const commands = {
     events.push({ type: 'deploy', seat, region, troops })
     if (!s.pool) state.phase = 'ops'
   },
-  research(ctx, state, seat, { tech }, events) {
+  // 다음 단계를 연구한다. 샌드박스에서는 to를 적어 원하는 단계로 바로 정할 수도 있다.
+  research(ctx, state, seat, { tech, level: to }, events) {
     if (!turnPhases.includes(state.phase)) return '지금은 연구할 수 없습니다'
-    const error = researchError(ctx, state, seat, tech)
+    if (to !== undefined && !isFree(state, seat)) return '샌드박스에서만 단계를 바로 정할 수 있습니다'
+    const error = to === undefined ? researchError(ctx, state, seat, tech) : closedError(ctx, state, seat, tech)
     if (error) return error
-    const s = state.seats[seat]
-    if (!isFree(state, seat)) s.points -= ctx.rules.tech[tech].cost
-    s.tech.push(tech)
-    if (tech === 'network') for (const i of holdings(state, seat)) state.loose[i] = false
-    if (tech === 'air') refreshWings(ctx, state, seat)
-    events.push({ type: 'research', seat, tech })
+    const s = state.seats[seat], { levels } = ctx.rules.tech[tech], now = level(state, seat, tech), next = to === undefined ? now + 1 : to
+    if (!Number.isInteger(next) || next < 0 || next > levels.length) return `0단계부터 ${levels.length}단계까지 정할 수 있습니다`
+    const ops = opsPerTurn(ctx, state, seat)
+    if (!isFree(state, seat)) s.points -= levels[now].cost
+    if (next) s.tech[tech] = next
+    else delete s.tech[tech]
+    state.opsLeft += opsPerTurn(ctx, state, seat) - ops
+    if (isUnbound(ctx, state, seat)) for (const i of holdings(state, seat)) state.loose[i] = false
+    raiseWings(ctx, state, seat)
+    events.push({ type: 'research', seat, tech, level: next })
   },
-  air(ctx, state, seat, { wing, region }, events) {
-    const w = Number.isInteger(wing) ? state.seats[seat].wings[wing] : undefined
-    if (!turnPhases.includes(state.phase)) return '지금은 비행대를 옮길 수 없습니다'
-    if (!w) return '없는 비행대입니다'
-    if (w.moved) return '비행대는 한 턴에 한 번만 옮길 수 있습니다'
-    if (!Number.isInteger(region) || !canBase(ctx, state, seat, region)) return '비행대를 둘 수 없는 곳입니다'
-    Object.assign(w, { at: region, moved: !isFree(state, seat) })
-    events.push({ type: 'air', seat, wing, region })
+  air(ctx, state, seat, { from = null, to, count }, events) {
+    if (!turnPhases.includes(state.phase)) return '지금은 비행단을 옮길 수 없습니다'
+    const { all, ready } = wingsAt(state, seat, from), s = state.seats[seat]
+    if (!Number.isInteger(count) || count < 1 || count > all) return '옮길 수 없는 비행단 수입니다'
+    if (count > ready) return '비행단은 한 턴에 한 번만 옮길 수 있습니다'
+    if (!Number.isInteger(to) || to === from || !canBase(ctx, state, seat, to)) return '비행단을 둘 수 없는 곳입니다'
+    shiftWings(s, from, -count, -count)
+    shiftWings(s, to, count, isFree(state, seat) ? count : 0)
+    events.push({ type: 'air', seat, from, to, count })
   },
   march(ctx, state, seat, { path, troops }, events) {
     if (state.phase !== 'ops') return '지금은 작전을 할 수 없습니다'
@@ -471,7 +556,15 @@ const commands = {
     events.push({ type: 'standby', seat, region })
     useOp(ctx, state, events)
   },
-  // 아래 둘은 샌드박스에서만 쓴다.
+  // 아래 셋은 샌드박스에서만 쓴다.
+  wings(ctx, state, seat, { region, count }, events) {
+    if (state.phase !== 'ops') return '지금은 비행단을 바꿀 수 없습니다'
+    if (!canWing(ctx, state, seat, region)) return '비행단을 둘 수 없는 곳입니다'
+    if (!Number.isInteger(count) || count < 0 || count > MAX_WINGS) return `비행단은 0개부터 ${MAX_WINGS}개까지 정할 수 있습니다`
+    const more = count - wingsAt(state, seat, region).all
+    shiftWings(state.seats[seat], region, more, more)
+    events.push({ type: 'wings', seat, region, count })
+  },
   troops(ctx, state, seat, { region, troops }, events) {
     if (state.phase !== 'ops') return '지금은 병력을 바꿀 수 없습니다'
     if (!canFill(ctx, state, seat, region)) return '병력을 바꿀 수 없는 곳입니다'

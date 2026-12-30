@@ -1,7 +1,7 @@
 {
   "format": "hop-map/2",
   "id": "korea-draft",
-  "rev": 5,
+  "rev": 6,
   "name": "한반도",
   "note": "regions, links, bridges는 tools/korea-map.py가 실제 자료로 만들고 나머지는 손으로 적는다. 가중치의 근거는 docs/KOREA_WEIGHTS.md.",
   "rules": {
@@ -10,7 +10,7 @@
     "research": { "perIndustry": 0.05 },
     "ops": { "max": 5 },
     "march": { "reach": 5 },
-    "air": { "range": 4, "industryPerWing": 120 }
+    "air": { "range": 4, "industryPerWing": 65 }
   },
   "zones": [
     { "id": "rason", "name": "나선", "grain": 0, "industry": 1 },

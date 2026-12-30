@@ -29,15 +29,21 @@ const LIMITS = [
   [x => Number.isInteger(x) && x >= 1, '1 이상의 정수로 적어야 합니다', ['victory.maxRounds', 'start.capitalTroops', 'ops.min', 'ops.max', 'march.reach', 'march.garrison', 'bridge.rebuildTurns']],
   [x => Number.isInteger(x), '0 이상의 정수로 적어야 합니다', ['start.neutralTroops', 'start.lateTroops', 'air.maxWings']],
   [x => x >= 1, '1 이상으로 적어야 합니다', ['recruit.min']],
-  [x => x > 0, '0보다 크게 적어야 합니다', ['ops.regionsPerOp', 'air.industryPerWing', 'combat.defense', 'combat.capital', 'combat.armor', 'combat.artilleryOnHighland', 'combat.carrier']],
+  [x => x > 0, '0보다 크게 적어야 합니다', ['ops.regionsPerOp', 'air.industryPerWing', 'combat.defense', 'combat.capital']],
   [x => x > 0 && x <= 1, '0보다 크고 1 이하로 적어야 합니다', ['victory.share']]
 ]
+
+/** 세력의 시작 기술을 { 기술: 단계 }로 돌려준다. 목록으로 적은 것은 모두 1단계다. */
+export function startTech({ tech = {} }) {
+  return Object.fromEntries((Array.isArray(tech) ? tech.map(t => [t, 1]) : Object.entries(tech)).filter(([, n]) => n !== 0))
+}
 
 /** 덮어쓴 규칙으로 게임이 끝까지 돌아가는지 본다. */
 function checkRules(rules, at) {
   const errors = LIMITS.flatMap(([ok, why, paths]) => paths.filter(path => !ok(path.split('.').reduce((o, key) => o[key], rules))).map(path => `${at}.${path}: ${why}`))
   if (!rules.recruit.zoneTiers.every(t => Array.isArray(t) && t.length === 2 && t.every(x => isNum(x) && x >= 0))) errors.push(`${at}.recruit.zoneTiers: [차지한 비율, 더 받는 비율]의 목록으로 적어야 합니다`)
-  for (const [id, { name, needs }] of Object.entries(rules.tech)) {
+  for (const [id, { name, needs, levels }] of Object.entries(rules.tech)) {
+    if (levels.length < 1 || levels.length > 5 || !levels.every(l => isObj(l) && isNum(l.cost) && Object.values(l).every(x => isNum(x) && x >= 0))) errors.push(`${at}.tech.${id}.levels: { "cost": 점수 }를 1~5개 적어야 합니다`)
     if (!isText(name)) errors.push(`${at}.tech.${id}: name이 필요합니다`)
     for (const need of needs) if (!Object.hasOwn(rules.tech, need)) errors.push(`${at}.tech.${id}.needs: 모르는 기술 "${need}"`)
   }
@@ -167,20 +173,20 @@ function checkScenario(s, { land, water, spans, rules, mapBan, errors, lost, spe
   if (factions.length < 2 || factions.length > COLORS.length) return lost(`${at}: 세력은 2~${COLORS.length}개까지 둘 수 있습니다`)
   rules = applyRules(rules, s.rules, `${at} rules`, errors)
   factions.forEach((f, i) => {
-    const who = `${at} ${isText(f.name) ? f.name : `${i + 1}번째 세력`}`, { tech = [], holds = {} } = f
+    const who = `${at} ${isText(f.name) ? f.name : `${i + 1}번째 세력`}`, { holds = {} } = f
     if (!isText(f.name)) errors.push(`${who}: name이 필요합니다`)
     spell(f, 'factions', who)
-    const lists = ['tech', 'ban'].filter(key => f[key] !== undefined && !Array.isArray(f[key]))
-    for (const key of lists) lost(`${who}: ${key}는 배열로 적어야 합니다`)
+    const lists = ['tech', 'ban'].filter(key => f[key] !== undefined && !Array.isArray(f[key]) && !(key === 'tech' && isObj(f.tech)))
+    for (const key of lists) lost(key === 'tech' ? `${who}: tech는 목록이나 { "기술": 단계 }로 적어야 합니다` : `${who}: ${key}는 배열로 적어야 합니다`)
     if (!isObj(holds)) lost(`${who}: holds는 { "지역": 병력 }으로 적어야 합니다`)
     if (lists.length || !isObj(holds)) return
-    const ban = [...mapBan, ...(f.ban ?? [])]
+    const ban = [...mapBan, ...(f.ban ?? [])], tech = startTech(f)
     for (const [id, troops] of Object.entries(holds)) {
       const allow = water.get(id)
       if (!land.has(id) && !allow) lost(`${who}: 없는 지역 "${id}"`)
       if (taken.has(id)) lost(`${who}: "${id}"를 다른 세력도 가지고 있습니다`)
       if (allow && ban.includes('navy')) errors.push(`${who}: 해군이 없는데 바다 "${id}"를 가지고 있습니다`)
-      else if (allow && !allow.includes('submarine') && !(allow.includes('carrier') && tech.includes('carrier'))) errors.push(`${who}: 들어갈 수 없는 바다 "${id}"를 가지고 있습니다`)
+      else if (allow && !allow.includes('submarine') && !(allow.includes('carrier') && tech.carrier)) errors.push(`${who}: 들어갈 수 없는 바다 "${id}"를 가지고 있습니다`)
       if (!Number.isInteger(troops) || troops < 1) errors.push(`${who}: "${id}"의 병력은 1 이상의 정수로 적어야 합니다`)
       taken.add(id)
     }
@@ -189,10 +195,11 @@ function checkScenario(s, { land, water, spans, rules, mapBan, errors, lost, spe
     if (f.standby !== undefined && (!land.has(f.standby) || !Object.hasOwn(holds, f.standby) || f.standby === f.capital)) lost(`${who}: 임시 수도는 가진 지역 중 수도가 아닌 곳으로 정해야 합니다`)
     if (f.points !== undefined && !(isNum(f.points) && f.points >= 0)) errors.push(`${who}: points는 0 이상의 수로 적어야 합니다`)
     checkBan(f.ban, who, rules, errors)
-    for (const t of tech) {
+    for (const [t, level] of Object.entries(tech)) {
       if (!Object.hasOwn(rules.tech, t)) lost(`${who}: 모르는 기술 "${t}"`)
       else if (ban.includes(t)) errors.push(`${who}: 금지된 기술 "${t}"를 가지고 있습니다`)
-      else for (const need of rules.tech[t].needs) if (!tech.includes(need)) errors.push(`${who}: "${t}"보다 "${need}"가 먼저 필요합니다`)
+      else if (!Number.isInteger(level) || level < 1 || level > rules.tech[t].levels.length) errors.push(`${who}: "${t}"의 단계는 1~${rules.tech[t].levels.length}로 적어야 합니다`)
+      else for (const need of rules.tech[t].needs) if (!tech[need]) errors.push(`${who}: "${t}"보다 "${need}"가 먼저 필요합니다`)
     }
   })
   const colors = factions.flatMap(f => f.color === undefined ? [] : [f.color])

@@ -1,23 +1,23 @@
 // 컴퓨터 세력. 사람과 같은 상태(view)를 보고 같은 명령만 낸다. 난이도는 profiles의 숫자로만 조절한다.
 // 난이도 'idle'은 샌드박스에서 상대를 세워 둘 때 쓴다. 충원 병력만 수도에 놓고 턴을 마친다.
 import { distances } from '../core/map.js'
-import { NEUTRAL, canBase, commandMap, entryError, has, holdings, marchPlan, marcher, movable, opsPerTurn, researchError } from '../core/game.js'
+import { NEUTRAL, canBase, commandMap, effect, entryError, has, holdings, level, marchPlan, marcher, movable, opsPerTurn, researchError, wingRange, wingSupport } from '../core/game.js'
 
 export const profiles = {
   // guard: 수도 수비량(1이면 가장 큰 위협을 겨우 막는 병력). noise: 판단 흔들림. ops: 한 턴에 쓰는 작전의 비율.
   // plan: 충원을 나누고 수도 공략, 임시 수도, 다리까지 챙기는가.
-  easy:   { guard: 0.3, noise: 0.8,  ops: 0.4,  plan: false },
+  easy:   { guard: 0.3, noise: 1.1,  ops: 0.3,  plan: false },
   normal: { guard: 0.5, noise: 0.6,  ops: 0.88, plan: true },
   hard:   { guard: 1,   noise: 0.05, ops: 1,    plan: true }
 }
 
-export function decide(ctx, view, seat, level, random) {
+export function decide(ctx, view, seat, skill, random) {
   const held = commandMap(ctx, view)
-  const w = { ctx, view, seat, random, held, mine: held[seat], me: view.seats[seat], profile: profiles[level], advance: marcher(ctx, view, seat, held), values: new Map() }
+  const w = { ctx, view, seat, random, held, mine: held[seat], me: view.seats[seat], profile: profiles[skill], advance: marcher(ctx, view, seat, held), values: new Map() }
   // 상대가 하나만 남으면 그 수도로 병력을 모은다. 여럿이 겨룰 때 한쪽에 힘을 쏟으면 다른 세력이 이득을 본다.
   w.duel = view.seats.filter(s => s.alive).length === 2
   if (view.phase === 'pick') return pick(w)
-  if (level === 'idle' && view.phase !== 'capital') return view.phase === 'deploy' ? { type: 'deploy', region: w.me.capital, troops: w.me.pool } : { type: 'end' }
+  if (skill === 'idle' && view.phase !== 'capital') return view.phase === 'deploy' ? { type: 'deploy', region: w.me.capital, troops: w.me.pool } : { type: 'end' }
   if (view.phase === 'capital') return { type: 'capital', region: newCapital(w) }
   return research(w) ?? air(w) ?? (view.phase === 'deploy' ? deploy(w) : operate(w))
 }
@@ -46,34 +46,46 @@ function newCapital(w) {
 
 // ── 연구 ────────────────────────────────────────────────
 
+/** 같은 점수라면 어느 기술이 더 쓸모 있는지. 높은 단계는 비용이 커서 저절로 뒤로 밀린다. */
+const APPEAL = { armor: 4, signals: 2, air: 3, artillery: 1, network: 1, carrier: 0.8 }
+
+/** 비용에 견주어 가장 쓸모 있는 다음 단계를 정하고, 점수가 모일 때까지 기다린다. */
 function research(w) {
   if (!w.view.options.tech) return null
   const { ctx, view, seat, me } = w, tree = ctx.rules.tech
-  // 고지에 막혀 있으면 고지를 여는 기술부터, 아니면 전투력과 공군을 먼저 연구한다.
+  const cost = tech => tree[tech].levels[level(view, seat, tech)]?.cost
+  // 가장 싼 단계도 연구할 수 없으면 더 볼 것이 없다.
+  if (!Object.keys(APPEAL).some(tech => cost(tech) <= me.points)) return null
+  // 고지에 막혀 있으면 고지를 여는 기술부터 연구한다.
   const blocked = [...w.mine].some(i => neighbors(w, i).some(j => view.owner[j] !== seat && (node(w, j).highland || ctx.map.near[i].get(j).type === 'pass')))
-  const order = blocked && !has(view, seat, 'signals') && !has(view, seat, 'artillery')
-    ? ['signals', 'artillery', 'armor', 'air'] : ['armor', 'signals', 'air', 'network', 'artillery', 'carrier']
-  const possible = tech => {
-    const rich = { ...view, seats: view.seats.map((s, i) => i === seat ? { ...me, points: Infinity } : s) }
-    return Object.hasOwn(tree, tech) && !researchError(ctx, rich, seat, tech)
-  }
-  const goal = order.find(possible)
-  return goal && me.points >= tree[goal].cost ? { type: 'research', tech: goal } : null
+  const closed = blocked && !has(view, seat, 'signals') && !has(view, seat, 'artillery')
+  const rich = { ...view, seats: view.seats.with(seat, { ...me, points: Infinity }) }
+  const goal = max(Object.keys(APPEAL).filter(tech => !researchError(ctx, rich, seat, tech)), tech => (closed && (tech === 'signals' || tech === 'artillery') ? 100 : 1) * APPEAL[tech] / cost(tech))
+  return goal && me.points >= cost(goal) ? { type: 'research', tech: goal } : null
 }
 
 // ── 공군 ────────────────────────────────────────────────
 
-/** 가장 많은 적을 사거리에 두는 기지로 옮긴다. 전선에 바로 붙은 곳은 빼앗기기 쉬워 덜 고른다. */
+/**
+ * 비행단을 묶음으로 나눠 가장 많은 적을 사거리에 두는 기지로 옮긴다. 한 전투를 돕는 수에는 한계가 있어, 이미 다 채운 적은 치지 않는다.
+ * 전선에 바로 붙은 곳은 빼앗기기 쉬워 덜 고른다. 작전을 하나라도 한 뒤에는 옮기지 않는다.
+ */
 function air(w) {
-  const { ctx, view, me } = w, { range } = ctx.rules.air
-  const wing = me.wings.findIndex(x => !x.moved && x.at === null)
-  const index = wing >= 0 ? wing : me.wings.findIndex(x => !x.moved)
-  if (index < 0) return null
-  const enemies = view.owner.flatMap((_, i) => isEnemy(w, i) ? [i] : [])
-  const score = i => enemies.reduce((s, j) => s + (ctx.map.dist[i][j] <= range ? 1 + view.troops[j] * 0.2 : 0), 0)
-    - (neighbors(w, i).some(j => isEnemy(w, j)) ? 2 : 0) + view.troops[i] * 0.05
-  const best = max([...w.mine].filter(i => canBase(ctx, view, w.seat, i, w.mine)), score), now = me.wings[index].at
-  return best !== undefined && best !== now && (now === null || score(best) > score(now) + 2) ? { type: 'air', wing: index, region: best } : null
+  const { ctx, view, seat, me } = w, ready = me.wings.filter(x => x.ready).sort((a, b) => (b.at === null) - (a.at === null))
+  if (!ready.length || view.opsLeft < opsPerTurn(ctx, view, seat)) return null
+  const { dist } = ctx.map, range = wingRange(ctx, view, seat), support = Math.max(1, wingSupport(ctx, view, seat))
+  const enemies = view.owner.flatMap((_, i) => isEnemy(w, i) ? [i] : []), value = enemies.map(j => 1 + view.troops[j] * 0.2)
+  const bases = [...w.mine].filter(i => canBase(ctx, view, seat, i, w.mine))
+    .map(i => ({ i, near: enemies.flatMap((j, k) => dist[i][j] <= range ? [k] : []), extra: view.troops[i] * 0.05 - (neighbors(w, i).some(j => isEnemy(w, j)) ? 2 : 0) }))
+  for (const { at, ready: free } of ready) {
+    const count = Math.min(free, support)
+    const cover = enemies.map(j => me.wings.reduce((n, x) => x.at !== null && dist[x.at][j] <= range ? n + x.all - (x.at === at ? count : 0) : n, 0))
+    const room = cover.map((n, k) => value[k] * Math.max(0, Math.min(count, support - n)) / count)
+    const score = b => b.near.reduce((s, k) => s + room[k], b.extra)
+    const best = max(bases, score), now = at !== null && bases.find(b => b.i === at)
+    if (best && best.i !== at && (!now || score(best) > score(now) + 2)) return { type: 'air', from: at, to: best.i, count }
+  }
+  return null
 }
 
 // ── 병력 ────────────────────────────────────────────────
@@ -163,7 +175,7 @@ function deploy(w) {
 }
 
 function operate(w) {
-  const { mine, profile } = w, all = opsPerTurn(w.ctx), left = Math.round(all * profile.ops) - (all - w.view.opsLeft)
+  const { mine, profile } = w, all = opsPerTurn(w.ctx, w.view, w.seat), left = Math.round(all * profile.ops) - (all - w.view.opsLeft)
   if (left <= 0) return { type: 'end' }
   const first = profile.plan && w.duel && siege(w)?.march
   if (first) return first
@@ -209,7 +221,7 @@ function siege(w, extra = 0) {
 /** 수도가 위협받고 잃으면 흩어질 땅이 많으면, 남는 작전으로 적에게서 가장 먼 곳을 임시 수도로 정해 둔다. */
 function prepareCapital(w) {
   const { ctx, view, me, mine } = w
-  if (me.standby !== null || has(view, w.seat, 'network') || !threat(w, me.capital)) return null
+  if (me.standby !== null || effect(ctx, view, w.seat, 'network', 'free', 0) || !threat(w, me.capital)) return null
   if ([...mine].filter(i => !node(w, i).sea && ctx.map.dist[me.capital][i] > 1).length < 3) return null
   const enemies = view.owner.flatMap((_, i) => isEnemy(w, i) ? [i] : [])
   const region = max([...mine].filter(i => !node(w, i).sea && i !== me.capital), i => Math.min(...enemies.map(j => ctx.map.dist[i][j])))
