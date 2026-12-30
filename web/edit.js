@@ -213,7 +213,7 @@ function carrierError(rules) {
     const k = levels.findIndex(x => x.perks?.includes('carrier'))
     if (k >= 0) return `항모는 ${name} ${k + 1}단계부터 띄웁니다`
   }
-  return rules.tech.carrier ? '시작 기술에 항모전단이 있어야 합니다' : '이 맵에서는 항모를 띄울 수 없습니다'
+  return '이 맵에서는 항모를 띄울 수 없습니다'
 }
 /** 이곳에 비행단을 더 둘 수 없는 까닭. 둘 수 있으면 null이다. rules는 맵과 시나리오가 덮어쓴 규칙이다. */
 export function wingError(map, f, id, rules) {

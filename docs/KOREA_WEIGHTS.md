@@ -48,12 +48,14 @@
 | 남한 9곳 | 광주, 원주, 수원, 대구, 예천, 청주, 강릉, 충주, 서산 | 위의 전투비행단 |
 | 북한 3곳 | 순천, 북창, 황주 | 전투기 기지 가운데 3곳. 공군 1단계가 허락하는 수에 맞췄다 |
 
-공군력의 차이는 기술 단계와 항공유로 나타낸다.
+전력의 차이는 병력 수가 아니라 기술 단계와 항공유로 나타낸다. 단계는 전체 전력을 보고 판단한 값이다.
 
-| 세력 | 공군 | 방공망 | 한 턴에 띄울 편대 |
-|---|---|---|---|
-| 남한 | 4단계(스텔스까지) | 3단계 | 제한 없음 |
-| 북한 | 1단계 | 1단계. 저고도 폭격의 피해만 줄인다 | 0. 항공유가 없어 뜨지 못한다 |
+| 세력 | 통신 | 화력 | 기갑 | 공군 | 방공망 | 해군 | 지휘 통신망 | 공병 | 군수 |
+|---|---|---|---|---|---|---|---|---|---|
+| 남한 | 3 | 4 | 3 | 4 | 3 | 3 | 2 | 2 | 2 |
+| 북한 | 1 | 4 | 1 | 1 | 1 | 1 | 3 | 3 | 1 |
+
+북한은 해군과 군수를 2단계까지만 연구할 수 있다. 항공유가 0이고 항공유 비축까지 가지 못하므로 비행기가 끝까지 뜨지 못한다. 대신 방사포와 미사일, 갱도와 지하 지휘소로 버틴다.
 
 기지의 출처는 다음과 같다.
 
@@ -72,14 +74,13 @@
 | 대전 | 통신, 방공망 | 국방과학연구소 본부 ([뉴시스](https://www.newsis.com/view/NISX20181125_0000483180)), 한국전자통신연구원의 국방용 5G망 ([쿠키뉴스](https://www.kukinews.com/article/view/kuk202502280056)) |
 | 구미 | 방공망 | 천궁-II 유도탄과 레이다 생산 ([매일신문](https://www.imaeil.com/page/view/2024033111474291432)) |
 | 창원 | 기갑, 화력 | K2 전차 ([파이낸셜뉴스](https://www.fnnews.com/news/202508200833479929)), 천무 ([다음 뉴스](https://v.daum.net/v/4W7k7ztWH0)) |
-| 울산 | 항모전단 | 이지스함 건조 ([뉴시스](https://www.newsis.com/view/NISX20261222_0003918616)) |
-| 거제 | 항모전단 | 잠수함 건조 ([경남신문](https://knnews.co.kr/news/articleView.php?idxno=1437219)) |
+| 울산 | 해군 | 이지스함 건조 ([뉴시스](https://www.newsis.com/view/NISX20261222_0003918616)) |
+| 거제 | 해군 | 잠수함 건조 ([경남신문](https://knnews.co.kr/news/articleView.php?idxno=1437219)) |
 | 구성 | 기갑, 공군 | 전차 공장 ([Army Recognition](https://armyrecognition.com/news/army-news/2023/north-korea-s-to-increase-production-of-main-battle-tank-new-generation)), 방현 항공기 공장 ([CSIS](https://beyondparallel.csis.org/a-small-mystery-solved-at-the-panghyon-aircraft-factory/)) |
 | 강계 | 화력 | 26호 공장의 방사포용 로켓과 탄약. 일부는 탈북자 진술에 기댄 자료다 ([GlobalSecurity](https://www.globalsecurity.org/wmd/world/dprk/kanggye.htm)) |
-| 신포 | 항모전단 | 잠수함 조선소 ([위키백과](https://en.wikipedia.org/wiki/Defense_industry_of_North_Korea)) |
+| 신포 | 해군 | 잠수함 조선소 ([위키백과](https://en.wikipedia.org/wiki/Defense_industry_of_North_Korea)) |
 
 - 모두 검색 결과의 요약으로 확인했고 원문은 읽지 못했다.
-- 울산, 거제, 신포는 항모가 아니라 군함과 잠수함을 짓는 곳이다. 바다를 맡는 기술이 항모전단뿐이라 여기에 넣었다.
 - 북한의 통신과 방공망 거점은 근거를 찾지 못해 비워 두었다.
 
 ## 구획

@@ -220,33 +220,21 @@ test('비행 편대, 방공망, 연구 거점, 항공유를 받고 틀린 곳을
   ]) assert.match(look(change).errors.join('\n'), pattern)
 })
 
-/** 단계의 기능과 해군이 든 규칙. 기본 규칙이 새것으로 바뀌면 rules를 그대로 쓴다. */
-const steps = rules.tech.fleet ? rules : (() => {
-  const next = structuredClone(rules), level = (cost, name, more) => ({ cost, name, ...more })
-  delete next.tech.carrier
-  next.tech.fleet = { name: '해군', needs: [], levels: [level(8, '상륙함', { perks: ['landing'] }), level(12, '함포 사격', { perks: ['broadside'] }), level(18, '이지스 방공', { perks: ['aegis'] }), level(26, '항모', { sea: 1.5, perks: ['carrier'] })] }
-  next.tech.signals.levels = [level(6, '고지 점령', { perks: ['highland'] }), level(10, '합동 공격', { perks: ['joint'] })]
-  next.combat.entrench = 1.25
-  next.fire = { shell: 0.3, missile: 5, missileRange: 6 }
-  next.air.reserve = 2
-  return next
-})()
-
 test('단계의 기능과 이름을 받고, 틀린 곳을 알려 준다', () => {
   assert.equal(Object.keys(PERKS).length, 20)
   for (const { name, text } of Object.values(PERKS)) assert.ok(name && /니다$/.test(text) && `${name}: ${text}`.length <= 26, name)
-  const look = change => { const map = structuredClone(field); map.rules = change; return checkMap(map, steps) }, levels = level => ({ tech: { armor: { levels: [{ cost: 5, ...level }] } } })
+  const look = change => { const map = structuredClone(field); map.rules = change; return checkMap(map, rules) }, levels = level => ({ tech: { armor: { levels: [{ cost: 5, ...level }] } } })
   assert.deepEqual(look(levels({ name: '전차', perks: ['carrier', 'mech'], reach: 1 })).errors, [])
   for (const [change, pattern] of [
     [levels({ perks: ['fly'] }), /armor\.levels의 1단계 perks: 모르는 기능 "fly"/], [levels({ perks: 'mech' }), /1단계 perks: 기능의 목록/], [levels({ perks: ['mech', 'mech'] }), /같은 기능을 두 번/], [levels({ name: '' }), /1단계 name/],
     [{ fire: { shell: 1.5 } }, /fire\.shell: 0보다 크고 1 이하/], [{ fire: { missile: 0 } }, /fire\.missile: 0보다 크게/], [{ fire: { missileRange: 0.5 } }, /fire\.missileRange: 1 이상의 정수/], [{ combat: { entrench: 0 } }, /combat\.entrench: 0보다 크게/], [{ air: { reserve: 1.5 } }, /air\.reserve: 0 이상의 정수/]
   ]) assert.match(look(change).errors.join('\n'), pattern)
   // 1단계부터 쌓이고, 어느 기술에 적어도 같다.
-  assert.deepEqual([...perksOf({ fleet: 2 }, steps)], ['landing', 'broadside'])
-  assert.deepEqual([hasCarrier({ fleet: 3 }, steps), hasCarrier({ fleet: 4 }, steps), hasCarrier({ armor: 1 }, mergeRules(steps, levels({ perks: ['carrier'] })))], [false, true, true])
+  assert.deepEqual([...perksOf({ fleet: 2 }, rules)], ['landing', 'broadside'])
+  assert.deepEqual([hasCarrier({ fleet: 3 }, rules), hasCarrier({ fleet: 4 }, rules), hasCarrier({ armor: 1 }, mergeRules(rules, levels({ perks: ['carrier'] })))], [false, true, true])
   // 기능을 적지 않은 예전 단계는 같은 단계의 기능을 물려받고, 빈 목록을 적으면 없앤다.
-  const [first, second] = mergeRules(steps, { tech: { signals: { levels: [{ cost: 3 }, { cost: 4, perks: [] }] } } }).tech.signals.levels
-  assert.deepEqual([first, second], [{ perks: ['highland'], name: steps.tech.signals.levels[0].name, cost: 3 }, { cost: 4, perks: [] }])
+  const [first, second] = mergeRules(rules, { tech: { signals: { levels: [{ cost: 3 }, { cost: 4, perks: [] }] } } }).tech.signals.levels
+  assert.deepEqual([first, second], [{ perks: ['highland'], name: rules.tech.signals.levels[0].name, cost: 3 }, { cost: 4, perks: [] }])
 })
 
 test('항모전단 기술이 있던 맵은 해군으로 바꿔 읽는다', () => {
@@ -257,19 +245,19 @@ test('항모전단 기술이 있던 맵은 해군으로 바꿔 읽는다', () =>
   old.regions[0].hub = ['carrier', 'air']
   old.rules = { march: { reach: 4 }, tech: { carrier: { levels: [{ cost: 3, sea: 2 }] } } }
   old.scenarios[0].rules = { tech: { carrier: { name: '옛 항모' } } }
-  const before = JSON.stringify(old), now = modernize(old, steps), [x, y] = now.scenarios[0].factions
+  const before = JSON.stringify(old), now = modernize(old, rules), [x, y] = now.scenarios[0].factions
   assert.equal(JSON.stringify(old), before, '받은 맵은 그대로다')
   assert.deepEqual([x.tech, x.limit, x.wings], [{ signals: 1, air: 1, fleet: 4 }, { air: 1 }, ['deep']])
   assert.deepEqual([y.tech, y.ban, y.limit], [{ armor: 1 }, ['network'], { fleet: 3 }])
   assert.deepEqual([now.regions[0].hub, now.rules, 'rules' in now.scenarios[0]], [['fleet', 'air'], { march: { reach: 4 } }, false])
-  for (const map of [old, now]) assert.deepEqual(checkMap(map, steps).errors, [])
-  assert.equal(modernize(now, steps), now, '바꿀 것이 없으면 그대로 돌려준다')
-  assert.equal(compileMap(old, steps).scenarios[0].factions[0].tech.fleet, 4)
-  assert.equal(mergeRules(steps, old.rules).march.reach, 4)
+  for (const map of [old, now]) assert.deepEqual(checkMap(map, rules).errors, [])
+  assert.equal(modernize(now, rules), now, '바꿀 것이 없으면 그대로 돌려준다')
+  assert.equal(compileMap(old, rules).scenarios[0].factions[0].tech.fleet, 4)
+  assert.equal(mergeRules(rules, old.rules).march.reach, 4)
   // 맵 전체에서 막았으면 자유 대전에서도 항모까지 가지 못한다.
-  const shut = modernize({ ...structuredClone(mini), ban: ['carrier'] }, steps)
-  assert.deepEqual(['ban' in shut, mergeRules(steps, shut.rules).tech.fleet.levels.length, checkMap(shut, steps).errors], [false, 3, []])
-  for (const wrong of [null, 3, {}, { regions: [null], scenarios: [null, { factions: [null] }], ban: 'carrier', rules: { tech: 3 } }]) modernize(wrong, steps)
+  const shut = modernize({ ...structuredClone(mini), ban: ['carrier'] }, rules)
+  assert.deepEqual(['ban' in shut, mergeRules(rules, shut.rules).tech.fleet.levels.length, checkMap(shut, rules).errors], [false, 3, []])
+  for (const wrong of [null, 3, {}, { regions: [null], scenarios: [null, { factions: [null] }], ban: 'carrier', rules: { tech: 3 } }]) modernize(wrong, rules)
 })
 
 test('맵은 규칙의 일부만 바꿀 수 있다', () => {
