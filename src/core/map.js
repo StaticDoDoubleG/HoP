@@ -24,7 +24,7 @@ const KEYS = {
   factions: ['name', 'color', 'capital', 'standby', 'tech', 'points', 'ban', 'holds', 'wings', 'fuel', 'limit']
 }
 
-/** 0 이상이라는 조건만으로는 모자란 규칙. 여기 없는 값은 0 이상이면 된다. 기본 규칙에 없는 항목은 보지 않는다. */
+/** 0 이상이라는 조건만으로는 모자란 규칙. 여기 없는 값은 0 이상이면 된다. */
 const LIMITS = [
   [x => Number.isInteger(x) && x >= 1, '1 이상의 정수로 적어야 합니다', ['victory.maxRounds', 'start.capitalTroops', 'march.reach', 'march.garrison', 'bridge.rebuildTurns', 'air.size']],
   [x => Number.isInteger(x), '0 이상의 정수로 적어야 합니다', ['start.neutralTroops', 'start.lateTroops', 'air.maxWings', 'air.refill']],
@@ -76,7 +76,7 @@ function checkLevels(levels, kinds, at) {
 /** 덮어쓴 규칙으로 게임이 끝까지 돌아가는지 본다. */
 function checkRules(rules, at) {
   const { kinds } = rules.air, value = path => path.split('.').reduce((o, key) => o[key], rules)
-  const errors = LIMITS.flatMap(([ok, why, paths]) => paths.filter(path => value(path) !== undefined && !ok(value(path))).map(path => `${at}.${path}: ${why}`))
+  const errors = LIMITS.flatMap(([ok, why, paths]) => paths.filter(path => !ok(value(path))).map(path => `${at}.${path}: ${why}`))
   if (!rules.recruit.zoneTiers.every(t => Array.isArray(t) && t.length === 2 && t.every(x => isNum(x) && x >= 0))) errors.push(`${at}.recruit.zoneTiers: [차지한 비율, 더 받는 비율]의 목록으로 적어야 합니다`)
   for (const [id, kind] of Object.entries(kinds)) for (const [key, [ok, why]] of Object.entries(KIND)) if ((Object.hasOwn(kind, key) || key === 'strike' || key === 'name') && !ok(kind[key])) errors.push(`${at}.air.kinds.${id}.${key}: ${why}`)
   for (const [id, { name, needs, levels }] of Object.entries(rules.tech)) {

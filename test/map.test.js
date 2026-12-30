@@ -213,19 +213,9 @@ test('비행 편대, 방공망, 연구 거점, 항공유를 받고 틀린 곳을
     [air({ size: 0 }), /air\.size: 1 이상의 정수/], [air({ refill: 0.5 }), /air\.refill: 0 이상의 정수/],
     [air({ kinds: { jet: { strike: 1 } } }), /air\.kinds\.jet: 바꿀 수 없는/], [air({ kinds: { low: { strike: 0 } } }), /air\.kinds\.low\.strike: 0보다 큰/], [air({ kinds: { low: { range: 0.5 } } }), /air\.kinds\.low\.range: 0 이상의 정수/],
     [air({ kinds: { low: { hidden: 2 } } }), /air\.kinds\.low\.hidden: 0이나 1/], [air({ kinds: { low: { name: '' } } }), /air\.kinds\.low\.name/],
-    [levels('air', { kinds: ['jet'] }), /air\.levels의 1단계 kinds: 모르는 편대 종류 "jet"/], [levels('air', { kinds: 'low' }), /1단계 kinds: 편대 종류의 목록/], [levels('air', { kinds: ['low', 'low'] }), /같은 종류를 두 번/], [levels('air', { flights: 0 }), /1단계 flights: 1 이상/], [levels('air', { score: 0 }), /1단계 score: 0보다 큰/],
+    [levels('air', { kinds: ['jet'] }), /air\.levels의 1단계 kinds: 모르는 편대 종류 "jet"/], [levels('air', { kinds: 'low' }), /1단계 kinds: 편대 종류의 목록/], [levels('air', { kinds: ['low', 'low'] }), /같은 종류를 두 번/], [levels('air', { flights: 0 }), /1단계 flights: 1 이상/], [air({ survive: 1.5 }), /air\.survive: 0~1/], [levels('air', { score: 0 }), /1단계 score: 0보다 큰/],
     [levels('airdef', { block: { jet: 0.5 } }), /airdef\.levels의 1단계 block: 모르는 편대 종류 "jet"/], [levels('airdef', { block: { low: 1.5 } }), /1단계 block\.low: 0~1/], [levels('airdef', { block: 0.5 }), /1단계 block: \{/]
   ]) assert.match(look(change).errors.join('\n'), pattern)
-})
-
-test('공중전의 점수와 생존 기준을 받는다', () => {
-  const next = structuredClone(rules)
-  for (const key of ['kill', 'killStep']) delete next.air[key]
-  next.air.survive = 0.5
-  next.tech.air.levels.forEach((level, i) => { level.score = [3, 6, 10, 15][i] })
-  const look = air => checkMap({ ...structuredClone(field), rules: { air } }, next).errors
-  assert.deepEqual([look({}), look({ survive: 0 }), look({ kill: 0.5, killStep: 0.25 })], [[], [], []])
-  assert.match(look({ survive: 1.5 }).join(), /air\.survive: 0~1/)
 })
 
 test('맵은 규칙의 일부만 바꿀 수 있다', () => {
