@@ -345,7 +345,7 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
       const r = geo.room[i] * cam.k, count = String(p.troops ?? ''), tally = { text: count, dim: p.rest }, picked = ['from', 'win', 'lose'].includes(p.role), ink = inkOf(p)
       const wide = textWidth(n.name, nameFont) / 2, named = r >= 19 && wide <= r * 1.25
       if (p.capital || p.standby) { const crew = close ? wingsOf(p) : []; free(x, y, 60 + rowWidth(crew, countFont), 30); later.push(() => { badge(x, y - (named ? 10 : 0), p, crew); if (named) text(n.name, x, y + 15, nameFont, ink) }); continue }
-      const inside = close && r >= Math.max(8.5, textWidth(count, countFont) / 2 + 1)
+      const inside = close && r >= 8.5 && textWidth(count, countFont) / 2 <= r * 1.25
       if (picked && !named && p.tag !== '') { free(x, y, 40, 26); later.push(() => p.tag ? pill(p.tag, x, y, p, nameFont) : pill(tally, x, y, p, countFont, wingsOf(p))); continue }
       // 한 명만 지키는 곳은 숫자를 쓰지 않는다. 숫자가 보이면 부대가 있는 곳이다.
       const counted = (inside || !close && p.major && cam.k * geo.middle >= 8) && (!p.quiet || picked) && count !== '', dim = p.far ? 0.5 : 1, own = counted ? [tally] : []

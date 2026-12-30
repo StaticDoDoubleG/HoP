@@ -2,6 +2,7 @@
 import { Host } from '../src/host/host.js'
 import { FORMAT, MAX_FILL, NEUTRAL, bestStrike, blockOf, bridgeError, canBase, canFill, canTake, canWing, commandMap, createContext, createGame, effect, entryError, flightCap, income, isFree, joiners, jointPlan, kindsOf, level, marchPlan, missilePlan, movable, perk, researchError, shellPlan, shellers, sorties, strikePlan, strikeRange, strikers, techCost, wingAt } from '../src/core/game.js'
 import { COLORS, checkMap, pickScenario, sketchMap } from '../src/core/map.js'
+import { digits } from './digits.js'
 import { createEditor } from './editor.js'
 import { icon } from './icons.js'
 import { createLibrary } from './library.js'
@@ -394,11 +395,13 @@ function actions() {
 
 // ── 그리기 ──────────────────────────────────────────────
 
-const parts = ['tags', 'setup', 'techs', 'steps', 'amount', 'chips', 'aside', 'main', 'seats', 'tabs', 'maps', 'undo', 'redo', 'quit']
+const parts = ['tags', 'setup', 'techs', 'steps', 'chips', 'aside', 'main', 'seats', 'tabs', 'maps', 'undo', 'redo', 'quit']
 
 function render() {
   const before = $('panel').offsetHeight
   for (const id of parts) show(id, false)
+  // 숫자 칸은 잠깐이라도 감추면 치던 커서를 잃을 수 있어, 다 그린 뒤에 쓰지 않을 때만 감춘다.
+  counting = false
   if (at('edit', 'maps')) {
     paint(settings.color)
     const page = at('edit') ? editor : shelf
@@ -415,6 +418,7 @@ function render() {
     $('round').textContent = host ? `${view.round}라운드` : 'HoP'
     if (host) { drawSeats(); drawGame(plan?.steps) } else drawSetup()
   }
+  show('amount', counting)
   document.body.toggleAttribute('data-panel', ui.panel)
   credit()
   // 휴대폰의 시트는 높이가 바뀔 때 미끄러지듯 따라간다.
@@ -537,7 +541,7 @@ function drawGame(steps) {
   if (ui.filling) {
     head(node(i).name, ...note('정한 수만큼 바로 바뀝니다'))
     drawTags(i)
-    drawAmount(MAX_FILL)
+    drawAmount(MAX_FILL, true)
     ui.fill = ui.troops
     aside({ label: '취소', run: () => { ui.filling = false; prepare(); render() } })
     return main({ label: `${ui.troops}명으로 바꾸기`, run: () => send({ type: 'troops', region: i, troops: ui.troops }) })
@@ -648,8 +652,18 @@ function drawRows(rows) {
   show('steps', rows.length > 0)
 }
 
-function drawAmount(max) {
+/**
+ * 병력을 정하는 줄. 막대로 고르거나 숫자 칸에 바로 친다.
+ * plain이면 막대를 뺀다. 범위가 넓으면 막대 한 칸에 수백 명씩 뛰어 쓸모가 없다.
+ */
+let counting = false, typing = false, most = 1
+function drawAmount(max, plain = false) {
   const n = ui.troops = Math.min(Math.max(1, ui.troops), max), r = $('troops')
+  counting = true
+  most = max
+  // 치는 중에는 칸의 글을 그대로 둔다. 한도에 맞추는 일은 칠 때 한다.
+  if (!typing) $('count').value = n
+  $('amount').toggleAttribute('data-plain', plain)
   r.max = max
   r.value = n
   r.style.setProperty('--at', max > 1 ? (n - 1) / (max - 1) : 1)
@@ -657,7 +671,6 @@ function drawAmount(max) {
   r.setAttribute('aria-valuetext', `${n}명`)
   $('less').disabled = n <= 1
   $('more').disabled = n >= max
-  show('amount', true)
 }
 
 /** 끈 기능에 딸린 기술은 보여 주지 않는다. */
@@ -750,9 +763,21 @@ function credit() {
   $('credit').querySelector('p').innerHTML = esc(source).replace('OpenStreetMap contributors', '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">$&</a>')
 }
 
+/** 화면에 뜬 숫자판의 높이. 조작부를 그 위로 올려 숫자 칸과 주 버튼이 가리지 않게 한다. */
+let keyboard = 0
+function liftPanel() {
+  const { height, offsetTop, scale } = visualViewport, up = document.activeElement === $('count') && scale < 1.01 ? Math.max(0, Math.round(innerHeight - height - offsetTop)) : 0
+  if (up === keyboard) return
+  keyboard = up
+  document.documentElement.style.setProperty('--keyboard', `${up}px`)
+  document.body.toggleAttribute('data-keyboard', up > 0)
+  inset()
+  if (up) $('amount').scrollIntoView({ block: 'nearest' })
+}
+if (window.visualViewport) for (const type of ['resize', 'scroll']) visualViewport.addEventListener(type, liftPanel)
 /** 휴대폰에서는 시트에 가리지 않는 자리에 지도를 맞춘다. */
 function inset() {
-  const small = narrow.matches, cover = small ? Math.max(0, $('board').getBoundingClientRect().bottom - innerHeight + $('panel').offsetHeight) : 0
+  const small = narrow.matches, cover = small ? Math.max(0, $('board').getBoundingClientRect().bottom - innerHeight + $('panel').offsetHeight + keyboard) : 0
   $('credit').open = !small && innerWidth > 860 && at('setup') || $('credit').dataset.opened === '1'
   $('credit').style.bottom = small ? `${cover + 12}px` : ''
   // 시작 화면에서는 출처 표시가 제주도를 가리지 않게 자리를 비운다.
@@ -774,6 +799,29 @@ $('setup').addEventListener('change', e => {
 $('setup').addEventListener('submit', e => e.preventDefault())
 const setTroops = n => { ui.troops = n; render() }
 $('troops').addEventListener('input', e => setTroops(+e.target.value))
+const count = $('count')
+count.addEventListener('input', e => {
+  if (e.isComposing) return
+  const { n, text } = digits(count.value, most)
+  if (count.value !== text) count.value = text
+  if (!n || n === ui.troops) return
+  typing = true
+  setTroops(n)
+  typing = false
+})
+count.addEventListener('compositionend', () => count.dispatchEvent(new Event('input')))
+// 누르면 적힌 수가 모두 선택되어 바로 새로 칠 수 있다.
+let entered = false
+count.addEventListener('focus', () => { entered = true; count.select() })
+count.addEventListener('click', () => { if (entered) count.select(); entered = false })
+count.addEventListener('blur', () => { count.value = ui.troops })
+count.addEventListener('keydown', e => {
+  if (e.isComposing || e.repeat || !['Enter', 'Escape'].includes(e.key)) return
+  e.preventDefault()
+  e.stopPropagation()
+  count.blur()
+  if (e.key === 'Enter' && !$('main').hidden) $('main').click()
+})
 $('less').addEventListener('click', () => setTroops(ui.troops - 1))
 $('more').addEventListener('click', () => setTroops(ui.troops + 1))
 $('quit').addEventListener('click', () => at('edit') ? editor.back() : !at('maps') ? quit() : shelf.back() || use(doc))

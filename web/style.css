@@ -71,7 +71,7 @@ body { display: grid; grid-template-columns: 360px minmax(0, 1fr) }
 #panel { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 24px calc(24px + env(safe-area-inset-bottom)) }
 body[data-screen=setup] #panel, body[data-screen=maps] #panel, body[data-screen=edit] #panel, body[data-panel] #panel { justify-content: flex-start }
 body[data-screen=edit] #content, body[data-screen=maps] #content { flex: 1 }
-#content { min-height: 0; overflow-y: auto; scrollbar-width: none; margin: 0 -24px; padding: 8px 24px 0 }
+#content { min-height: 0; overflow-y: auto; scrollbar-width: none; margin: 0 -24px -2px; padding: 8px 24px 2px }
 #content::-webkit-scrollbar { display: none }
 #content > * + * { margin-top: 16px }
 h2 { font-size: 24px; line-height: 32px; font-weight: 400 }
@@ -158,8 +158,13 @@ i.dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0 }
 #form p { color: var(--on-surface-variant) }
 
 /* 병력 */
-#amount { display: grid; grid-template-columns: var(--tap) 1fr var(--tap); align-items: center; column-gap: 8px }
-#less { margin-left: -8px } #more { margin-left: 8px }
+#amount { display: grid; grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap) 72px; align-items: center; column-gap: 8px; scroll-margin: 4px }
+#less { margin-left: -8px }
+#count { text-align: center; font-variant-numeric: tabular-nums; padding: 0 8px; scroll-margin: 4px }
+#amount[data-plain] { grid-template-columns: var(--tap) 1fr var(--tap) }
+#amount[data-plain] #troops { display: none }
+#amount[data-plain] #count { grid-area: 1 / 2 }
+#amount[data-plain] #more { grid-area: 1 / 3 }
 input[type=range] { appearance: none; width: 100%; height: var(--tap); background: none; cursor: pointer; --cut: calc(2px + (100% - 4px) * var(--at, 0)) }
 input[type=range]::-webkit-slider-runnable-track { height: 16px; border-radius: 8px; background: linear-gradient(to right, var(--primary) calc(var(--cut) - 8px), transparent 0 calc(var(--cut) + 8px), var(--secondary-container) 0) }
 input[type=range]::-webkit-slider-thumb { appearance: none; width: 4px; height: 36px; margin-top: -10px; border-radius: 2px; background: var(--primary) }
@@ -217,6 +222,7 @@ input[type=range]:disabled { opacity: .38 }
   /* 연구 화면은 길어서 세력 목록 자리까지 쓴다. */
   body[data-panel] #seats { display: none }
   #zoom { flex-direction: row }
+  #side { height: calc(100dvh - var(--keyboard, 0px)) }
 }
 
 /* ── 좁은 화면: 위에 세력 탭, 아래에 시트 ──────────────── */
@@ -241,12 +247,12 @@ input[type=range]:disabled { opacity: .38 }
   #seats .now { background: none; color: var(--primary) }
   #seats .now::after { transform: none }
 
-  #panel { position: fixed; inset: auto 0 0; max-height: calc(100dvh - 240px); padding: 0 16px calc(16px + env(safe-area-inset-bottom)); border-radius: var(--r-xl) var(--r-xl) 0 0; background: var(--surface-container); min-height: 196px; justify-content: space-between }
+  #panel { position: fixed; inset: auto 0 var(--keyboard, 0px); max-height: calc(100dvh - 240px); padding: 0 16px calc(16px + env(safe-area-inset-bottom)); border-radius: var(--r-xl) var(--r-xl) 0 0; background: var(--surface-container); min-height: 196px; justify-content: space-between }
   body[data-screen=setup] #panel, body[data-panel] #panel { max-height: calc(100dvh - 176px) }
   body[data-screen=edit] #panel, body[data-screen=maps] #panel { max-height: 52dvh; min-height: 0 }
   /* 시트가 줄어드는 동안 아래가 비지 않게 한다. */
   #panel::after { content: ''; position: absolute; inset: 100% 0 auto; height: 60vh; background: inherit }
-  #content { margin: 0 -16px; padding: 20px 16px 0 }
+  #content { margin: 0 -16px -2px; padding: 20px 16px 2px }
   #content > * + * { margin-top: 12px }
   h2 { font-size: 22px; line-height: 28px }
   body[data-screen=setup] #content > h2 { display: none }
@@ -257,5 +263,9 @@ input[type=range]:disabled { opacity: .38 }
   body:is([data-screen=game], [data-screen=edit]) #credit { display: none }
 }
 @media (max-width: 860px) and (max-aspect-ratio: 1) and (max-height: 760px) { .row small { display: none } .row { min-height: 48px } }
+
+/* 숫자판이 떠 있는 동안에는 숫자 칸과 버튼에 자리를 모두 준다. */
+body[data-keyboard] :is(#seats, #tags, #chips) { display: none }
+body[data-keyboard] #panel { max-height: calc(100dvh - var(--keyboard) - 64px); min-height: 0 }
 
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important } }

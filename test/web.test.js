@@ -6,6 +6,7 @@ import { createGame, marchPlan, movable } from '../src/core/game.js'
 import { gridMap, loadMap, loadRules } from '../tools/load.js'
 import { area, cells, checkShape, clearance, crossing, outlines, seams, topology, weights } from '../web/geometry.js'
 import { routes, whyNot } from '../web/routes.js'
+import { digits } from '../web/digits.js'
 import { RULES } from '../web/rules.js'
 import { banned, gains, holds } from '../web/tech.js'
 import { make } from './fixture.js'
@@ -124,4 +125,17 @@ test('규칙에 있는 단계마다 달라지는 점이 있고, 금지된 까닭
 
 test('편집기에 나오는 규칙은 모두 규칙 파일에 있다', () => {
   for (const [path, label] of RULES) assert.equal(typeof path.split('.').reduce((o, k) => o?.[k], rules), 'number', `${label}(${path})`)
+})
+
+test('숫자 칸은 숫자만 읽고 한도에 맞춘다', () => {
+  const read = (typed, max = 99999) => { const { n, text } = digits(typed, max); return [n, text] }
+  assert.deepEqual(read('2,000'), [2000, '2000'])
+  assert.deepEqual(read(' 1 234명'), [1234, '1234'])
+  assert.deepEqual(read('４２'), [42, '42'], '전각 숫자')
+  assert.deepEqual(read('2,000.5'), [2000, '2000'])
+  assert.deepEqual(read('007'), [7, '7'])
+  assert.deepEqual(read('30', 29), [29, '29'])
+  assert.deepEqual(read('9'.repeat(400)), [99999, '99999'])
+  for (const typed of ['', '가나', '-']) assert.deepEqual(read(typed), [0, ''])
+  assert.deepEqual(read('0'), [0, '0'], '0은 칠 수 있지만 정한 수가 아니다')
 })
