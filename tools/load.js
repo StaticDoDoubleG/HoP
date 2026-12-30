@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { modernize } from '../src/core/map.js'
 import { unpack } from '../web/pack.js'
 const read = path => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'))
 export const loadRules = (id = 'draft') => read(`rules/${id}.json`)
@@ -7,7 +8,7 @@ export const loadMap = (id = 'korea-draft') => read(`maps/${id}.json`)
 
 /** 맵과 경계를 함께 읽는다. 맵 이름이나, 내보낸 파일의 경로를 받는다. */
 export function loadDoc(name = 'korea-draft') {
-  if (name.endsWith('.json')) return unpack(JSON.parse(readFileSync(resolve(name), 'utf8')))
+  if (name.endsWith('.json')) return unpack(modernize(JSON.parse(readFileSync(resolve(name), 'utf8')), loadRules()))
   const { map, shape } = unpack(loadMap(name)), beside = `maps/${name}.shape.json`
   return { map, shape: shape ?? (existsSync(new URL(`../${beside}`, import.meta.url)) ? read(beside) : null) }
 }

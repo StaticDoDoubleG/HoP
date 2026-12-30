@@ -1,5 +1,5 @@
 // 맵 보관함. 함께 배포하는 맵은 파일에서 읽고, 고치거나 불러온 맵은 이 브라우저(IndexedDB)에 둔다.
-import { checkMap } from '../src/core/map.js'
+import { checkMap, modernize } from '../src/core/map.js'
 import { isGeo } from './geo.js'
 import { checkShape } from './geometry.js'
 import { pack, unpack, write } from './pack.js'
@@ -28,7 +28,8 @@ async function table(name, act, ...args) {
 }
 
 export async function createLibrary() {
-  const built = await fetched('maps/index.json') ?? [], kept = new Map() // id → 마지막으로 저장한 경계
+  // 예전 규칙으로 만든 맵은 열 때 지금 규칙에 맞춘다.
+  const [index, rules] = await Promise.all([fetched('maps/index.json'), fetched('rules/draft.json')]), built = index ?? [], kept = new Map() // id → 마지막으로 저장한 경계
   const isBuilt = id => built.some(m => m.id === id)
   const library = {
     isBuilt,
@@ -41,12 +42,12 @@ export async function createLibrary() {
     /** 맵과 경계를 읽는다. 보관한 것이 없으면 파일을 찾는다. */
     async open(id) {
       const saved = isBuilt(id) ? null : await table('maps', 'get', id).catch(() => null)
-      if (saved) { const shape = await table('shapes', 'get', id) ?? null; kept.set(id, shape); return { map: saved.map, shape } }
+      if (saved) { const shape = await table('shapes', 'get', id) ?? null; kept.set(id, shape); return { map: modernize(saved.map, rules), shape } }
       const [file, outside] = await Promise.all([fetched(`maps/${id}.json`), fetched(`maps/${id}.shape.json`)])
       if (!file) return null
       const { map, shape } = unpack(file), best = shape ?? outside, wrong = best ? checkShape(best, map) : []
       if (wrong.length) console.warn('경계를 쓰지 않는다:', wrong)
-      return { map, shape: wrong.length ? null : best }
+      return { map: modernize(map, rules), shape: wrong.length ? null : best }
     },
     async save({ map, shape }) {
       if (kept.get(map.id) !== shape) { await (shape ? table('shapes', 'put', shape, map.id) : table('shapes', 'delete', map.id)); kept.set(map.id, shape) }
@@ -74,7 +75,7 @@ export async function readFiles(files, rules) {
     try { data = JSON.parse(await f.text()) } catch { return { error: `${f.name}: JSON 파일이 아닙니다` } }
     if (isGeo(data)) return { geo: data, name: f.name.replace(/\.[^.]+$/, '') }
     if (data?.format === 'hop-shape/1') shape = data
-    else if (data?.format === 'hop-map/2') { map = data } else return { error: `${f.name}: 맵 파일이나 GeoJSON 경계 파일이 아닙니다` }
+    else if (data?.format === 'hop-map/2') { map = modernize(data, rules) } else return { error: `${f.name}: 맵 파일이나 GeoJSON 경계 파일이 아닙니다` }
   }
   if (!map) return { error: '경계만 있는 파일입니다. 맵 파일과 함께 고르세요' }
   const { errors, broken } = checkMap(map, rules)

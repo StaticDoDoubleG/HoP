@@ -1,6 +1,6 @@
 // 맵을 고치는 계산. 화면과 떨어져 있고, 넘겨받은 맵을 그 자리에서 고친다.
 // 어떤 것을 고쳐도 없는 지역을 가리키는 연결, 다리, 시나리오가 남지 않게 한다.
-import { COLORS, checkMap, startTech } from '../src/core/map.js'
+import { COLORS, checkMap, hasCarrier, startTech } from '../src/core/map.js'
 import { dissolve, middle } from './geometry.js'
 
 const joins = (ends, a, b) => (ends[0] === a && ends[1] === b) || (ends[0] === b && ends[1] === a)
@@ -207,6 +207,14 @@ export function wingLimit(f, rules) {
   const level = startTech(f).air
   return level ? rules.tech.air.levels[level - 1]?.wings || Infinity : 0
 }
+/** 항모를 띄우려면 무엇이 있어야 하는지. 맵이 항모를 다른 기술이나 단계로 옮겼을 수 있어 규칙에서 찾는다. */
+function carrierError(rules) {
+  for (const { name, levels } of Object.values(rules.tech)) {
+    const k = levels.findIndex(x => x.perks?.includes('carrier'))
+    if (k >= 0) return `항모는 ${name} ${k + 1}단계부터 띄웁니다`
+  }
+  return rules.tech.carrier ? '시작 기술에 항모전단이 있어야 합니다' : '이 맵에서는 항모를 띄울 수 없습니다'
+}
 /** 이곳에 비행단을 더 둘 수 없는 까닭. 둘 수 있으면 null이다. rules는 맵과 시나리오가 덮어쓴 규칙이다. */
 export function wingError(map, f, id, rules) {
   const sea = map.seas?.find(s => s.id === id)
@@ -214,7 +222,7 @@ export function wingError(map, f, id, rules) {
   if (f.wings?.includes(id)) return '비행단은 한곳에 하나만 둘 수 있습니다'
   if (!wingLimit(f, rules)) return '시작 기술에 공군이 있어야 합니다'
   if (sea && !sea.allow.includes('carrier')) return '항모를 띄울 수 없는 바다입니다'
-  if (sea && !startTech(f).carrier) return '시작 기술에 항모전단이 있어야 합니다'
+  if (sea && !hasCarrier(startTech(f), rules)) return carrierError(rules)
   return null
 }
 /** 비행단을 두거나 뺀다. */
