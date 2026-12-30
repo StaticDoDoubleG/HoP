@@ -120,6 +120,12 @@ legend { padding: 0; margin-bottom: 8px; font-weight: 500; color: var(--on-surfa
 .field:has(> .group:first-child) { grid-template-columns: minmax(0, 1fr) }
 .field:has(> input[type=number]) { grid-template-columns: minmax(0, 1fr) 112px }
 .field > span:first-child { color: var(--on-surface-variant) }
+/* 기술마다 단계를 고르는 줄. 이름 길이가 달라도 단추가 나란히 선다. */
+[data-f^=tech-] .field { grid-template-columns: 80px minmax(0, 1fr) }
+.field > small { grid-column: 1 / -1; margin: -12px 0 8px; font-size: 14px; color: var(--on-surface-variant) }
+.field > small:empty { display: none }
+.field:has(.group :disabled) label { cursor: default }
+.field:has(.group :disabled) .group { opacity: .5 }
 .field.tall { align-items: start }
 .field.tall > span:first-child { padding-top: 10px }
 input[type=text], input[type=number], select, textarea { appearance: none; width: 100%; height: var(--tap); padding: 0 12px; border: 1px solid var(--outline); border-radius: var(--r-s); background: var(--surface); transition: border-color var(--m-fast), box-shadow var(--m-fast) }
@@ -180,7 +186,10 @@ input[type=range]:disabled { opacity: .38 }
 #techs b { display: block; font-size: 16px; line-height: 24px; font-weight: 400 }
 #techs small { display: block; font-size: 14px; color: var(--on-surface-variant) }
 #techs .button { padding: 0 16px }
+#techs em { margin-left: 8px; font-size: 14px; font-style: normal; color: var(--on-surface-variant); font-variant-numeric: tabular-nums }
 #techs i { font-style: normal; color: var(--text-muted); white-space: nowrap }
+#techs li.shut { color: var(--text-muted) }
+#techs li.shut .icon { color: inherit }
 
 /* 지도 위 */
 #zoom { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; padding: 4px; border-radius: var(--r-full); background: var(--surface); box-shadow: var(--shadow) }
@@ -200,6 +209,8 @@ input[type=range]:disabled { opacity: .38 }
   #content > * + * { margin-top: 8px }
   h2 { font-size: 20px; line-height: 28px }
   body[data-screen=setup] #content > h2 { display: none }
+  /* 연구 화면은 길어서 세력 목록 자리까지 쓴다. */
+  body[data-panel] #seats { display: none }
   #zoom { flex-direction: row }
 }
 

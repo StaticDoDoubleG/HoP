@@ -70,22 +70,24 @@ const kinds = {
   long: f => `<label class="field tall"><span>${esc(f.label)}</span><textarea rows="2" maxlength="600"${f.hint ? ` placeholder="${esc(f.hint)}"` : ''}></textarea></label>`,
   number: f => label(f, `<input type="number" inputmode="decimal" min="${f.min ?? 0}"${f.max === undefined ? '' : ` max="${f.max}"`} step="${f.step ?? 1}"${f.hint === undefined ? '' : ` placeholder="${esc(f.hint)}"`}>`),
   select: f => label(f, `<span class="select"><select>${f.items.map(([v, text]) => `<option value="${esc(v)}">${esc(text)}</option>`).join('')}</select>${icon('next')}</span>`),
-  group: f => `<div class="field" role="radiogroup" aria-label="${esc(f.label)}">${f.bare ? '' : `<span>${esc(f.label)}</span>`}<div class="group${f.colors ? ' colors' : ''}"></div></div>`,
+  group: f => `<div class="field" role="radiogroup" aria-label="${esc(f.label)}">${f.bare ? '' : `<span>${esc(f.label)}</span>`}<div class="group${f.colors ? ' colors' : ''}"></div>${f.sub === undefined ? '' : '<small></small>'}</div>`,
   switch: f => `<label class="row"><span><b>${esc(f.label)}</b>${f.sub ? `<small>${esc(f.sub)}</small>` : ''}</span><input type="checkbox" role="switch"></label>`,
   chips: f => `${f.label ? `<h3>${esc(f.label)}</h3>` : ''}<div class="chips"></div>`,
   rows: f => `${f.label ? `<h3>${esc(f.label)}</h3>` : ''}<ul class="rows"></ul>`,
   legend: f => `<ul class="legend">${f.items.map(([name, n, ink, dash]) => `<li><i class="line${dash ? ' dash' : ''}" style="color:${ink}"></i><span>${esc(name)}</span><em>${n}</em></li>`).join('')}</ul>`,
+  title: f => `<h3>${esc(f.label)}</h3>`,
   say: f => `<p class="${f.bad ? 'bad' : ''}">${esc(f.text)}</p>`
 }
 const fill = {
   chips: (el, f) => chips(el.querySelector('.chips'), f.items),
-  group: (el, f) => segments(el.querySelector('.group'), `f-${f.id}`, f.items, f.value),
+  group(el, f) { segments(el.querySelector('.group'), `f-${f.id}`, f.items, f.value); if (f.sub !== undefined) el.querySelector('small').textContent = f.sub; for (const input of el.querySelectorAll('input')) input.disabled = !!f.off },
   switch: (el, f) => { el.querySelector('input').checked = f.value },
   rows(el, f) {
     const html = f.items.map(({ name, sub, end, dot, on, off }, k) => `<li><button type="button" data-k="${k}"${on === undefined ? '' : ` aria-pressed="${on}"`}${off ? ' disabled' : ''}>${dot ? `<i class="dot" style="background:${dot}"></i>` : ''}<span><b>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${end === undefined ? '' : `<em>${end === 'next' ? icon('next') : end === 'check' ? icon('check') : esc(end)}</em>`}</button></li>`).join(''), box = el.querySelector('.rows')
     if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html }
   },
   legend() {},
+  title() {},
   say() {}
 }
 const typed = (el, f) => { const input = el.querySelector('input, select, textarea'); if (document.activeElement !== input || input.tagName === 'SELECT') input.value = f.value ?? ''; input.disabled = !!f.off }

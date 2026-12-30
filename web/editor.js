@@ -1,9 +1,10 @@
 // 맵 편집 화면. 한 번에 한 가지만 다룬다: 지역, 연결, 바다, 시나리오, 맵 전체.
 // 고치는 계산은 edit.js가 하고, 여기서는 무엇을 골랐는지와 되돌리기, 저장을 맡는다.
-import { COLORS, pickScenario, sketchMap, startTech } from '../src/core/map.js'
+import { COLORS, mergeRules, pickScenario, sketchMap, startTech } from '../src/core/map.js'
 import * as ops from './edit.js'
 import { exportMap, rename } from './library.js'
 import { $, aside, esc, form, group, head, josa, main } from './panel.js'
+import { banned } from './tech.js'
 import { colorName } from './theme.js'
 
 const TABS = [['region', '지역'], ['link', '연결'], ['sea', '바다'], ['war', '시나리오'], ['map', '맵']]
@@ -16,7 +17,7 @@ const RULES = [
   ['recruit.min', '최소 충원', { min: 1 }], ['recruit.perRegion', '지역마다 충원', { step: 0.01 }], ['recruit.perGrain', '곡창 1등급마다 충원', { step: 0.01 }], ['research.perIndustry', '산업 1등급마다 연구', { step: 0.01 }],
   ['ops.min', '최소 작전 횟수', { min: 1 }], ['ops.max', '최대 작전 횟수', { min: 1 }], ['ops.regionsPerOp', '작전이 늘어나는 지역 수', { min: 1 }],
   ['march.reach', '한 번에 가는 칸', { min: 1 }], ['march.garrison', '남기는 병력', { min: 1 }],
-  ['air.range', '비행대가 닿는 칸', {}], ['air.industryPerWing', '비행대마다 필요한 산업', { min: 1 }], ['air.maxWings', '최대 비행대', {}],
+  ['air.range', '비행단이 닿는 칸', {}], ['air.industryPerWing', '비행단마다 필요한 산업', { min: 1 }], ['air.maxWings', '최대 비행단(0은 제한 없음)', {}],
   ['bridge.rebuildTurns', '다리 복구 턴', { min: 1 }], ['command.afterFall', '수도를 옮긴 뒤 통제 칸', {}]
 ]
 
@@ -329,15 +330,24 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
   }
   function seatPanel(s) {
     const m = doc.map, k = at.seat, f = s.factions[k], me = x => war(x).factions[k], own = Object.keys(f.holds).filter(id => !node(id).sea), bans = [...(m.ban ?? []), ...(f.ban ?? [])]
-    const all = Object.entries(rules.tech), capital = f.capital && node(f.capital).name
+    const now = rulesNow(s), all = Object.entries(now.tech), tech = startTech(f), capital = f.capital && node(f.capital).name
     return { title: f.name, text: own.length ? `지역 ${own.length}곳${capital ? `, 수도 ${capital}` : ''}` : '영토를 칠하면 처음 칠한 곳이 수도가 됩니다', fields: [
       { id: 'acts', type: 'chips', items: [chip('brush', '영토 칠하기', go({ mode: 'give', erase: false })), ...s.factions.length > 2 ? [chip('delete', '세력 지우기', () => { at.seat = null; change(x => war(x).factions.splice(k, 1)) })] : []] },
       { id: 'name', type: 'text', label: '이름', value: f.name, set: v => change(x => { me(x).name = v }, `seat ${s.id} ${k}`) },
       { id: 'color', type: 'group', label: '색', bare: true, colors: true, items: COLORS.map(c => [c, `<span class="sr">${colorName[c]}</span>`, `--seat: ${look().seats[c].strong}`]), value: f.color ?? COLORS[k], set: c => change(x => ops.setColor(war(x), k, c)) },
-      { id: 'tech', type: 'chips', label: '시작 기술', items: all.map(([id, t]) => ({ label: t.name, on: !!startTech(f)[id], run: () => change(x => ops.setTech(me(x), id, startTech(f)[id] ? 0 : 1, rules)) })) },
+      { id: 'tech', type: 'title', label: '시작 기술' },
+      ...all.map(([id, t]) => techField(id, t, tech[id] ?? 0, me, now)),
       { id: 'points', type: 'number', label: '연구 점수', value: f.points ?? null, hint: '0', set: v => change(x => { if (v) me(x).points = v; else delete me(x).points }, `points ${s.id} ${k}`) },
       { id: 'ban', type: 'chips', label: '쓸 수 없는 것', items: [...all.map(([id, t]) => [id, t.name]), ['navy', '해군']].filter(([id]) => !m.ban?.includes(id)).map(([id, name]) => ({ label: name, on: bans.includes(id), run: () => change(x => ops.setBan(x, me(x), id, !bans.includes(id), rules)) })) }
     ] }
+  }
+  /** 맵과 시나리오가 덮어쓴 규칙. 틀린 규칙은 '고칠 곳'에서 따로 알리므로 여기서는 기본 규칙을 쓴다. */
+  function rulesNow(s) { try { return mergeRules(mergeRules(rules, doc.map.rules), s.rules) } catch { return rules } }
+  /** 시작 기술 한 줄. 맵이 금지한 기술은 고르지 못한다. 이미 가지고 있으면 뺄 수는 있다. */
+  function techField(id, t, now, me, rules) {
+    const ban = doc.map.ban ?? [], shut = banned(id, rules.tech, { bans: ban, map: ban })
+    const levels = t.levels.map((_, n) => [n + 1, n + 1]).filter(([n]) => !shut || !now || n === now)
+    return { id: `tech-${id}`, type: 'group', label: t.name, sub: shut ?? '', off: !!shut && !now, items: [[0, '없음'], ...levels], value: now, set: n => change(x => ops.setTech(me(x), id, n, rules)) }
   }
   function spotPanel(s) {
     const id = at.spot, k = s.factions.findIndex(f => Object.hasOwn(f.holds, id)), f = s.factions[k], owner = [['', '중립'], ...s.factions.map((x, i) => [String(i), x.name])]

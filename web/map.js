@@ -355,8 +355,9 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
     if (!glyphs.has(name)) glyphs.set(name, new Path2D(iconPath(name)))
     c2d.save(); c2d.globalAlpha = alpha; c2d.translate(x - size / 2, y + size / 2); c2d.scale(size / 960, size / 960); c2d.fillStyle = color; c2d.fill(glyphs.get(name)); c2d.restore()
   }
+  const pillWidth = (parts, font) => Math.max(24, rowWidth(parts, font) + 14)
   function pill(count, x, y, p, font, crew = []) {
-    const parts = [count, ...crew], w = Math.max(24, rowWidth(parts, font) + 14), s = p.color ? theme.seats[p.color] : null
+    const parts = [count, ...crew], w = pillWidth(parts, font), s = p.color ? theme.seats[p.color] : null
     round(x, y, w + 3, 25, 13, theme.halo)
     round(x, y, w, 22, 11, s ? s.strong : theme.neutral)
     row(parts, x, y + 0.5, font, s ? s.onStrong : theme.onNeutral)
@@ -379,9 +380,15 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
       round(x, y, w, 26, 13, on ? theme.primary : theme.halo)
       return text(p.tag, x, y + 0.5, nameFont, on ? theme.onPrimary : theme.onSea)
     }
-    if (near || p.role) text(n.name, x, y - (p.color ? 18 : 0), nameFont, theme.onSea)
-    if (p.color && (near || p.role)) pill(String(p.troops), x, y, p, countFont, wingsOf(p))
-    if (p.role === 'from' || p.role === 'open') { c2d.beginPath(); c2d.arc(x, y, 22, 0, 7); c2d.strokeStyle = theme.primary; c2d.lineWidth = p.role === 'from' ? 3 : 1.5; c2d.stroke() }
+    if (!near && !p.role) return
+    // 고른 바다와 갈 수 있는 바다는 병력이나 이름을 테두리로 감싼다.
+    const ring = p.role === 'from' ? 3 : p.role === 'open' ? 1.5 : 0, crew = wingsOf(p)
+    if (ring) {
+      const w = p.color ? pillWidth([String(p.troops), ...crew], countFont) + 10 : textWidth(n.name, nameFont) + 24
+      c2d.beginPath(); c2d.roundRect(x - w / 2, y - 16, w, 32, 16); c2d.strokeStyle = theme.primary; c2d.lineWidth = ring; c2d.stroke()
+    }
+    text(n.name, x, y - (!p.color ? 0 : ring ? 27 : 20), nameFont, theme.onSea)
+    if (p.color) pill(String(p.troops), x, y, p, countFont, crew)
   }
 
   // ── 손짓과 글쇠 ───────────────────────────────────────

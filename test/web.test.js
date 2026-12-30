@@ -6,6 +6,7 @@ import { createGame, marchPlan, movable } from '../src/core/game.js'
 import { gridMap, loadMap, loadRules } from '../tools/load.js'
 import { area, cells, checkShape, clearance, crossing, outlines, seams, topology, weights } from '../web/geometry.js'
 import { routes, whyNot } from '../web/routes.js'
+import { banned, gains, holds } from '../web/tech.js'
 import { make } from './fixture.js'
 
 const rules = loadRules(), korea = loadMap(), map = compileMap(korea, rules)
@@ -84,4 +85,25 @@ test('찾은 길은 모두 엔진의 진격 계획과 같고, 금방 찾는다',
       assert.deepEqual([steps.at(-1).to, steps.length, steps.at(-1).win, steps.reduce((sum, x) => sum + x.lost[0], 0)], [to, path.length - 1, win, lost])
     }
   }
+})
+
+test('연구 화면은 다음 단계에서 달라지는 점만 적는다', () => {
+  const plain = text => text.replaceAll('\u00a0', ' ')
+  const air = { levels: [{ cost: 1, wings: 3, support: 2 }, { cost: 1, wings: 6, support: 2, range: 1 }, { cost: 1, wings: 0, support: 2, range: 3 }] }
+  assert.equal(plain(gains('air', air, 0, 1)), '비행단 3개, 한 전투에 2개')
+  assert.equal(plain(gains('air', air, 1, 2)), '비행단 3 → 6개, 거리 +1칸')
+  assert.equal(plain(gains('air', air, 2, 3)), '비행단 6개 → 산업만큼, 거리 +2칸')
+  assert.equal(plain(holds('air', air, 3)), '비행단 산업만큼, 한 전투에 2개, 거리 +3칸')
+  assert.equal(holds('air', air, 0), '')
+  assert.equal(plain(gains('air', { levels: [{ cost: 1, support: 2 }, { cost: 1, support: 0 }] }, 1, 2)), '한 전투에 2개 → 모두')
+  const network = { levels: [{ cost: 1, afterFall: 3 }, { cost: 1, free: 1 }] }
+  assert.equal(gains('network', network, 1, 2), '수도를 잃거나 길이 끊겨도 모두 통제')
+})
+
+test('규칙에 있는 단계마다 달라지는 점이 있고, 금지된 까닭을 알려 준다', () => {
+  for (const [id, t] of Object.entries(rules.tech)) t.levels.forEach((_, n) => assert.ok(gains(id, t, n, n + 1) && gains(id, t, n, n + 1) !== '달라지는 점 없음', `${t.name} ${n + 1}단계`))
+  assert.equal(banned('air', rules.tech, { bans: ['air'], map: ['air'] }), '이 맵에서는 쓸 수 없습니다')
+  assert.equal(banned('air', rules.tech, { bans: ['air'], map: [] }), '이 시나리오에서는 쓸 수 없습니다')
+  assert.match(banned('carrier', rules.tech, { bans: ['air'], map: [] }), /^공군 기술을 쓸 수 없어/)
+  assert.equal(banned('armor', rules.tech, { bans: ['air'], map: [] }), null)
 })
