@@ -1,7 +1,7 @@
 {
   "format": "hop-map/2",
   "id": "korea-draft",
-  "rev": 6,
+  "rev": 7,
   "name": "한반도",
   "note": "regions, links, bridges는 tools/korea-map.py가 실제 자료로 만들고 나머지는 손으로 적는다. 가중치의 근거는 docs/KOREA_WEIGHTS.md.",
   "rules": {
@@ -607,7 +607,7 @@
       },
       "factions": [
         {
-          "name": "북한", "color": "red", "capital": "pyongyang", "standby": "kanggye", "tech": ["artillery", "armor"], "ban": ["carrier"],
+          "name": "북한", "color": "red", "capital": "pyongyang", "standby": "kanggye", "tech": { "artillery": 1, "armor": 2 }, "ban": ["carrier"],
           "holds": {
             "yeoncheon": 18, "kumchon": 13, "cheorwon": 13, "hwacheon": 11, "pyongyang": 11, "jangphung": 9, "inje": 9, "pyoksong": 8,
             "yangyang": 8, "sukchon": 7, "sinuiju": 5, "hoeryong": 5, "wonsan": 4, "kangnam": 3, "kangdong": 3, "anbyon": 3,
