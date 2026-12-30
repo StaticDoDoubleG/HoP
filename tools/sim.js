@@ -1,5 +1,6 @@
 // AI끼리 여러 판을 돌려 규칙 숫자를 점검한다.
-// 사용법: npm run sim -- [맵 | 격자 12x10] [판 수] [난이도,난이도,...] [--no-tech] [--no-air] [--scenario]
+// 사용법: npm run sim -- [맵 | 격자 12x10] [판 수] [난이도,난이도,...] [--no-tech] [--no-air] [--scenario] [--from=첫 판 번호]
+// 판 번호가 같으면 결과도 같다. 많이 돌릴 때는 --from으로 나눠 동시에 돌린다.
 import { Host } from '../src/host/host.js'
 import { gridMap, loadMap, loadRules } from './load.js'
 
@@ -8,16 +9,16 @@ const [name = 'korea-draft', games = '200', levels] = process.argv.slice(2).filt
 const size = name.match(/^(\d+)x(\d+)$/), map = size ? gridMap(+size[1], +size[2]) : loadMap(name)
 const options = { tech: !flags.includes('--no-tech'), air: !flags.includes('--no-air'), scenario: flags.includes('--scenario') }
 const seats = levels?.split(',') ?? Array(options.scenario ? map.scenarios[0].factions.length : 5).fill('normal')
-const rules = loadRules(), started = Date.now()
+const rules = loadRules(), started = Date.now(), from = Number(flags.find(f => f.startsWith('--from='))?.slice(7) ?? 1)
 const wins = seats.map(() => 0), byLevel = {}, reasons = {}, rounds = [], first = {}, count = {}
 let turns = 0
-for (let seed = 1; seed <= +games; seed++) {
+for (let seed = from; seed < from + Number(games); seed++) {
   // 난이도와 자리의 영향을 나눠 보려고 판마다 난이도를 한 자리씩 돌린다.
   const now = seats.map((_, i) => seats[(i + seed) % seats.length]), seen = new Set()
   const host = new Host({ map, rules, seats: now, seed, options })
   host.join(0, ({ events = [] }) => {
     for (const e of events) {
-      const key = e.type === 'research' ? `연구 ${rules.tech[e.tech].name}` : e.type === 'bridge' ? (e.up ? '다리 재건' : '다리 폭파') : e.type
+      const key = e.type === 'research' ? `연구 ${rules.tech[e.tech].name}` : e.type === 'bridge' ? (e.up ? '다리 복구' : '다리 폭파') : e.type
       if (e.type === 'turn') turns++
       count[key] = (count[key] ?? 0) + 1
       if (!seen.has(key)) { seen.add(key); (first[key] ??= []).push(host.state.round) }
@@ -37,7 +38,7 @@ console.log(`${map.id} 지역 ${map.regions.length} · ${games}판 ${flags.join(
 console.log(`  라운드 10%/중앙/90%   ${at(rounds, .1)} / ${at(rounds, .5)} / ${at(rounds, .9)}`)
 console.log(`  처음 일어난 때         ${[when('수도 상실', 'capital-lost'), when('임시 수도로 이전', 'relocated'), when('탈락', 'eliminated')].join(' · ')}`)
 console.log(`  처음 연구한 때         ${Object.values(rules.tech).map(t => when(t.name, `연구 ${t.name}`)).join(' · ')}`)
-console.log(`  턴당 횟수              ${['battle', '다리 폭파', '다리 재건', 'standby', 'air'].map(k => `${k} ${((count[k] ?? 0) / turns).toFixed(2)}`).join(' · ')}`)
+console.log(`  턴당 횟수              ${['battle', '다리 폭파', '다리 복구', 'standby', 'air'].map(k => `${k} ${((count[k] ?? 0) / turns).toFixed(2)}`).join(' · ')}`)
 console.log(`  자리별 승률            ${wins.map(pct).join(' · ')}`)
 console.log(`  난이도별 한 자리 승률  ${[...new Set(seats)].map(l => `${l} ${pct((byLevel[l] ?? 0) / seats.filter(s => s === l).length)}`).join(' · ')}`)
 console.log(`  끝난 이유              ${JSON.stringify(reasons)}`)

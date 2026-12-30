@@ -18,7 +18,7 @@ export class Host {
     this.ctx = createContext({ map, rules, options: saved ? saved.state.options : options })
     this.links = new Map()
     if (saved) {
-      if (saved.state.map !== `${map.id}@${map.rev}` || saved.state.rules !== rules.id) throw new Error('다른 맵이나 규칙의 저장이다')
+      if (saved.state.map !== `${map.id}@${map.rev}` || saved.state.rules !== rules.id) throw new Error('맵이나 규칙이 바뀌어 이어할 수 없습니다')
       Object.assign(this, structuredClone(saved))
     } else {
       this.seats = [...seats]
@@ -42,9 +42,9 @@ export class Host {
 
   receive(seat, msg) {
     const reject = reason => this.links.get(seat)?.({ t: 'reject', seq: this.seq, reason })
-    if (msg?.t !== 'cmd') return reject('모르는 메시지다')
-    if (this.seats[seat] !== 'human') return reject('AI가 맡은 자리다')
-    if (msg.seq !== this.seq) return reject('화면이 최신 상태가 아니다')
+    if (msg?.t !== 'cmd') return reject('알 수 없는 메시지입니다')
+    if (this.seats[seat] !== 'human') return reject('컴퓨터가 맡은 자리입니다')
+    if (msg.seq !== this.seq) return reject('화면이 최신 상태가 아닙니다')
     const error = this.#run(seat, msg.cmd)
     if (error) reject(error)
   }
@@ -55,7 +55,7 @@ export class Host {
     if (phase === 'over' || this.seats[turn] === 'human') return false
     const cmd = decide(this.ctx, viewFor(this.state, turn), turn, this.seats[turn], () => next(this.ai))
     const error = this.#run(turn, cmd)
-    if (error) throw new Error(`AI가 잘못된 명령을 냈다: ${error} ${JSON.stringify(cmd)}`)
+    if (error) throw new Error(`AI가 잘못된 명령을 냄: ${error} ${JSON.stringify(cmd)}`)
     return true
   }
 

@@ -1,18 +1,58 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { decide } from '../src/ai/ai.js'
+import { apply, createGame } from '../src/core/game.js'
 import { Host } from '../src/host/host.js'
 import { gridMap, loadMap, loadRules } from '../tools/load.js'
+import { field, make } from './fixture.js'
 
 const map = loadMap(), rules = loadRules()
 const finish = host => { let n = 0; while (host.tick()) assert.ok(++n < 50000, '게임이 끝나지 않는다'); return host.state }
 
 test('AI끼리 어떤 맵과 설정에서도 끝까지 간다', () => {
   const seats = ['easy', 'normal', 'hard']
-  for (const m of [map, gridMap(6, 5), gridMap(10, 8)]) for (const options of [{}, { tech: false }, { air: false }, { tech: false, air: false }]) {
-    for (let seed = 1; seed <= 3; seed++) assert.equal(finish(new Host({ map: m, rules, seats, seed, options })).phase, 'over')
+  for (const [m, games] of [[map, 1], [field, 3], [gridMap(6, 5), 3], [gridMap(10, 8), 3]]) for (const options of [{}, { tech: false }, { air: false }, { tech: false, air: false }]) {
+    for (let seed = 1; seed <= games; seed++) assert.equal(finish(new Host({ map: m, rules, seats, seed, options })).phase, 'over')
   }
   assert.equal(finish(new Host({ map, rules, seats: ['hard', 'normal'], options: { scenario: true } })).phase, 'over')
   assert.throws(() => new Host({ map, rules, seats, options: { scenario: true } }), /세력 수/)
+})
+
+test('난이도가 높을수록 더 자주 이긴다', () => {
+  const map = gridMap(10, 8), games = 16
+  const wins = (a, b) => Array.from({ length: games }, (_, g) => {
+    const seats = g % 2 ? [b, a] : [a, b], host = new Host({ map, rules, seats, seed: 500 + g })
+    while (host.tick());
+    return seats[host.state.winner] === a
+  }).filter(Boolean).length
+  for (const [strong, weak] of [['hard', 'normal'], ['normal', 'easy'], ['hard', 'easy']]) {
+    const n = wins(strong, weak)
+    assert.ok(n > games * 0.6, `${strong}가 ${weak}를 ${games}판 중 ${n}판 이겼다`)
+  }
+})
+
+test('AI는 한 부대로 모자라면 여러 부대로 차례로 쳐서 수도를 빼앗는다', () => {
+  const ctx = make(), id = name => ctx.map.index.get(name)
+  let state = createGame(ctx, { seats: 2 })
+  Object.assign(state, { phase: 'ops', opsLeft: 3 })
+  for (const [n, seat, troops] of [['home', 0, 1], ['depot', 0, 9], ['camp', 0, 12], ['base', 1, 10], ['cape', 1, 1]]) { state.owner[id(n)] = seat; state.troops[id(n)] = troops }
+  Object.assign(state.seats[0], { capital: id('home'), standby: id('camp') })
+  Object.assign(state.seats[1], { capital: id('base') })
+  for (const n of ['plain', 'valley', 'edge', 'far']) { state.owner[id(n)] = 0; state.troops[id(n)] = 1 }
+  for (let k = 0; k < 2; k++) state = apply(ctx, state, 0, decide(ctx, state, 0, 'normal', () => 0.5)).state
+  assert.equal(state.owner[id('base')], 0)
+})
+
+test('한반도 시나리오는 아무것도 하지 않아도 여덟 라운드는 이어진다', () => {
+  const host = new Host({ map, rules, seats: ['normal', 'human'], options: { scenario: true } }), send = cmd => host.receive(1, { t: 'cmd', seq: host.seq, cmd })
+  host.join(1, () => {})
+  while (host.state.phase !== 'over' && host.state.round < 8) {
+    if (host.tick()) continue
+    const { phase, owner, seats } = host.state
+    if (phase === 'capital') send({ type: 'capital', region: owner.indexOf(1) })
+    else send(phase === 'deploy' ? { type: 'deploy', region: seats[1].capital, troops: seats[1].pool } : { type: 'end' })
+  }
+  assert.equal(host.state.round, 8)
 })
 
 test('저장한 뒤 이어도 결과가 같다', () => {
@@ -20,7 +60,7 @@ test('저장한 뒤 이어도 결과가 같다', () => {
   for (let k = 0; k < 40; k++) host.tick()
   const saved = JSON.parse(JSON.stringify(host.save()))
   assert.deepEqual(finish(new Host({ map, rules, saved })), finish(host))
-  assert.throws(() => new Host({ map: { ...map, rev: 99 }, rules, saved }), /다른 맵/)
+  assert.throws(() => new Host({ map: { ...map, rev: 99 }, rules, saved }), /이어할 수 없습니다/)
 })
 
 test('두 사람이 메시지만으로 한 판을 진행한다 (온라인 뼈대)', () => {
@@ -34,8 +74,8 @@ test('두 사람이 메시지만으로 한 판을 진행한다 (온라인 뼈대
   assert.equal(last(1).t, 'sync')
   send(1, 0, { type: 'pick', region: id('busan') })
   assert.match(last(1).reason, /내 차례/)
-  send(0, 0, { type: 'pick', region: id('seoul') })
-  assert.equal(last(1).view.owner[id('seoul')], 0, '상대에게도 전달된다')
+  send(0, 0, { type: 'pick', region: id('seoul-n') })
+  assert.equal(last(1).view.owner[id('seoul-n')], 0, '상대에게도 전달된다')
   send(0, 0, { type: 'pick', region: id('busan') })
   assert.match(last(0).reason, /최신 상태/, '두 번 누른 명령은 거절된다')
   send(1, 1, { type: 'pick', region: id('busan') })
