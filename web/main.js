@@ -1,6 +1,6 @@
 // 단독 모드 화면. 이 브라우저 안의 Host에게 명령을 보내고, 받은 상태만 그린다. 맵 고르기와 편집 화면으로 오가는 일도 맡는다.
 import { Host } from '../src/host/host.js'
-import { FORMAT, MAX_FILL, NEUTRAL, bestStrike, blockOf, bridgeError, canBase, canFill, canTake, canWing, commandMap, createContext, createGame, effect, entryError, flightCap, income, isFree, kindsOf, level, marchPlan, movable, researchError, sorties, strikePlan, strikeRange, strikers, techCost, wingAt } from '../src/core/game.js'
+import { FORMAT, MAX_FILL, NEUTRAL, bestStrike, blockOf, bridgeError, canBase, canFill, canTake, canWing, commandMap, createContext, createGame, effect, entryError, flightCap, income, isFree, joiners, jointPlan, kindsOf, level, marchPlan, missilePlan, movable, perk, researchError, shellPlan, shellers, sorties, strikePlan, strikeRange, strikers, techCost, wingAt } from '../src/core/game.js'
 import { COLORS, checkMap, pickScenario, sketchMap } from '../src/core/map.js'
 import { createEditor } from './editor.js'
 import { icon } from './icons.js'
@@ -10,7 +10,7 @@ import { still } from './motion.js'
 import { $, aside, chips, dark, esc, form, group, head, josa, main, narrow, night, num, pickers, show, store } from './panel.js'
 import { routes, whyNot } from './routes.js'
 import { createShelf } from './shelf.js'
-import { banned, gains, holds, short } from './tech.js'
+import { banned, gains, holds, short, stepName } from './tech.js'
 import { colorName, css, mapColors, scheme, seeds } from './theme.js'
 
 const defaults = { map: 'korea-draft', scenario: true, story: '', first: true, tech: true, air: true, sandbox: false, seat: 1, color: 'purple', rivals: 4, level: 'easy' }
@@ -56,10 +56,11 @@ let ctx, view, me = 0, host = null, seq = 0, timer = 0, trial = false
 const screen = () => document.body.dataset.screen, at = (...names) => names.includes(screen())
 /**
  * 화면에서만 쓰는 상태: 고른 곳, 진격 경로, 병력, 고른 행동.
- * placing은 새 비행단을 지을 곳을 고르는 중인지, kind는 직접 고른 편대 종류(없으면 가장 알맞은 것), hit는 방금 폭격한 곳, began은 지금 차례가 시작된 때다.
+ * placing은 새 비행단을 지을 곳을 고르는 중인지, kind는 직접 고른 편대 종류(없으면 가장 알맞은 것), hit는 방금 친 곳, lead는 그곳을 치는 주 버튼(폭격, 포격, 미사일),
+ * joint는 합동 공격을 고르는 중일 때의 { to, out }(out은 뺀 부대), dropping은 작전 중에 남은 충원을 놓는 중인지, order는 연구 화면의 순서, began은 지금 차례가 시작된 때다.
  */
-const ui = { sel: null, path: null, troops: 1, fill: 100, action: null, moving: false, filling: false, placing: false, kind: null, hit: null, began: 0, panel: false, note: '', news: '', lost: [], hurry: false, home: null }
-const clear = () => Object.assign(ui, { sel: null, path: null, action: null, moving: false, filling: false, placing: false, kind: null, hit: null, note: '' })
+const ui = { sel: null, path: null, troops: 1, fill: 100, action: null, moving: false, filling: false, placing: false, kind: null, hit: null, lead: null, joint: null, dropping: false, order: null, began: 0, panel: false, note: '', news: '', lost: [], hurry: false, home: null }
+const clear = () => Object.assign(ui, { sel: null, path: null, action: null, moving: false, filling: false, placing: false, kind: null, hit: null, joint: null, dropping: false, note: '' })
 
 map = createMap($('map'), {
   onTap: (i, how) => at('edit') ? editor.tap(i, how) : at('maps') ? null : tap(i), onTrace: step => at('edit') ? editor.trace(step) : trace(step),
@@ -149,8 +150,8 @@ function send(cmd) {
   if (seq === before) return
   if (cmd.type === 'deploy') ui.home = cmd.region
   if (cmd.type === 'research') ui.action = null
-  // 폭격한 뒤에는 보던 것을 그대로 두고 결과만 새로 보여 준다.
-  else if (cmd.type === 'strike') Object.assign(ui, { hit: cmd.to, note: '' })
+  // 치고 난 뒤에는 보던 것을 그대로 두고 결과만 새로 보여 준다.
+  else if (['strike', 'shell', 'missile'].includes(cmd.type)) Object.assign(ui, { hit: cmd.to, note: '' })
   // 더 지을 비행단이 남았으면 이어서 고른다.
   else if (cmd.type === 'base' && view.seats[me].unbuilt) { clear(); ui.placing = true }
   else { const keep = ['deploy', 'base', 'wings', 'troops', 'take'].includes(cmd.type) ? ui.sel : null; clear(); ui.sel = keep; prepare() }
@@ -178,7 +179,7 @@ function happen(e) {
     tell(hit ? `${who} ${josa(place(e.to), '을', '를')} 폭격했습니다. ${damage(hit)}` : `${josa(title(e.duel.seat), '이', '가').replace(/^나가$/, '내가')} ${place(e.to)}에서 상대 편대를 모두 격추했습니다`, 450)
   } else if (e.type === 'shell' || e.type === 'missile') {
     if (!ui.hurry) map.bump(e.to)
-    tell(`${who} ${josa(place(e.to), '을', '를')} ${e.type === 'shell' ? '포격했습니다' : '미사일로 쳤습니다'}. ${damage(e.hit)}`, 350)
+    tell(`${who} ${josa(place(e.to), '을', '를')} ${e.type === 'shell' ? '포격했습니다' : '미사일로 쳤습니다'}. ${damage(e.hit)}`, 450)
   } else if (e.type === 'capital-lost') tell(`${who} 수도를 잃었습니다. 남은 부대는 제자리만 지킵니다`, 1500)
   else if (e.type === 'relocated') tell(`${who} 임시 수도 ${josa(place(e.region), '으로', '로')} 옮겼습니다`, 1200)
   else if (e.type === 'capital') tell(`${who} ${josa(place(e.region), '을', '를')} 새 수도로 정했습니다`, 900)
@@ -193,8 +194,8 @@ function happen(e) {
 /** 단계가 바뀌면 자연스러운 첫 선택과 병력을 채운다. */
 function prepare() {
   ui.path = ui.action = null
-  ui.moving = ui.filling = ui.placing = false
-  ui.hit = ui.kind = null
+  ui.moving = ui.filling = ui.placing = ui.dropping = false
+  ui.hit = ui.kind = ui.joint = null
   if (!myTurn()) return
   if (view.phase === 'deploy') {
     if (ui.sel === null || !held()[me].has(ui.sel)) ui.sel = held()[me].has(ui.home) ? ui.home : view.seats[me].capital
@@ -215,7 +216,8 @@ function tap(i) {
   // 병력을 바꾸는 동안에는 다른 곳을 눌러도 그대로 이어서 바꾼다.
   else if (ui.filling && i !== from) Object.assign(ui, { sel: i, action: null, filling: canFill(ctx, view, me, i) })
   else if (ui.placing) steer(i)
-  // 폭격한 곳을 보다가 내 부대를 누르면 그 부대로 들어가는 길을 바로 보여 준다.
+  else if (ui.joint && joiners(ctx, view, me, ui.joint.to, held()[me]).some(x => x.at === i)) ui.joint.out = ui.joint.out.includes(i) ? ui.joint.out.filter(x => x !== i) : [...ui.joint.out, i]
+  // 친 곳을 보다가 내 부대를 누르면 그 부대로 들어가는 길을 바로 보여 준다.
   else if (own && ui.hit !== null && ui.hit === from && routes(ctx, view, me, i).has(from)) { ui.sel = i; aim(from) }
   else if (myTurn() && view.phase === 'ops' && from !== null && i !== from && held()[me].has(from) && (!own || ui.moving || view.loose[i])) aim(i)
   else { ui.sel = i === from ? null : i; prepare() }
@@ -262,6 +264,37 @@ function raidRows({ kind, hit, duel, around }) {
   ]
 }
 
+/** 포격이나 미사일로 그곳을 치면 어떻게 되는지. 할 수 없으면 null이다. 포격은 피해가 가장 큰 부대가 쏜다. */
+const fires = {
+  shell(to) {
+    const from = shellers(ctx, view, me, to, held()[me])[0]
+    return from === undefined ? null : { ...shellPlan(ctx, view, me, from, to, held()[me]), cmd: { type: 'shell', from, to } }
+  },
+  missile(to) {
+    const plan = missilePlan(ctx, view, me, to, held())
+    return plan.error ? null : { ...plan, cmd: { type: 'missile', to } }
+  }
+}
+const FIRE = { shell: { name: '포격', icon: 'artillery', none: '더 포격할 수 있는 부대가 없습니다' }, missile: { name: '미사일', icon: 'missile', none: '이번 턴에 쏠 미사일이 없습니다' } }
+const fireOn = (id, to) => to === null || view.owner[to] === me || !myTurn() || view.phase !== 'ops' || ui.panel ? null : fires[id](to)
+const canHit = to => !!raidOn(to) || !!fireOn('shell', to) || !!fireOn('missile', to)
+/** 함께 칠 수 있는 병력. 두 부대가 안 되면 0이다. */
+const together = to => { const list = view.owner[to] === me || !myTurn() || view.phase !== 'ops' ? [] : joiners(ctx, view, me, to, held()[me]); return list.length > 1 ? list.reduce((n, x) => n + x.troops, 0) : 0 }
+/** 고르는 중인 합동 공격에 함께 가는 부대와 그 결과 */
+function jointNow() {
+  if (!ui.joint) return null
+  const from = joiners(ctx, view, me, ui.joint.to, held()[me]).filter(x => !ui.joint.out.includes(x.at))
+  return { to: ui.joint.to, from, troops: from.reduce((n, x) => n + x.troops, 0), ...jointPlan(ctx, view, me, ui.joint.to, from, held()) }
+}
+/**
+ * 상대 지역을 골랐을 때 주 버튼이 할 일. 폭격이 먼저고, 못 하면 피해가 큰 것이다.
+ * 한번 치기 시작하면 바뀌지 않는다. 이어서 누르다가 다른 부대가 쏘는 일을 막는다.
+ */
+function leadOn(i) {
+  if (ui.hit !== i) ui.lead = raidOn(i) ? 'strike' : Object.keys(fires).map(id => [id, fireOn(id, i)?.hit.lost ?? 0]).filter(([, lost]) => lost).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+  return ui.lead
+}
+
 /** 아직 움직일 수 있고, 맞닿은 상대나 중립 땅으로 들어갈 수 있는 내 부대 */
 let frontFor = null, frontSet = null
 function front() {
@@ -280,8 +313,8 @@ function aim(i) {
   if (last !== undefined && near[last].has(i) && !near[from].has(i) && extend(i)) return
   const found = routes(ctx, view, me, from).get(i)
   if (found) { ui.path = found.path; ui.troops = movable(ctx, view, from) }
-  // 걸어서 닿지 않아도 폭격할 수 있으면 그곳을 고른다.
-  else if (free() || !ui.moving && bestStrike(ctx, view, me, i, held())) { ui.sel = i; prepare() }
+  // 걸어서 닿지 않아도 칠 수 있으면 그곳을 고른다.
+  else if (free() || !ui.moving && canHit(i)) { ui.sel = i; prepare() }
   else { ui.path = null; ui.note = whyNot(ctx, view, me, from, i) }
 }
 
@@ -298,7 +331,7 @@ function trace(step) {
   if (step?.end) return
   ui.note = ''
   if (!step) ui.path = null
-  else if (step.start !== undefined) Object.assign(ui, { sel: step.start, path: [step.start], action: null, moving: false, filling: false, placing: false, kind: null, hit: null, troops: movable(ctx, view, step.start) })
+  else if (step.start !== undefined) Object.assign(ui, { sel: step.start, path: [step.start], action: null, moving: false, filling: false, placing: false, kind: null, hit: null, joint: null, dropping: false, troops: movable(ctx, view, step.start) })
   else {
     const at = ui.path.indexOf(step.over)
     if (at === ui.path.length - 1) return
@@ -322,11 +355,16 @@ function actions() {
   // 진격을 미리 볼 때는 길을 막는 곳의 폭격과 목적지를 바꾸는 샌드박스 행동만 보여 준다.
   const going = ui.path?.length > 1, i = going ? ui.path.at(-1) : ui.sel, s = view.seats[me], list = []
   if (!myTurn() || !['deploy', 'ops'].includes(view.phase)) return list
-  if (i === null) {
-    return s.unbuilt && !free() ? [{ icon: 'wing', label: `비행단 ${s.unbuilt}개 짓기`, placing: true, at: null }] : list
-  }
+  if (i === null) return s.unbuilt && !free() ? [{ icon: 'wing', label: `비행단 ${s.unbuilt}개 짓기`, placing: true, at: null }] : list
   const raid = going && raidOn(ui.path.find(j => view.owner[j] !== me && view.troops[j] > 0))
   if (raid?.hit) list.push({ icon: 'wing', label: `${ui.path.length > 2 ? `${node(raid.to).name} ` : ''}${raid.kinds.length > 1 ? kindOf(raid.kind).name : '폭격'}, ${harm(raid.hit)}`, now: raid.cmd })
+  if (view.owner[i] !== me) {
+    if (!going) for (const id of Object.keys(fires)) if (leadOn(i) !== id) {
+      const fire = fireOn(id, i)
+      if (fire) list.push({ icon: FIRE[id].icon, label: `${FIRE[id].name}, ${harm(fire.hit)}`, now: fire.cmd })
+    }
+    if (together(i)) list.push({ icon: 'merge', label: `합동 공격 ${together(i)}명`, joint: i })
+  }
   if (canFill(ctx, view, me, i)) list.push({ icon: 'add', label: '병력 바꾸기', filling: true, at: i })
   if (canTake(ctx, view, me, i)) { const label = `내 ${node(i).sea ? '바다' : '땅'}${node(i).sea ? '로' : '으로'} 바꾸기`; list.push({ icon: 'capital', label, verb: label, tell: '싸우지 않고 바로 차지합니다', cmd: { type: 'take', region: i }, at: i }) }
   if (going) return list
@@ -334,7 +372,9 @@ function actions() {
   const here = wingAt(view, me, i)
   if (free()) { if (canWing(ctx, view, me, i)) list.push({ icon: 'wing', label: here ? '비행단 빼기' : '비행단 두기', now: { type: 'wings', region: i, count: here ? 0 : 1 } }) }
   else if (s.unbuilt && vacant(i)) list.push({ icon: 'wing', label: '비행단 짓기', placing: true, at: i })
+  if (view.phase === 'deploy' && perk(ctx, view, me, 'forward')) list.push({ icon: 'hold', label: '배치 미루기', now: { type: 'hold' } })
   if (view.phase !== 'ops') return list
+  if (mine && s.pool) list.push({ icon: 'add', label: `충원 ${s.pool}명 배치`, dropping: true, at: i })
   if (mine && movable(ctx, view, i) > 0 && [...ctx.map.near[i].keys()].some(j => view.owner[j] === me)) list.push({ icon: 'move', label: '병력 옮기기', moving: true })
   if (mine && !node(i).sea && i !== s.capital && i !== s.standby) list.push({ icon: 'standby', label: '임시 수도로 지정', verb: '임시 수도로 지정', tell: '수도를 잃으면 이곳이 바로 수도가 됩니다', cmd: { type: 'standby', region: i }, op: true })
   const busy = free() ? '' : '. 맡은 부대는 이번 턴에 더 움직이지 못합니다'
@@ -383,7 +423,7 @@ const describe = i => {
 }
 
 function picture(steps) {
-  const s = view.seats, source = myTurn() && view.phase === 'ops' && ui.sel !== null && held()[me].has(ui.sel) && !ui.panel && !ui.placing
+  const s = view.seats, source = myTurn() && view.phase === 'ops' && ui.sel !== null && held()[me].has(ui.sel) && !ui.panel && !ui.placing && !ui.dropping
   const open = source && !steps ? routes(ctx, view, me, ui.sel) : null, results = new Map((steps ?? []).map(x => [x.to, x]))
   // 비행단을 지을 때는 지을 수 없는 곳을, 지을 곳을 정했으면 거기서 폭격할 수 없는 곳을 흐리게 한다.
   const { placing } = ui, range = placing && farthest()
@@ -391,22 +431,31 @@ function picture(steps) {
   // 멀리서 볼 때는 병력이 많은 곳만 숫자를 쓴다.
   const large = view.troops.map((t, i) => node(i).sea || view.owner[i] === NEUTRAL ? 0 : t).sort((a, b) => b - a)[12] ?? 0
   const ready = view.phase === 'ops' && myTurn() ? front() : null, raid = !steps && !placing && raidOn(ui.sel)
-  const bombed = new Set(raid ? raid.around.map(h => h.at) : [])
+  // 주 버튼이 할 일을 화살표로 그린다. 합동 공격은 부대마다 하나씩이다.
+  const joint = jointNow(), lead = raid || steps || placing || ui.sel === null || view.owner[ui.sel] === me ? null : fireOn(leadOn(ui.sel) === 'missile' ? 'missile' : 'shell', ui.sel)
+  const bombed = new Set(joint ? joint.from.map(x => x.at) : raid && leadOn(ui.sel) === 'strike' ? raid.around.map(h => h.at) : [])
+  const sent = new Map(joint?.from.map(x => [x.at, x.troops])), last = steps && ui.path.at(-1), sails = steps && carried(steps)
+  const paths = joint ? joint.from.map(x => ({ nodes: [x.at, joint.to], lose: !joint.win }))
+    : steps ? [{ nodes: ui.path, lose: steps.length < ui.path.length - 1 || !steps.at(-1).win }]
+      : raid && leadOn(ui.sel) === 'strike' ? [{ nodes: [raid.cmd.from, ui.sel], lose: false }] : lead ? [{ nodes: [lead.from, ui.sel], lose: false }] : []
   const nodes = view.owner.map((o, i) => {
     const result = results.get(i), seat = o === NEUTRAL ? null : s[o]
-    const role = i === ui.sel ? 'from' : placing && node(i).sea && vacant(i) ? 'open' : result && !result.own ? (result.win ? 'win' : 'lose') : open?.has(i) && (view.owner[i] !== me || view.loose[i] || ui.moving) ? 'open' : result ? 'via' : ''
+    const role = joint && i === joint.to ? joint.win ? 'win' : 'lose' : i === ui.sel ? 'from' : placing && node(i).sea && vacant(i) ? 'open' : result && !result.own ? (result.win ? 'win' : 'lose') : open?.has(i) && (view.owner[i] !== me || view.loose[i] || ui.moving) ? 'open' : result ? 'via' : ''
     return {
       // 미리 볼 때는 결과를 그대로 그린다. 이기는 칸은 이미 내 땅이고 숫자는 남을 병력이다.
       color: role === 'win' ? color(me) : seat && color(o), role, far: away(i) || !!open && !role && o !== me && !node(i).sea,
-      troops: steps && role === 'from' ? view.troops[i] - ui.troops : role === 'win' ? result.stay : role === 'lose' ? view.troops[i] - result.lost[1] : result?.own ? view.troops[i] + result.stay : view.troops[i],
+      troops: joint && i === joint.to ? joint.win ? joint.stay : view.troops[i] - (joint.lost?.[1] ?? 0) : sent.has(i) ? view.troops[i] - sent.get(i) : steps && role === 'from' ? view.troops[i] - ui.troops : role === 'win' ? result.stay : role === 'lose' ? view.troops[i] - result.lost[1] : result?.own ? view.troops[i] + result.stay : view.troops[i],
       quiet: !result && view.troops[i] === ctx.rules.march.garrison,
       loose: seat && role !== 'win' ? !held()[o].has(i) && view.phase !== 'pick' : false, major: !!seat && view.troops[i] > Math.max(4, large),
       capital: seat?.capital === i && role !== 'win', standby: o === me && seat?.standby === i,
-      wings: wingOn(i) ? 1 : 0, bombed: bombed.has(i), flown: myTurn() && o === me && !wingOn(i)?.ready, rest: !!ready && o === me && !role && !ready.has(i), cleared: myTurn() && !!view.cleared[i] && role !== 'win'
+      wings: sails ? +(i === last || i !== ui.sel && !!wingOn(i)) : wingOn(i) ? 1 : 0, bombed: bombed.has(i), flown: myTurn() && o === me && !wingOn(i)?.ready, rest: !!ready && o === me && !role && !ready.has(i), cleared: myTurn() && !!view.cleared[i] && role !== 'win'
     }
   })
-  return { nodes, fast: ui.hurry, bridges: view.bridges.map(b => ({ up: b.up, fixing: b.by !== null })), path: steps ? { nodes: ui.path, lose: steps.length < ui.path.length - 1 || !steps.at(-1).win } : raid ? { nodes: [raid.cmd.from, ui.sel], lose: false } : null }
+  return { nodes, fast: ui.hurry, bridges: view.bridges.map(b => ({ up: b.up, fixing: b.by !== null })), paths }
 }
+
+/** 이 항해에 항모의 비행단이 함께 가는지 */
+const carried = steps => { const to = ui.path.at(-1), end = steps.at(-1); return node(ui.sel).sea && !!wingAt(view, me, ui.sel) && end.to === to && end.win && node(to).sea && node(to).allow.includes('carrier') && !wingAt(view, me, to) }
 
 /** 세력별로 통제하는 지역 수. 지금 차례인 세력이 짙게 보인다. */
 function drawSeats() {
@@ -467,9 +516,10 @@ function drawGame(steps) {
     if (i !== null) drawTags(i)
     return main({ label: first ? '여기서 시작' : '수도로 정하기', off: !ok, run: () => send({ type: view.phase, region: i }) })
   }
-  if (view.options.tech && !steps) aside({ label: free() ? '연구' : `연구 ${Math.floor(s.points)}점`, dot: !free() && Object.keys(ctx.rules.tech).some(t => !researchError(ctx, view, me, t)), run: () => { ui.panel = true; ui.action = null; ui.note = ''; render() } })
+  if (view.options.tech && !steps) aside({ label: free() ? '연구' : `연구 ${Math.floor(s.points)}점`, dot: !free() && Object.keys(ctx.rules.tech).some(t => !researchError(ctx, view, me, t)), run: () => { ui.panel = true; ui.order = null; ui.action = null; ui.note = ''; render() } })
   drawChips(list)
   if (ui.placing) return drawPlacing(i)
+  if (ui.joint) return drawJoint(jointNow())
   if (view.phase === 'deploy') {
     const ok = i !== null && held()[me].has(i)
     head(i === null ? `충원 ${s.pool}명` : node(i).name, ...note(i === null ? '배치할 지역을 고르세요' : ok ? `새로 온 병력 ${s.pool}명을 배치합니다` : '내가 통제하는 지역에만 배치할 수 있습니다', i !== null && !ok))
@@ -486,10 +536,17 @@ function drawGame(steps) {
     aside({ label: '취소', run: () => { ui.filling = false; prepare(); render() } })
     return main({ label: `${ui.troops}명으로 바꾸기`, run: () => send({ type: 'troops', region: i, troops: ui.troops }) })
   }
+  if (ui.dropping) {
+    head(node(i).name, ...note('배치한 병력은 이번 턴에 움직이지 못합니다'))
+    drawTags(i)
+    drawAmount(s.pool)
+    aside({ label: '취소', run: () => { prepare(); render() } })
+    return main({ label: `${ui.troops}명 배치`, run: () => send({ type: 'deploy', region: i, troops: ui.troops }) })
+  }
   if (steps) {
     const end = steps.at(-1), lose = steps.length < ui.path.length - 1 || !end.win, move = steps.every(x => x.own), lost = steps.reduce((n, x) => n + x.lost[0], 0), to = node(ui.path.at(-1)).name
     const raid = raidOn(ui.path.find(j => view.owner[j] !== me && view.troops[j] > 0)), shot = raid?.hit && raid.duel?.lost ? `. 폭격하면 비행기 ${raid.duel.lost}기를 잃습니다` : ''
-    head(`${node(i).name}에서 ${josa(to, '으로', '로')}`, ...note(move ? '병력을 옮깁니다' : (lose ? '점령하지 못하고 보낸 병력을 모두 잃습니다' : lost ? `병력 ${lost}명을 잃고 점령합니다` : '피해 없이 점령합니다') + shot, lose && !move))
+    head(`${node(i).name}에서 ${josa(to, '으로', '로')}`, ...note(move ? '병력을 옮깁니다' : (lose ? '점령하지 못하고 보낸 병력을 모두 잃습니다' : lost ? `병력 ${lost}명을 잃고 점령합니다` : '피해 없이 점령합니다') + shot + (carried(steps) ? '. 비행단도 함께 갑니다' : ''), lose && !move))
     drawSteps(steps)
     drawAmount(movable(ctx, view, i))
     aside({ label: '취소', run: () => { ui.path = null; ui.note = ''; render() } })
@@ -498,17 +555,20 @@ function drawGame(steps) {
   const mine = i !== null && held()[me].has(i), ready = front().size, left = sorties(ctx, view, me)
   const end = () => main({ label: '턴 마치기', look: !free() && (ready || left) ? 'tonal' : '', run: () => send({ type: 'end' }) })
   if (i === null) {
-    head(free() ? '샌드박스' : s.wings.length && kindsOf(ctx, view, me).length ? `출격 가능 ${left}편대` : '내 차례', ...note(free() ? '지역을 골라 병력을 바꾸거나 내 땅으로 만들 수 있습니다' : `${ready ? `전선에서 ${ready}곳이 더 움직일 수 있습니다` : '전선의 부대가 모두 움직였습니다'}. ${goal()}곳을 차지하면 이깁니다`))
+    head(free() ? '샌드박스' : s.wings.length && kindsOf(ctx, view, me).length ? `출격 가능 ${left}편대` : '내 차례', ...note(free() ? '지역을 골라 병력을 바꾸거나 내 땅으로 만들 수 있습니다' : `${ready ? `전선에서 ${ready}곳이 더 움직일 수 있습니다` : '전선의 부대가 모두 움직였습니다'}. ${s.pool ? `배치할 충원 ${s.pool}명이 남았습니다` : `${goal()}곳을 차지하면 이깁니다`}`))
     return end()
   }
   drawTags(i)
-  const raid = view.owner[i] === me ? null : raidOn(i), struck = ui.hit === i
-  if (!action && (raid || struck)) {
-    head(node(i).name, ...note(!raid ? view.troops[i] ? noRaid(i) : '비었습니다. 맞닿은 내 부대를 누르면 싸우지 않고 들어갑니다' : raid.hit ? damage(raid.hit) : `공중전: 우리 ${raid.duel.lost}기 모두 격추, 상대 ${raid.duel.killed}기 손실. 폭격하지 못합니다`, !!raid && !raid.hit))
+  const lead = view.owner[i] === me ? null : leadOn(i)
+  if (!action && lead) {
+    const raid = lead === 'strike' ? raidOn(i) : null, fire = lead === 'strike' ? null : fireOn(lead, i), hit = raid?.hit ?? fire?.hit
+    const why = !view.troops[i] ? '비었습니다. 맞닿은 내 부대를 누르면 싸우지 않고 들어갑니다' : lead === 'strike' ? noRaid(i) : FIRE[lead].none
+    head(node(i).name, ...note(hit ? damage(hit) : raid ? `공중전: 우리 ${raid.duel.lost}기 모두 격추, 상대 ${raid.duel.killed}기 손실. 폭격하지 못합니다` : why, !!raid && !hit))
     if (raid?.kinds.length > 1) form([{ id: 'kind', type: 'group', label: '편대 종류', bare: true, items: raid.kinds.map(k => [k, esc(short(kindOf(k).name))]), value: raid.kind, set: k => { ui.kind = k; ui.note = ''; render() } }])
     if (raid) drawRows(raidRows(raid))
+    else if (hit && lead === 'missile') drawRows(raidRows({ kind: 'high', hit, duel: null, around: [] }))
     // 연달아 누르다가 턴이 끝나지 않도록, 더 칠 수 없으면 버튼을 끈 채로 둔다.
-    return main({ label: '폭격', look: raid && !raid.hit ? 'danger' : '', off: !raid, run: () => send(raid.cmd) })
+    return main({ label: lead === 'strike' ? '폭격' : FIRE[lead].name, look: raid && !hit ? 'danger' : '', off: !raid && !fire, run: () => send((raid ?? fire).cmd) })
   }
   const wing = mine && !ui.moving && !action ? wingAt(view, me, i) : null
   if (wing) drawRows([[`비행기 ${wing.all}/${flightCap(ctx, view, me) * ctx.rules.air.size}기`, kindsOf(ctx, view, me).map(k => short(kindOf(k).name)).join(', ')]])
@@ -522,10 +582,19 @@ function drawTags(i) {
   const n = node(i), o = view.owner[i], wing = wingOn(i), held_ = !(n.sea && o === NEUTRAL)
   const tags = [
     o === NEUTRAL ? (n.sea ? '빈 바다' : '중립') : o === me ? '' : title(o), held_ ? `병력 ${view.troops[i]}` : '', wing ? o === me ? '비행단' : `비행단 ${wing.all}기` : '',
-    ...n.sea ? [n.allow.includes('carrier') ? '항모 운용 가능' : n.allow.length ? '잠수함만 운용' : '함대 운용 불가'] : [`곡창 ${n.grain}/5`, `산업 ${n.industry}/5`], n.highland ? '고지' : '', n.hub?.length ? `${n.hub.map(id => ctx.rules.tech[id]?.name).filter(Boolean).join('·')} 거점` : ''
+    ...n.sea ? [n.allow.includes('carrier') ? '항모 운용 가능' : n.allow.length ? '잠수함만 운용' : '함대 운용 불가'] : [`곡창 ${n.grain}/5`, `산업 ${n.industry}/5`], n.highland ? '고지' : '', view.dug?.[i] ? '진지' : '', n.hub?.length ? `${n.hub.map(id => ctx.rules.tech[id]?.name).filter(Boolean).join('·')} 거점` : ''
   ].filter(Boolean)
   $('tags').innerHTML = tags.map(t => `<li>${esc(t)}</li>`).join('')
   show('tags', true)
+}
+
+/** 합동 공격 미리 보기. 지도에서 부대를 누르면 빼거나 넣는다. */
+function drawJoint({ to, from, troops, error, win, lost }) {
+  head(`${node(to).name} 합동 공격`, ...ui.note ? [ui.note, true] : [error ?? `${win ? lost[0] ? `병력 ${lost[0]}명을 잃고 점령합니다` : '피해 없이 점령합니다' : '점령하지 못하고 보낸 병력을 모두 잃습니다'}. 부대를 누르면 빼거나 넣습니다`, !!error || !win])
+  drawTags(to)
+  show('chips', false)
+  aside({ label: '취소', run: () => { ui.joint = null; ui.note = ''; render() } })
+  main({ label: `${troops}명 합동 공격`, look: error || win ? '' : 'danger', off: !!error, run: () => send({ type: 'joint', to, from }) })
 }
 
 /** 쓸 수 있는 편대가 닿는 가장 먼 거리 */
@@ -540,13 +609,15 @@ function drawPlacing(i) {
 
 function drawChips(list) {
   chips($('chips'), list.map(a => ({
-    icon: a.icon, label: a.label, on: a.moving ? ui.moving : a.filling ? ui.filling : a.placing ? ui.placing : a.now ? undefined : JSON.stringify(a.cmd) === ui.action,
+    icon: a.icon, label: a.label, on: a.moving ? ui.moving : a.filling ? ui.filling : a.placing ? ui.placing : a.dropping ? ui.dropping : a.now || a.joint !== undefined ? undefined : JSON.stringify(a.cmd) === ui.action,
     run() {
       const key = JSON.stringify(a.cmd)
       ui.note = ''
       if (a.now) return send(a.now)
       if (a.at !== undefined) Object.assign(ui, { sel: a.at, path: null })
       if (a.placing) ui.placing = !ui.placing
+      else if (a.joint !== undefined) Object.assign(ui, { sel: a.joint, path: null, action: null, joint: { to: a.joint, out: [] } })
+      else if (a.dropping) Object.assign(ui, { dropping: true, action: null, moving: false, troops: view.seats[me].pool })
       else if (a.moving) Object.assign(ui, { moving: !ui.moving, action: null })
       else if (a.filling) Object.assign(ui, { filling: !ui.filling, action: null, moving: false, troops: ui.fill })
       else Object.assign(ui, { action: ui.action === key ? null : key, moving: false, filling: false })
@@ -587,17 +658,21 @@ function drawAmount(max) {
 const techs = () => Object.entries(ctx.rules.tech).filter(([id]) => view.options.air || !['air', 'airdef'].includes(id))
 /** 점수를 빼고, 다음 단계를 연구하지 못하는 까닭 */
 const barred = id => researchError(ctx, { ...view, seats: view.seats.map(s => ({ ...s, points: Infinity })) }, me, id)
-/** 산업이 모자라 단계만큼 비행단을 둘 수 없으면 미리 알린다. */
-function wingLimit({ wings = 0 }) {
+/** 산업이 모자라 단계를 올려도 비행단이 늘지 않으면 미리 알린다. */
+function wingLimit({ levels }, now) {
   const { industryPerWing, maxWings } = ctx.rules.air, industry = [...held()[me]].reduce((sum, i) => sum + (node(i).sea ? 0 : node(i).industry), 0)
-  const most = Math.min(maxWings || Infinity, 1 + Math.floor(industry / industryPerWing))
-  return !wings || most < wings ? `. 지금 산업으로는 ${most}개까지` : ''
+  const most = Math.min(maxWings || Infinity, 1 + Math.floor(industry / industryPerWing)), count = n => n ? Math.min(levels[n - 1].wings || Infinity, most) : 0
+  return levels[now].wings !== levels[now - 1]?.wings && count(now + 1) === count(now) ? '. 산업이 모자라 비행단은 늘지 않습니다' : ''
 }
-
-/** 통제하는 연구 거점 덕분에 싸진 점수와 그 도시 */
-function hubNote(id, { cost }) {
-  const saved = cost - techCost(ctx, view, me, id), cities = [...held()[me]].filter(i => node(i).hub?.includes(id)).map(i => node(i).name)
-  return saved > 0 && cities.length ? `. ${cities.length > 2 ? `${cities[0]} 등 ${cities.length}곳` : cities.join(', ')} 거점으로 ${num(saved)}점 할인` : ''
+/** 연구 화면의 한 줄에 쓸 것. rank는 위에서부터 놓는 순서다: 지금 연구할 수 있는 것, 점수가 모자란 것, 먼저 할 것이 있는 것, 끝난 것, 막힌 것 */
+function techRow([id, t]) {
+  const s = view.seats[me], now = level(view, me, id), last = now === t.levels.length, next = t.levels[now], shut = !now && banned(id, ctx.rules.tech, { bans: s.ban, map: ctx.map.ban }), why = !last && !shut && barred(id)
+  const cost = last ? 0 : techCost(ctx, view, me, id), row = { id, name: t.name, now, top: t.levels.length, cost: num(cost), saved: last || shut ? 0 : num(next.cost - cost) }
+  if (shut) return { ...row, rank: 4, text: shut }
+  if (last) return { ...row, rank: 3, text: holds(id, t, now, ctx.rules.air.kinds) }
+  // 1단계를 연구한 뒤에도 막혀 있으면 이 세력의 연구 한계에 닿은 것이다.
+  if (why) return { ...row, rank: now ? 4 : 2, text: now || !stepName(next) ? why : `${stepName(next)}: ${why}` }
+  return { ...row, rank: s.points < cost ? 1 : 0, text: gains(id, t, now, now + 1, ctx.rules.air.kinds) + (id === 'air' ? wingLimit(t, now) : '') }
 }
 
 function drawTechs() {
@@ -608,14 +683,13 @@ function drawTechs() {
     const now = level(view, me, id)
     return { id: `tech-${id}`, type: 'group', label: t.name, sub: holds(id, t, now, ctx.rules.air.kinds), items: [[0, '없음'], ...t.levels.map((_, n) => [n + 1, n + 1])], value: now, set: n => send({ type: 'research', tech: id, level: n }) }
   }))
+  // 순서는 화면을 열 때 정한다. 연구할 때마다 줄이 옮겨 가면 이어 누르다가 다른 기술을 연구하게 된다.
+  const rows = techs().map(techRow)
+  ui.order ??= rows.toSorted((a, b) => a.rank - b.rank).map(r => r.id)
   const focus = document.activeElement?.dataset.tech
-  $('techs').innerHTML = techs().map(([id, t]) => {
-    const now = level(view, me, id), last = now === t.levels.length, next = t.levels[now], shut = !now && banned(id, ctx.rules.tech, { bans: s.ban, map: ctx.map.ban }), why = !last && !shut && barred(id), cost = last ? 0 : num(techCost(ctx, view, me, id))
-    // 1단계를 연구한 뒤에도 막혀 있으면 이 세력의 연구 한계에 닿은 것이다.
-    const capped = now > 0 && why
-    const text = shut || capped || (last ? holds(id, t, now, ctx.rules.air.kinds) : `${gains(id, t, now, now + 1, ctx.rules.air.kinds)}${id === 'air' ? wingLimit(next) : ''}${hubNote(id, next)}${why ? `. ${why}` : ''}`)
-    const end = shut || capped ? icon('lock') : last ? icon('check') : why || s.points < cost ? `<i>${cost}점</i>` : `<button class="button tonal" data-tech="${id}" aria-label="${esc(t.name)} ${now + 1}단계 연구, ${cost}점">${cost}점</button>`
-    return `<li class="${shut ? 'shut' : now ? 'own' : ''}">${icon({ air: 'wing', fleet: 'carrier', engineer: 'build', logistics: 'move' }[id] ?? id)}<span><b>${esc(t.name)}${shut ? '' : `<em>${now}/${t.levels.length}단계</em>`}</b><small>${esc(text)}</small></span>${end}</li>`
+  $('techs').innerHTML = ui.order.map(id => rows.find(r => r.id === id)).map(({ id, name, now, top, rank, text, cost, saved }) => {
+    const end = rank === 4 ? icon('lock') : rank === 3 ? icon('check') : rank ? `<i>${cost}점</i>` : `<button class="button tonal" data-tech="${id}" aria-label="${esc(name)} ${now + 1}단계 연구, ${cost}점">${cost}점</button>`
+    return `<li class="${rank === 4 && !now ? 'shut' : now ? 'own' : ''}">${icon(id === 'air' ? 'wing' : id)}<span><b>${esc(name)}${rank === 4 && !now ? '' : `<em>${now}/${top}단계${rank < 3 && +saved ? `, ${saved}점 할인` : ''}</em>`}</b><small>${esc(text)}</small></span>${end}</li>`
   }).join('')
   $('techs').onclick = e => { const id = e.target.closest('[data-tech]')?.dataset.tech; if (id) send({ type: 'research', tech: id }) }
   show('techs', true)

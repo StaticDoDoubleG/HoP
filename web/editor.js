@@ -171,7 +171,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
       if (at.view !== 'zone' && !at.zone) sketch.land.forEach(i => Object.assign(nodes[i], { tint: grades[sketch.nodes[i][at.view]], troops: sketch.nodes[i][at.view], quiet: false }))
       if (at.zone) for (const r of doc.map.regions) if (r.zone === at.zone) mark(r.id, { color: accent() })
       for (const id of at.picks) mark(id, { role: 'from', tag: at.picks.length > 1 ? '' : node(id).name })
-      return { nodes, bridges, path: null, titles: at.view === 'zone' && !at.zone ? titles() : [] }
+      return { nodes, bridges, titles: at.view === 'zone' && !at.zone ? titles() : [] }
     }
     if (at.tab === 'link') {
       const seams = []
@@ -182,7 +182,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
         chosen(at.a)
         if (at.b) { chosen(at.b); seams.push({ a: index(at.a), b: index(at.b), ink: 'primary' }) }
       }
-      return { nodes, bridges, path: null, seams }
+      return { nodes, bridges, seams }
     }
     if (at.tab === 'sea') {
       sketch.nodes.forEach((n, i) => { if (n.sea) nodes[i].tag = n.name })
@@ -191,14 +191,14 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
         mark(at.sea, { role: 'from' })
         for (const [j] of sketch.near[index(at.sea)]) if (sketch.nodes[j].sea) seams.push({ a: index(at.sea), b: j, ink: 'river' }); else nodes[j].color = accent()
       }
-      return { nodes, bridges, path: null, seams }
+      return { nodes, bridges, seams }
     }
     if (at.tab === 'war' && at.war) {
       const scene = ops.territory(sketch, war())
       if (at.spot) { const spot = scene.nodes[index(at.spot)]; spot.role = 'from'; if (!spot.troops) spot.tag = node(at.spot).name }
       return scene
     }
-    return { nodes, bridges, path: null, titles: titles() }
+    return { nodes, bridges, titles: titles() }
   }
   /** 맞닿아 있지만 이어지지 않은 곳 */
   const closed = () => map.borders().filter(([a, b]) => !sketch.near[a].has(b))

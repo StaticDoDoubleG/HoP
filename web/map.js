@@ -136,7 +136,7 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
   }
 
   // ── 그리기 ────────────────────────────────────────────
-  // picture = { fast, nodes: [{ color, troops, quiet, major, far, loose, capital, standby, wings, flown, bombed, rest, cleared, role }], bridges: [{ up, fixing }], path: { nodes, lose } | null }
+  // picture = { fast, nodes: [{ color, troops, quiet, major, far, loose, capital, standby, wings, flown, bombed, rest, cleared, role }], bridges: [{ up, fixing }], paths: [{ nodes, lose }] }
   // role: from 고른 곳, open 진격할 수 있는 곳, via 지나는 곳, win·lose 진격 결과. far는 이번에 닿지 못하는 남의 땅, quiet는 병력이 남겨 두는 수와 같아 숫자를 쓰지 않는 곳
   // wings는 비행단이 있는 곳(1), bombed는 고른 편대가 함께 칠 곳, flown은 그 비행단이 이번 턴에 이미 뜬 것, rest는 지금 움직일 일이 없는 내 부대(숫자를 옅게 쓴다), cleared는 공군이 비운 곳(빗금)
   // 편집할 때는 더 넣는다: 지역마다 tint [바탕색, 글자색]와 tag(작은 지역을 골랐을 때 숫자 대신, 바다에는 늘 쓸 말), 그리고 seams [{ a, b, ink }](두 곳을 잇는 선)와 titles [{ at, text }](멀리서 볼 때 쓸 이름)
@@ -232,7 +232,7 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
     const { areas, lines } = level(detailFor(cam.k * dpr))
     marks(areas, strokeOn(c2d))
     if (drawn.seams) joints(lines, strokeOn(c2d))
-    route(1 / cam.k)
+    for (const path of drawn.paths ?? []) route(path, 1 / cam.k)
     c2d.setTransform(dpr, 0, 0, dpr, 0, 0)
     labels()
     clearTimeout(rest)
@@ -310,9 +310,8 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
   }
 
   /** 진격로. 지나는 곳을 부드럽게 잇고 끝에 화살촉을 단다. */
-  function route(px) {
-    const path = drawn.path
-    if (!path || path.nodes.length < 2) return
+  function route(path, px) {
+    if (path.nodes.length < 2) return
     const p = path.nodes.map(i => geo.tokens[i]), color = path.lose ? theme.error : theme.primary, tip = p.at(-1), prev = p.at(-2)
     const len = Math.hypot(tip[0] - prev[0], tip[1] - prev[1]) || 1, u = [(tip[0] - prev[0]) / len, (tip[1] - prev[1]) / len], stop = Math.min(len * 0.45, 16 * px)
     const end = [tip[0] - u[0] * stop, tip[1] - u[1] * stop], line = new Path2D(), head = new Path2D(), a = 7 * px

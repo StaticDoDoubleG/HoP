@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { compileMap } from '../src/core/map.js'
+import { PERKS, compileMap } from '../src/core/map.js'
 import { createGame, marchPlan, movable } from '../src/core/game.js'
 import { gridMap, loadMap, loadRules } from '../tools/load.js'
 import { area, cells, checkShape, clearance, crossing, outlines, seams, topology, weights } from '../web/geometry.js'
@@ -96,23 +96,29 @@ test('연구 화면은 다음 단계에서 달라지는 점만 적는다', () =>
   const plain = text => text.replaceAll('\u00a0', ' ')
   const kinds = { low: { name: '저고도 폭격' }, mid: { name: '중고도 폭격' }, stealth: { name: '스텔스' } }
   const air = { levels: [{ cost: 1, wings: 3, flights: 1, score: 3, kinds: ['low'] }, { cost: 1, wings: 6, flights: 1, score: 6, kinds: ['low', 'mid'] }, { cost: 1, wings: 0, flights: 2, score: 6, kinds: ['low', 'mid', 'stealth'] }] }
-  assert.equal(plain(gains('air', air, 0, 1, kinds)), '비행단 3개, 비행단마다 1편대, 공중전 점수 3점, 저고도 폭격')
-  assert.equal(plain(gains('air', air, 1, 2, kinds)), '비행단 3 → 6개, 공중전 점수 3 → 6점, 중고도 폭격')
-  assert.equal(plain(gains('air', air, 2, 3, kinds)), '비행단 6개 → 산업만큼, 비행단마다 1 → 2편대, 스텔스')
-  assert.equal(plain(holds('air', air, 3, kinds)), '비행단 산업만큼, 비행단마다 2편대, 공중전 점수 6점, 저고도 폭격, 중고도 폭격, 스텔스')
+  assert.equal(plain(gains('air', air, 0, 1, kinds)), '비행단 3개, 비행단당 1편대, 공중전 3점, 저고도 폭격')
+  assert.equal(plain(gains('air', air, 1, 2, kinds)), '비행단 3 → 6개, 공중전 3 → 6점, 중고도 폭격')
+  assert.equal(plain(gains('air', air, 2, 3, kinds)), '비행단 6개 → 산업만큼, 비행단당 1 → 2편대, 스텔스')
+  assert.equal(plain(holds('air', air, 3, kinds)), '비행단 산업만큼, 비행단당 2편대, 공중전 6점, 저고도 폭격, 중고도 폭격, 스텔스')
   assert.equal(holds('air', air, 0, kinds), '')
   const airdef = { levels: [{ cost: 1, block: { low: 0.5 } }, { cost: 1, block: { low: 0.75, mid: 0.5 } }, { cost: 1, block: { low: 0.75, mid: 0.75 } }] }
   assert.equal(gains('airdef', airdef, 1, 2, kinds), '저고도 75%, 중고도 50% 피해 감소')
   assert.equal(gains('airdef', airdef, 2, 3, kinds), '중고도 75% 피해 감소')
   const network = { levels: [{ cost: 1, afterFall: 3 }, { cost: 1, free: 1 }] }
   assert.equal(gains('network', network, 1, 2), '수도를 잃거나 길이 끊겨도 모두 통제')
+  // 단계에 이름과 기능이 있으면 '이름: 설명'으로 적고, 그대로인 숫자는 적지 않는다.
+  const armor = { levels: [{ cost: 1, name: '전차', power: 1.25 }, { cost: 1, name: '도하', power: 1.25, perks: ['ford'] }] }
+  assert.equal(gains('armor', armor, 0, 1), '전차: 지상 전투력 1.25배')
+  assert.equal(gains('armor', armor, 1, 2), `도하: ${PERKS.ford.text}`)
+  assert.equal(holds('armor', armor, 2), '전차, 도하')
+  assert.equal(gains('armor', { levels: [{ cost: 1, perks: ['ford'] }] }, 0, 1), `${PERKS.ford.name}: ${PERKS.ford.text}`)
 })
 
 test('규칙에 있는 단계마다 달라지는 점이 있고, 금지된 까닭을 알려 준다', () => {
   for (const [id, t] of Object.entries(rules.tech)) t.levels.forEach((_, n) => assert.ok(gains(id, t, n, n + 1, rules.air.kinds) && gains(id, t, n, n + 1, rules.air.kinds) !== '달라지는 점 없음', `${t.name} ${n + 1}단계`))
   assert.equal(banned('air', rules.tech, { bans: ['air'], map: ['air'] }), '이 맵에서는 쓸 수 없습니다')
   assert.equal(banned('air', rules.tech, { bans: ['air'], map: [] }), '이 시나리오에서는 쓸 수 없습니다')
-  assert.match(banned('network', rules.tech, { bans: ['signals'], map: [] }), /^통신 기술을 쓸 수 없어/)
+  assert.match(banned('air', rules.tech, { bans: ['signals'], map: [] }), /^통신 기술을 쓸 수 없어/)
   assert.equal(banned('armor', rules.tech, { bans: ['air'], map: [] }), null)
 })
 
