@@ -210,14 +210,14 @@
 
 ```json
 "scenarios": [{
-  "id": "1950-06", "name": "1950년 6월",
+  "id": "war", "name": "강을 사이에 둔 전쟁", "note": "형식을 보여 주려고 지어낸 예다",
   "rules": { "victory": { "share": 0.8 } },
-  "bridgesDown": [["seoul-s", "seoul-n"]],
+  "bridgesDown": [["west-bank", "east-bank"]],
   "factions": [
-    { "name": "북한", "color": "red", "capital": "pyongyang", "tech": { "artillery": 1, "armor": 2 }, "ban": ["carrier"],
-      "holds": { "pyongyang": 10, "cholwon": 12, "east-n": 1 } },
-    { "name": "남한", "color": "blue", "capital": "seoul-n", "standby": "daejeon", "tech": { "signals": 1 }, "points": 10,
-      "holds": { "seoul-n": 14, "seoul-s": 4, "daejeon": 6 } }
+    { "name": "서쪽 나라", "color": "red", "capital": "west-city", "tech": { "artillery": 1, "armor": 2 }, "ban": ["carrier"],
+      "holds": { "west-city": 10, "west-bank": 12, "west-bay": 1 } },
+    { "name": "동쪽 나라", "color": "blue", "capital": "east-city", "standby": "east-port", "tech": { "signals": 1 }, "points": 10,
+      "holds": { "east-city": 14, "east-bank": 4, "east-port": 6 } }
   ]
 }]
 ```
