@@ -85,7 +85,6 @@ test('규약을 어긴 맵은 이유와 함께 거절한다', () => {
     [m => { m.seas[0].allow = [] }, /들어갈 수 없는 바다 "bay"/],
     [m => { m.rules = { march: { reach: 1.5 } } }, /march\.reach: 1 이상의 정수/],
     [m => { m.rules = { victory: { maxRounds: 0 } } }, /victory\.maxRounds: 1 이상의 정수/],
-    [m => { m.rules = { tech: { air: { levels: [{ cost: 5, strike: 0 }] } } } }, /1단계 strike: 0보다 큰 수/],
     [m => { m.rules = { air: { strike: 0 } } }, /air\.strike: 0보다 크게/],
     [m => { m.rules = { tech: { signals: { levels: [{ cost: 5, reach: 0.5 }] } } } }, /1단계 reach: 0 이상의 정수/],
     [m => { fly(m, 'home') }, /war 남: wings는/],
@@ -181,30 +180,20 @@ test('비행단을 처음부터 기지에 둔다', () => {
 })
 
 test('없앤 규칙이 남은 예전 맵은 그 값만 버리고 연다', () => {
-  const old = { ops: { max: 5 }, combat: { airPerWing: 0.3, defense: 1.3 }, tech: { signals: { levels: [{ cost: 6 }, { cost: 10, ops: 1 }] }, air: { levels: [{ cost: 14, wings: 3, support: 2 }] } } }
+  const old = { ops: { max: 5 }, combat: { airPerWing: 0.3, defense: 1.3 }, air: { intercept: 0.5, strike: 5 }, tech: { signals: { levels: [{ cost: 6 }, { cost: 10, ops: 1 }] }, air: { levels: [{ cost: 14, wings: 3, support: 2, strike: 1.5, range: 1 }] } } }
   for (const put of [m => { m.rules = old }, m => { m.scenarios[0].rules = old }]) {
     const { errors, warnings } = broken(put)
     assert.deepEqual([errors, warnings.filter(w => w.includes('rules'))], [[], []])
   }
   const merged = mergeRules(rules, old)
   assert.deepEqual([merged.ops, merged.combat, merged.tech.signals.levels, merged.tech.air.levels], [undefined, { ...rules.combat, defense: 1.3 }, [{ cost: 6 }, { cost: 10 }], [{ cost: 14, wings: 3 }]])
+  assert.deepEqual(merged.air, { ...rules.air, strike: 5 })
   assert.equal(old.tech.air.levels[0].support, 2, '맵은 그대로다')
   assert.throws(() => mergeRules(rules, { opz: 1 }), /opz: 바꿀 수 없는/)
 })
 
-/** 비행 편대와 방공망이 든 규칙. 기본 규칙이 새것으로 바뀌면 rules를 그대로 쓴다. */
-const modern = (() => {
-  const next = structuredClone(rules), kind = (name, strike, more) => ({ name, strike, ...more })
-  Object.assign(next.research, { hub: 0.2, hubMax: 0.5 })
-  delete next.air.intercept
-  Object.assign(next.air, { size: 4, refill: 2, kill: 0.5, killStep: 0.25, kinds: { low: kind('저고도 폭격', 1.5), mid: kind('중고도 폭격', 1.25, { range: 1 }), high: kind('고고도 폭격', 0.75, { range: 2, spread: 1 }), stealth: kind('스텔스', 2, { range: 2, hidden: 1 }) } })
-  next.tech.air.levels = [{ cost: 9, wings: 3, flights: 1, kinds: ['low'] }, { cost: 14, wings: 6, flights: 1, kinds: ['low', 'mid'] }]
-  next.tech.airdef = { name: '방공망', needs: [], levels: [{ cost: 8, block: { low: 0.5 } }, { cost: 12, block: { low: 0.75, mid: 0.5 } }] }
-  return next
-})()
-
 test('비행 편대, 방공망, 연구 거점, 항공유를 받고 틀린 곳을 알려 준다', () => {
-  const look = change => { const map = structuredClone(field); change(map); return checkMap(map, modern) }, [f, r] = [m => m.scenarios[0].factions[0], m => m.regions[0]]
+  const look = change => { const map = structuredClone(field); change(map); return checkMap(map, rules) }, [f, r] = [m => m.scenarios[0].factions[0], m => m.regions[0]]
   assert.deepEqual(look(() => {}).errors, [])
   const good = look(m => {
     r(m).hub = ['air', 'airdef']
@@ -213,11 +202,11 @@ test('비행 편대, 방공망, 연구 거점, 항공유를 받고 틀린 곳을
     m.rules = { research: { hub: 0.1 }, air: { intercept: 0.5, kill: 0.6, kinds: { low: { strike: 2, range: 1 } } }, tech: { airdef: { levels: [{ cost: 5, block: { low: 1, stealth: 0 } }, { cost: 5, block: {} }] } } }
   })
   assert.deepEqual([good.errors, good.warnings.filter(w => !w.includes('등급'))], [[], []])
-  assert.deepEqual(mergeRules(modern, { air: { intercept: 0.5, kinds: { low: { range: 1 } } } }).air, { ...modern.air, kinds: { ...modern.air.kinds, low: { ...modern.air.kinds.low, range: 1 } } })
+  assert.deepEqual(mergeRules(rules, { air: { intercept: 0.5, kinds: { low: { range: 1 } } } }).air, { ...rules.air, kinds: { ...rules.air.kinds, low: { ...rules.air.kinds.low, range: 1 } } })
   const levels = (id, level) => m => { m.rules = { tech: { [id]: { levels: [{ cost: 5, ...level }] } } } }, air = change => m => { m.rules = { air: change } }
   for (const [change, pattern] of [
     [m => { r(m).hub = 'air' }, /home: hub는/], [m => { r(m).hub = ['magic'] }, /home: hub에 모르는 기술 "magic"/], [m => { r(m).hub = ['air', 'air'] }, /home: hub에 같은 기술/],
-    [m => { f(m).limit = ['air'] }, /남: limit은/], [m => { f(m).limit = { magic: 1 } }, /limit에 모르는 기술 "magic"/], [m => { f(m).limit = { airdef: 0 } }, /limit의 "airdef"는 1~2/], [m => { f(m).limit = { airdef: 3 } }, /limit의 "airdef"는 1~2/],
+    [m => { f(m).limit = ['air'] }, /남: limit은/], [m => { f(m).limit = { magic: 1 } }, /limit에 모르는 기술 "magic"/], [m => { f(m).limit = { airdef: 0 } }, /limit의 "airdef"는 1~4/], [m => { f(m).limit = { airdef: 5 } }, /limit의 "airdef"는 1~4/],
     [m => { Object.assign(f(m), { tech: { airdef: 2 }, limit: { airdef: 1 } }) }, /"airdef": 시작 단계\(2\)가 연구 한계\(1\)보다/],
     [m => { f(m).fuel = -1 }, /남: fuel은 0 이상/], [m => { f(m).fuel = 1.5 }, /남: fuel은 0 이상/],
     [m => { m.rules = { research: { hub: 1.2 } } }, /research\.hub: 0~1/], [m => { m.rules = { research: { hubMax: 2 } } }, /research\.hubMax: 0~1/],

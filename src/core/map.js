@@ -24,13 +24,13 @@ const KEYS = {
   factions: ['name', 'color', 'capital', 'standby', 'tech', 'points', 'ban', 'holds', 'wings', 'fuel', 'limit']
 }
 
-/** 0 이상이라는 조건만으로는 모자란 규칙. 여기 없는 값은 0 이상이면 된다. 기본 규칙에 없는 항목은 보지 않는다. */
+/** 0 이상이라는 조건만으로는 모자란 규칙. 여기 없는 값은 0 이상이면 된다. */
 const LIMITS = [
   [x => Number.isInteger(x) && x >= 1, '1 이상의 정수로 적어야 합니다', ['victory.maxRounds', 'start.capitalTroops', 'march.reach', 'march.garrison', 'bridge.rebuildTurns', 'air.size']],
   [x => Number.isInteger(x), '0 이상의 정수로 적어야 합니다', ['start.neutralTroops', 'start.lateTroops', 'air.maxWings', 'air.refill']],
   [x => x >= 1, '1 이상으로 적어야 합니다', ['recruit.min']],
   [x => x > 0, '0보다 크게 적어야 합니다', ['air.industryPerWing', 'air.strike', 'combat.defense', 'combat.capital']],
-  [x => x > 0 && x <= 1, '0보다 크고 1 이하로 적어야 합니다', ['victory.share', 'air.intercept']],
+  [x => x > 0 && x <= 1, '0보다 크고 1 이하로 적어야 합니다', ['victory.share']],
   [x => x <= 1, '0~1 사이의 수로 적어야 합니다', ['research.hub', 'research.hubMax', 'air.kill', 'air.killStep']]
 ]
 
@@ -38,14 +38,14 @@ const LIMITS = [
 const FLAG = [x => x === 0 || x === 1, '0이나 1로 적어야 합니다']
 const POSITIVE = [x => isNum(x) && x > 0, '0보다 큰 수로 적어야 합니다'], COUNT = [x => Number.isInteger(x) && x >= 0, '0 이상의 정수로 적어야 합니다']
 const EFFECTS = {
-  cost: [x => isNum(x) && x >= 0, '0 이상의 수로 적어야 합니다'], power: POSITIVE, highland: POSITIVE, sea: POSITIVE, strike: POSITIVE,
-  reach: COUNT, wings: COUNT, range: COUNT, afterFall: COUNT, free: FLAG,
+  cost: [x => isNum(x) && x >= 0, '0 이상의 수로 적어야 합니다'], power: POSITIVE, highland: POSITIVE, sea: POSITIVE,
+  reach: COUNT, wings: COUNT, afterFall: COUNT, free: FLAG,
   flights: [x => Number.isInteger(x) && x >= 1, '1 이상의 정수로 적어야 합니다']
 }
 /** 비행 편대의 종류에 적을 수 있는 항목. name과 strike는 꼭 적는다. */
 const KIND = { name: [isText, '이름을 적어야 합니다'], strike: POSITIVE, range: COUNT, spread: COUNT, hidden: FLAG }
 /** 기술마다 엔진이 쓰는 효과. 다른 효과를 적으면 게임에서 아무 일도 하지 않는다. */
-const USES = { signals: ['reach'], artillery: ['highland', 'power'], armor: ['power'], air: ['wings', 'flights', 'kinds', 'strike', 'range'], airdef: ['block'], network: ['afterFall', 'free'], carrier: ['sea'] }
+const USES = { signals: ['reach'], artillery: ['highland', 'power'], armor: ['power'], air: ['wings', 'flights', 'kinds'], airdef: ['block'], network: ['afterFall', 'free'], carrier: ['sea'] }
 export const MAX_LEVEL = 5
 
 /** 단계에 적은 효과 하나가 왜 틀렸는지. kinds는 비행 편대의 종류다. */
@@ -75,8 +75,8 @@ function checkLevels(levels, kinds, at) {
 
 /** 덮어쓴 규칙으로 게임이 끝까지 돌아가는지 본다. */
 function checkRules(rules, at) {
-  const { kinds = {} } = rules.air, value = path => path.split('.').reduce((o, key) => o[key], rules)
-  const errors = LIMITS.flatMap(([ok, why, paths]) => paths.filter(path => value(path) !== undefined && !ok(value(path))).map(path => `${at}.${path}: ${why}`))
+  const { kinds } = rules.air, value = path => path.split('.').reduce((o, key) => o[key], rules)
+  const errors = LIMITS.flatMap(([ok, why, paths]) => paths.filter(path => !ok(value(path))).map(path => `${at}.${path}: ${why}`))
   if (!rules.recruit.zoneTiers.every(t => Array.isArray(t) && t.length === 2 && t.every(x => isNum(x) && x >= 0))) errors.push(`${at}.recruit.zoneTiers: [차지한 비율, 더 받는 비율]의 목록으로 적어야 합니다`)
   for (const [id, kind] of Object.entries(kinds)) for (const [key, [ok, why]] of Object.entries(KIND)) if ((Object.hasOwn(kind, key) || key === 'strike' || key === 'name') && !ok(kind[key])) errors.push(`${at}.air.kinds.${id}.${key}: ${why}`)
   for (const [id, { name, needs, levels }] of Object.entries(rules.tech)) {
@@ -111,7 +111,7 @@ function movedTo(at) {
 }
 
 /** 없앤 규칙. 예전 맵에 남아 있으면 버린다. */
-const RETIRED = ['ops', 'combat.airPerWing'], RETIRED_EFFECTS = ['ops', 'support']
+const RETIRED = ['ops', 'combat.airPerWing', 'air.intercept'], RETIRED_EFFECTS = ['ops', 'support', 'strike', 'range']
 const fitting = levels => levels.map(level => isObj(level) ? Object.fromEntries(Object.entries(level).filter(([key]) => !RETIRED_EFFECTS.includes(key))) : level)
 
 /** 기본 규칙에 적혀 있지 않아도 맵이 더할 수 있는 값: 편대 종류의 거리, 범위, 스텔스 */
@@ -125,7 +125,6 @@ export function mergeRules(base, change = {}, where = 'rules') {
     const at = `${where}.${key}`, old = base[key]
     if (RETIRED.includes(at.replace(/^.*?rules\./, ''))) continue
     if (!Object.hasOwn(base, key) && spare(at)) { out[key] = value; continue }
-    if (!Object.hasOwn(base, key) && at.endsWith('rules.air.intercept')) continue
     if (!Object.hasOwn(base, key) || key === 'format' || key === 'id') throw new Error(`${at}: 바꿀 수 없는 규칙입니다${movedTo(at)}`)
     if (Array.isArray(old) !== Array.isArray(value) || typeof old !== typeof value || value === null) throw new Error(`${at}: 값의 종류가 다릅니다`)
     if (typeof value === 'number' && !(isNum(value) && value >= 0)) throw new Error(`${at}: 0 이상의 수가 필요합니다`)
