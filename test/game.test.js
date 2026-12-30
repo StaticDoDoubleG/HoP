@@ -175,7 +175,7 @@ test('항모는 깊은 바다에서만 비행단의 기지가 된다', () => {
 test('비행단은 공군을 연구하면 생기고, 기지에 놓은 다음 턴부터 뜬다', () => {
   let s = scene({ plain: [NEUTRAL, 6], port: [0, 1] }, { tech: [['signals'], []] })
   assert.equal(wingCap(ctx, s, 0), 0)
-  s.seats[0].points = 14
+  s.seats[0].points = ctx.rules.tech.air.levels[0].cost
   s = run(s, { type: 'research', tech: 'air' })
   assert.deepEqual([waiting(s, 0), sorties(ctx, s, 0), s.seats[0].points], [1, 0, 0])
   const r = apply(ctx, s, 0, { type: 'air', from: null, to: id('home') })
