@@ -202,20 +202,19 @@ export function give(map, s, k, ids, troops) {
 export const release = drop
 export function setCapital(f, id) { f.capital = id; if (f.standby === id) delete f.standby }
 
-/** 이 세력이 처음부터 둘 수 있는 비행단 수 */
+/** 공군 단계가 허락하는 비행단 수. 시나리오에서는 이보다 많이 둘 수 있지만, 그러면 게임에서 새로 짓지 못한다. */
 export function wingLimit(f, rules) {
   const level = startTech(f).air
   return level ? rules.tech.air.levels[level - 1]?.wings || Infinity : 0
 }
 /** 이곳에 비행단을 더 둘 수 없는 까닭. 둘 수 있으면 null이다. rules는 맵과 시나리오가 덮어쓴 규칙이다. */
 export function wingError(map, f, id, rules) {
-  const sea = map.seas?.find(s => s.id === id), limit = wingLimit(f, rules)
+  const sea = map.seas?.find(s => s.id === id)
   if (!Object.hasOwn(f.holds, id)) return '이 세력이 가진 곳에만 둘 수 있습니다'
   if (f.wings?.includes(id)) return '비행단은 한곳에 하나만 둘 수 있습니다'
-  if (!limit) return '시작 기술에 공군이 있어야 합니다'
+  if (!wingLimit(f, rules)) return '시작 기술에 공군이 있어야 합니다'
   if (sea && !sea.allow.includes('carrier')) return '항모를 띄울 수 없는 바다입니다'
   if (sea && !startTech(f).carrier) return '시작 기술에 항모전단이 있어야 합니다'
-  if ((f.wings?.length ?? 0) >= limit) return `공군 ${startTech(f).air}단계에서는 ${limit}개까지 둘 수 있습니다`
   return null
 }
 /** 비행단을 두거나 뺀다. */
@@ -231,7 +230,7 @@ export function setFuel(f, count) { if (count === null) delete f.fuel; else f.fu
 /**
  * 시작 기술의 단계를 정한다. 0이면 뺀다. 먼저 필요한 기술은 1단계로 함께 넣고, 이 기술이 있어야 하는 기술은 함께 뺀다.
  * 넣은 기술은 이 세력의 금지에서 뺀다. 맵 전체의 금지는 그대로 두므로 화면에서 고르지 못하게 한다.
- * 공군 단계가 낮아지면 넘치는 비행단은 나중에 둔 것부터 뺀다.
+ * 연구 한계보다 높은 단계를 고르면 한계도 그 단계로 올린다. 공군을 빼면 비행단도 뺀다.
  */
 export function setTech(f, tech, level, rules) {
   const own = startTech(f), added = new Set([tech])
@@ -242,11 +241,19 @@ export function setTech(f, tech, level, rules) {
     own[tech] = Math.min(level, rules.tech[tech].levels.length)
     if (f.ban) f.ban = f.ban.filter(x => !added.has(x))
     trim(f, 'ban')
+    if (f.limit?.[tech] < own[tech]) setLimit(f, tech, own[tech], rules)
   } else cut(tech)
   f.tech = Object.fromEntries(Object.keys(rules.tech).filter(t => own[t]).map(t => [t, own[t]]))
   trim(f, 'tech')
-  if (f.wings) f.wings = f.wings.slice(0, wingLimit(f, rules))
-  trim(f, 'wings')
+  if (!own.air) delete f.wings
+}
+
+/** 연구할 수 있는 가장 높은 단계를 정한다. null이나 마지막 단계면 한계를 지운다. 시작 단계가 더 높으면 한계까지 낮춘다. */
+export function setLimit(f, tech, top, rules) {
+  f.limit = { ...f.limit, [tech]: top }
+  if (top === null || top >= rules.tech[tech].levels.length) delete f.limit[tech]
+  else if (startTech(f)[tech] > top) setTech(f, tech, top, rules)
+  trim(f, 'limit')
 }
 
 /** 쓸 수 없는 것을 켜고 끈다. owner는 맵이나 세력이고, 금지한 기술과 바다에 둔 함대는 시작 상황에서도 뺀다. */
@@ -255,7 +262,7 @@ export function setBan(map, owner, item, on, rules) {
   trim(owner, 'ban')
   if (!on) return
   for (const f of owner === map ? (map.scenarios ?? []).flatMap(s => s.factions) : [owner]) {
-    if (item !== 'navy') { if (startTech(f)[item]) setTech(f, item, 0, rules) }
+    if (item !== 'navy') { if (startTech(f)[item]) setTech(f, item, 0, rules); if (f.limit?.[item]) setLimit(f, item, null, rules) }
     else for (const { id } of map.seas ?? []) drop(f, id)
   }
 }

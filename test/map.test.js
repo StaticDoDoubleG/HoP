@@ -96,7 +96,6 @@ test('규약을 어긴 맵은 이유와 함께 거절한다', () => {
     [m => { fly(m, ['bay']) }, /항모를 띄울 수 없는 바다 "bay"/],
     [m => { home(m).holds.deep = 1; fly(m, ['deep']) }, /항모를 띄울 수 없는 바다 "deep"/],
     [m => { home(m).wings = ['home'] }, /"air" 기술이 필요/],
-    [m => { Object.assign(home(m).holds, { hill: 1 }); fly(m, ['home', 'plain', 'valley', 'hill']) }, /비행단이 4개입니다\. 공군 1단계에서는 3개까지/],
     [m => { m.rules = { victory: { share: 1.2 } } }, /victory\.share: 0보다 크고 1 이하/],
     [m => { m.rules = { recruit: { zoneTiers: [0.6, 0.1] } } }, /zoneTiers/],
     [m => { m.rules = null }, /맵 rules: 값의 종류/],
@@ -177,8 +176,9 @@ test('비행단을 처음부터 기지에 둔다', () => {
   // 산업이나 상한보다 많으면 오류가 아니라 주의다.
   const over = air => broken(m => { Object.assign(m.scenarios[0].factions[0], { tech: ['signals', 'air'], wings: ['home', 'plain', 'valley'] }); m.rules = { air } }), notes = air => over(air).warnings.filter(w => w.includes('비행단'))
   assert.deepEqual([over({ industryPerWing: 2 }).errors, notes({ industryPerWing: 2 })], [[], []])
-  assert.deepEqual([over({ industryPerWing: 3 }).errors, notes({ industryPerWing: 3 })], [[], ['시나리오 war 남: 비행단이 3개인데 산업으로는 2개까지 둘 수 있습니다. 넘치는 비행단은 첫 턴에 없어집니다']])
+  assert.deepEqual([over({ industryPerWing: 3 }).errors, notes({ industryPerWing: 3 })], [[], ['시나리오 war 남: 비행단이 3개인데 산업으로는 2개까지입니다. 게임에서 새로 짓지 못합니다']])
   assert.match(notes({ industryPerWing: 1, maxWings: 2 }).join(), /air\.maxWings는 2입니다/)
+  assert.match(put({ signals: 1, air: 1 }, ['home', 'plain', 'valley', 'isle']).warnings.join(), /비행단이 4개인데 공군 1단계에서는 3개까지입니다/)
 })
 
 test('없앤 규칙이 남은 예전 맵은 그 값만 버리고 연다', () => {
@@ -209,7 +209,7 @@ test('비행 편대, 방공망, 연구 거점, 항공유를 받고 틀린 곳을
   assert.deepEqual(look(() => {}).errors, [])
   const good = look(m => {
     r(m).hub = ['air', 'airdef']
-    Object.assign(f(m), { fuel: 0, tech: { signals: 1, air: 2, airdef: 2 }, wings: ['home'] })
+    Object.assign(f(m), { fuel: 0, limit: { airdef: 2, armor: 1 }, tech: { signals: 1, air: 2, airdef: 2 }, wings: ['home'] })
     m.scenarios[0].factions[1].ban = ['airdef']
     m.rules = { research: { hub: 0.1 }, air: { intercept: 0.5, kill: 0.6, kinds: { low: { strike: 2, range: 1 } } }, tech: { airdef: { levels: [{ cost: 5, block: { low: 1, stealth: 0 } }, { cost: 5, block: {} }] } } }
   })
@@ -218,6 +218,8 @@ test('비행 편대, 방공망, 연구 거점, 항공유를 받고 틀린 곳을
   const levels = (id, level) => m => { m.rules = { tech: { [id]: { levels: [{ cost: 5, ...level }] } } } }, air = change => m => { m.rules = { air: change } }
   for (const [change, pattern] of [
     [m => { r(m).hub = 'air' }, /home: hub는/], [m => { r(m).hub = ['magic'] }, /home: hub에 모르는 기술 "magic"/], [m => { r(m).hub = ['air', 'air'] }, /home: hub에 같은 기술/],
+    [m => { f(m).limit = ['air'] }, /남: limit은/], [m => { f(m).limit = { magic: 1 } }, /limit에 모르는 기술 "magic"/], [m => { f(m).limit = { airdef: 0 } }, /limit의 "airdef"는 1~2/], [m => { f(m).limit = { airdef: 3 } }, /limit의 "airdef"는 1~2/],
+    [m => { Object.assign(f(m), { tech: { airdef: 2 }, limit: { airdef: 1 } }) }, /"airdef": 시작 단계\(2\)가 연구 한계\(1\)보다/],
     [m => { f(m).fuel = -1 }, /남: fuel은 0 이상/], [m => { f(m).fuel = 1.5 }, /남: fuel은 0 이상/],
     [m => { m.rules = { research: { hub: 1.2 } } }, /research\.hub: 0~1/], [m => { m.rules = { research: { hubMax: 2 } } }, /research\.hubMax: 0~1/],
     [air({ size: 0 }), /air\.size: 1 이상의 정수/], [air({ refill: 0.5 }), /air\.refill: 0 이상의 정수/], [air({ kill: 1.1 }), /air\.kill: 0~1/], [air({ killStep: 2 }), /air\.killStep: 0~1/],

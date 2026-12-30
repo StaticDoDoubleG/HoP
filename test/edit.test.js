@@ -279,7 +279,7 @@ test('비행단을 두고 빼며, 땅과 기술이 바뀌면 함께 맞춘다', 
   assert.deepEqual(f.wings, ['home', 'plain', 'valley'])
   fine(map)
   assert.deepEqual([edit.territory(sketchMap(map), s).nodes[sketchMap(map).index.get('home')].wings, edit.territory(sketchMap(map), s).nodes[sketchMap(map).index.get('isle')].wings], [1, 0])
-  assert.match(why('isle'), /3개까지/)
+  assert.equal(why('isle'), null, '공군 단계보다 많이 두는 것은 막지 않는다')
   assert.match(why('home'), /하나만/)
   assert.match(why('base'), /가진 곳/)
   edit.setTech(f, 'air', 3, rules)
@@ -302,12 +302,13 @@ test('비행단을 두고 빼며, 땅과 기술이 바뀌면 함께 맞춘다', 
   assert.deepEqual(f.wings, ['home'])
   edit.setWing(f, 'home', false)
   assert.equal('wings' in f, false)
-  // 공군 단계를 낮추거나 금지하면 넘치는 비행단이 빠진다.
+  // 공군 단계를 낮춰도 비행단은 그대로고, 공군을 금지하면 빠진다.
   const low = start()
   edit.setTech(low.f, 'air', 3, rules)
   edit.setWing(low.f, 'isle', true)
   edit.setTech(low.f, 'air', 1, rules)
-  assert.deepEqual(low.f.wings, ['home', 'plain', 'valley'])
+  assert.deepEqual(low.f.wings, ['home', 'plain', 'valley', 'isle'])
+  fine(low.map)
   edit.setBan(low.map, low.map, 'signals', true, rules)
   assert.equal('wings' in low.f, false)
   fine(low.map)
@@ -316,6 +317,26 @@ test('비행단을 두고 빼며, 땅과 기술이 바뀌면 함께 맞춘다', 
   edit.mergeRegions(one.map, null, ['home', 'plain', 'hill'], 'hill')
   assert.deepEqual(one.f.wings, ['valley', 'hill'])
   fine(one.map)
+})
+
+test('연구 한계와 시작 단계는 어긋나지 않는다', () => {
+  const map = structuredClone(field), [f] = map.scenarios[0].factions
+  edit.setTech(f, 'armor', 3, rules)
+  edit.setLimit(f, 'armor', 2, rules)
+  assert.deepEqual([f.tech.armor, f.limit], [2, { armor: 2 }])
+  fine(map)
+  edit.setLimit(f, 'armor', 1, rules)
+  edit.setTech(f, 'armor', 2, rules)
+  assert.deepEqual([f.tech.armor, f.limit], [2, { armor: 2 }])
+  edit.setTech(f, 'armor', 3, rules)
+  assert.equal('limit' in f, false, '마지막 단계면 한계가 없는 것과 같다')
+  edit.setLimit(f, 'air', 2, rules)
+  edit.setLimit(f, 'signals', 1, rules)
+  edit.setBan(map, f, 'air', true, rules)
+  assert.deepEqual(f.limit, { signals: 1 }, '금지한 기술의 한계는 지운다')
+  edit.setLimit(f, 'signals', null, rules)
+  assert.equal('limit' in f, false)
+  fine(map)
 })
 
 test('연구 거점과 항공유를 정한다', () => {

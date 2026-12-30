@@ -21,7 +21,7 @@ const KEYS = {
   seas: ['id', 'name', 'at', 'allow'],
   bridges: ['name', 'between'],
   scenarios: ['id', 'name', 'rules', 'bridgesDown', 'factions'],
-  factions: ['name', 'color', 'capital', 'standby', 'tech', 'points', 'ban', 'holds', 'wings', 'fuel']
+  factions: ['name', 'color', 'capital', 'standby', 'tech', 'points', 'ban', 'holds', 'wings', 'fuel', 'limit']
 }
 
 /** 0 이상이라는 조건만으로는 모자란 규칙. 여기 없는 값은 0 이상이면 된다. 기본 규칙에 없는 항목은 보지 않는다. */
@@ -264,6 +264,7 @@ function checkScenario(s, { land, water, works, spans, rules, mapBan, errors, wa
     if (f.points !== undefined && !(isNum(f.points) && f.points >= 0)) errors.push(`${who}: points는 0 이상의 수로 적어야 합니다`)
     if (f.fuel !== undefined && !(Number.isInteger(f.fuel) && f.fuel >= 0)) errors.push(`${who}: fuel은 0 이상의 정수로 적어야 합니다. 제한이 없으면 적지 않습니다`)
     checkBan(f.ban, who, rules, errors)
+    if (f.limit !== undefined) checkLimit(f.limit, { who, tech, rules, errors, lost })
     if (f.wings !== undefined) checkWings(f.wings, { who, holds, tech, land, water, works, rules, errors, warnings, lost })
     for (const [t, level] of Object.entries(tech)) {
       if (!Object.hasOwn(rules.tech, t)) { lost(`${who}: 모르는 기술 "${t}"`); continue }
@@ -281,6 +282,17 @@ function checkScenario(s, { land, water, works, spans, rules, mapBan, errors, wa
   for (const ends of bridgesDown) if (!isEnds(ends) || !spans.has(pair(...ends))) lost(`${at}: 없는 다리 "${ends}"`)
 }
 
+/** 기술마다 이 세력이 연구할 수 있는 가장 높은 단계. 아예 못 하게 하려면 ban에 적는다. */
+function checkLimit(limit, { who, tech, rules, errors, lost }) {
+  if (!isObj(limit)) return lost(`${who}: limit은 { "기술": 단계 }로 적어야 합니다`)
+  for (const [t, top] of Object.entries(limit)) {
+    if (!Object.hasOwn(rules.tech, t)) { errors.push(`${who}: limit에 모르는 기술 "${t}"`); continue }
+    const { length } = rules.tech[t].levels
+    if (!Number.isInteger(top) || top < 1 || top > length) errors.push(`${who}: limit의 "${t}"는 1~${length} 중에서 적어야 합니다. 아예 막으려면 ban에 적습니다`)
+    else if (tech[t] > top) errors.push(`${who}: "${t}": 시작 단계(${tech[t]})가 연구 한계(${top})보다 높습니다`)
+  }
+}
+
 /** 처음부터 비행단이 있는 기지. 가진 지역이나 항모를 띄울 수 있는 바다에 하나씩만 둔다. */
 function checkWings(wings, { who, holds, tech, land, water, works, rules, errors, warnings, lost }) {
   if (!Array.isArray(wings) || !wings.every(isText)) return lost(`${who}: wings는 ["지역"]처럼 id의 목록으로 적어야 합니다`)
@@ -292,13 +304,14 @@ function checkWings(wings, { who, holds, tech, land, water, works, rules, errors
     if (wings.indexOf(id) !== wings.lastIndexOf(id)) errors.push(`${who}: "${id}"에 비행단을 두 번 적었습니다`)
   }
   if (!wings.length) return
+  // 넘치게 두어도 이미 지은 비행단은 그대로 있다. 그 수 아래로 내려갈 때까지 새로 짓지 못할 뿐이다.
+  const spill = why => warnings.push(`${who}: 비행단이 ${wings.length}개인데 ${why}. 게임에서 새로 짓지 못합니다`)
   const limit = rules.tech.air?.levels[tech.air - 1]?.wings ?? 0
   if (!Object.hasOwn(tech, 'air')) errors.push(`${who}: 비행단을 두려면 "air" 기술이 필요합니다`)
-  else if (limit && wings.length > limit) errors.push(`${who}: 비행단이 ${wings.length}개입니다. 공군 ${tech.air}단계에서는 ${limit}개까지 둘 수 있습니다`)
-  // 산업이나 맵의 상한을 넘으면 게임은 되지만 첫 턴에 남는 비행단이 없어진다.
+  else if (limit && wings.length > limit) spill(`공군 ${tech.air}단계에서는 ${limit}개까지입니다`)
   const { industryPerWing, maxWings } = rules.air, industry = Object.keys(holds).reduce((sum, id) => sum + (works.get(id) ?? 0), 0), most = 1 + Math.floor(industry / industryPerWing)
-  if (wings.length > most) warnings.push(`${who}: 비행단이 ${wings.length}개인데 산업으로는 ${most}개까지 둘 수 있습니다. 넘치는 비행단은 첫 턴에 없어집니다`)
-  if (maxWings && wings.length > maxWings) warnings.push(`${who}: 비행단이 ${wings.length}개인데 air.maxWings는 ${maxWings}입니다. 넘치는 비행단은 첫 턴에 없어집니다`)
+  if (wings.length > most) spill(`산업으로는 ${most}개까지입니다`)
+  if (maxWings && wings.length > maxWings) spill(`air.maxWings는 ${maxWings}입니다`)
 }
 
 export function compileMap(map, rules) {
