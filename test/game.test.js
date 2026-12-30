@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { NEUTRAL, apply, canWing, commanded, createGame, effect, entryError, holdings, income, level, marchPlan, opsPerTurn, researchError, strength, wingCap, wingsAt } from '../src/core/game.js'
+import { NEUTRAL, apply, canWing, commanded, createGame, effect, entryError, holdings, income, level, marchPlan, opsPerTurn, researchError, strength, wingCap, wingSupport, wingsAt } from '../src/core/game.js'
 import { startTech } from '../src/core/map.js'
 import { loadMap } from '../tools/load.js'
 import { field, make } from './fixture.js'
@@ -284,6 +284,7 @@ test('비행단은 여럿을 한 번에 옮기고, 옮긴 만큼만 그 턴에 �
   assert.deepEqual([power(1), power(2)], [1.5, 1.75])
   const levels = [{ cost: 1, wings: 0, support: 0 }], free = make({}, { ...field, rules: { tech: { air: { levels } } } })
   assert.equal(strength(free, s, 0, id('home'), id('town'), true), 1.75, 'support가 0이면 셋 모두 돕는다')
+  assert.deepEqual([wingSupport(free, s, 0), wingSupport(free, s, 1)], [Infinity, 0], '연구하지 않은 것과 다르다')
 })
 
 test('기지를 빼앗기면 비행단은 대기로 돌아가고, 산업이 줄면 대기 중인 것부터 줄어든다', () => {
