@@ -1,3 +1,4 @@
+import { PERKS } from '../src/core/map.js'
 // 연구 단계를 말로 옮긴다. 기술마다 따로 쓰지 않고 단계에 적힌 항목을 읽으므로, 맵이 단계를 바꿔도 맞는 설명이 나온다.
 
 /** 화살표 앞뒤에서는 줄을 바꾸지 않는다. */
@@ -20,15 +21,13 @@ const items = {
 const LIMITS = ['wings']
 /** '저고도 폭격'처럼 긴 이름을 '저고도'로 줄인다. */
 export const short = name => name.replace(/ 폭격$/, '')
-/** 단계의 숫자와 상관없이 1단계부터 할 수 있는 일 */
-const opens = { signals: '고지와 고개 점령', artillery: '고지와 고개 점령', carrier: '깊은 바다에도 비행단' }
 
 /**
  * 한 기술의 단계가 was에서 now로 오를 때 달라지는 점. was가 0이면 새로 생기는 효과를 모두 적는다.
  * kinds는 규칙에 적힌 편대 종류(rules.air.kinds)다.
  */
 export function gains(id, { levels }, was, now, kinds = {}) {
-  const old = levels[was - 1] ?? {}, next = levels[now - 1] ?? {}, list = was || !opens[id] ? [] : [opens[id]]
+  const old = levels[was - 1] ?? {}, next = levels[now - 1] ?? {}, list = levels.slice(was, now).flatMap(x => x.perks ?? []).map(x => PERKS[x].text)
   for (const [key, [none, say]] of Object.entries(items)) {
     const a = old[key] ?? none, b = next[key] ?? none
     // 모두 통제하게 되면 통제하는 칸 수는 뜻이 없다.

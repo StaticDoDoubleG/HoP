@@ -112,7 +112,7 @@ test('규칙에 있는 단계마다 달라지는 점이 있고, 금지된 까닭
   for (const [id, t] of Object.entries(rules.tech)) t.levels.forEach((_, n) => assert.ok(gains(id, t, n, n + 1, rules.air.kinds) && gains(id, t, n, n + 1, rules.air.kinds) !== '달라지는 점 없음', `${t.name} ${n + 1}단계`))
   assert.equal(banned('air', rules.tech, { bans: ['air'], map: ['air'] }), '이 맵에서는 쓸 수 없습니다')
   assert.equal(banned('air', rules.tech, { bans: ['air'], map: [] }), '이 시나리오에서는 쓸 수 없습니다')
-  assert.match(banned('carrier', rules.tech, { bans: ['air'], map: [] }), /^공군 기술을 쓸 수 없어/)
+  assert.match(banned('network', rules.tech, { bans: ['signals'], map: [] }), /^통신 기술을 쓸 수 없어/)
   assert.equal(banned('armor', rules.tech, { bans: ['air'], map: [] }), null)
 })
 

@@ -188,7 +188,7 @@ export function modernize(map, rules) {
   /** 바뀐 항목만 갈아 끼운다. 비게 된 항목은 지운다. */
   const put = (x, change) => {
     const next = { ...x }
-    for (const [key, value] of Object.entries(change)) if (value === undefined || (typeof value === 'object' && !Object.keys(value).length)) delete next[key]; else next[key] = value
+    for (const [key, value] of Object.entries(change)) if (value === undefined || (isObj(value) && !Object.keys(value).length || Array.isArray(value) && !value.length)) delete next[key]; else next[key] = value
     return next
   }
   const fixRules = r => {

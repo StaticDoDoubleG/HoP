@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { NEUTRAL, apply, bestStrike, bridgeError, canWing, clash, commanded, createGame, effect, entryError, flightCap, holdings, income, kindsOf, level, marchPlan, movable, moveReach, researchError, sorties, strength, strikePlan, strikers, techCost, wingAt, wingCap } from '../src/core/game.js'
+import { NEUTRAL, apply, bestStrike, blockOf, bridgeError, canWing, clash, commanded, createGame, effect, entryError, flightCap, fuelOf, holdings, income, joiners, jointPlan, kindsOf, level, marchPlan, missilePlan, movable, moveReach, perk, researchError, shellPlan, shellers, sorties, strength, strikePlan, strikers, techCost, wingAt, wingCap } from '../src/core/game.js'
 import { startTech } from '../src/core/map.js'
 import { loadMap } from '../tools/load.js'
 import { field, make } from './fixture.js'
@@ -66,11 +66,11 @@ test('내 땅을 지나와서 바로 치지 못하고, 옮긴 부대는 그 턴�
   assert.deepEqual([won.turn, movable(ctx, won, id('port'))], [0, 0])
 })
 
-test('옮길 수 있는 칸은 march.reach이고 통신 단계가 늘린다', () => {
+test('옮길 수 있는 칸은 march.reach이고 철도 수송이 늘린다', () => {
   const s = scene({ plain: [0, 1], valley: [0, 1], edge: [0, 1], far: [0, 1] }), path = ['home', 'plain', 'valley', 'edge', 'far']
   assert.match(plan(s, path, 5).error, /3칸까지 옮길/)
-  s.seats[0].tech = { signals: 2 }
-  assert.deepEqual([moveReach(ctx, s, 0), plan(s, path, 5).error], [4, undefined])
+  s.seats[0].tech = { logistics: 1 }
+  assert.deepEqual([moveReach(ctx, s, 0), plan(s, path, 5).error], [5, undefined])
 })
 
 test('상륙은 내 함대가 있는 바다를 지나 맞은편 해안에서 멈춘다', () => {
@@ -162,13 +162,14 @@ test('바다는 제해권이 있어야 건넌다', () => {
 })
 
 test('항모는 깊은 바다에서만 비행단의 기지가 된다', () => {
-  const tech = [['signals', 'air', 'carrier'], []], s = scene({ plain: [0, 1], bay: [0, 2], strait: [0, 2], deep: [0, 2] }, { tech })
+  const tech = [['signals', 'air'], []], s = scene({ plain: [0, 1], bay: [0, 2], strait: [0, 2], deep: [0, 2] }, { tech })
+  s.seats[0].tech.fleet = 4
   s.seats[0].unbuilt = 1
   const base = (n, state = s) => apply(ctx, state, 0, { type: 'base', region: id(n) }).error
   assert.equal(base('deep'), undefined, '수도에서 제해권을 따라 이어진다')
   assert.ok(base('deep', { ...s, owner: s.owner.with(id('strait'), NEUTRAL) }), '중간 바다를 잃으면 끊긴다')
   assert.ok(base('bay'), '얕은 바다에는 잠수함만 들어간다')
-  s.seats[0].tech = { signals: 1, air: 1 }
+  s.seats[0].tech.fleet = 3
   assert.ok(base('deep'), '항모 기술이 없으면 안 된다')
 })
 
@@ -449,7 +450,7 @@ test('함대를 없애면 빈 바다가 되고, 항모의 비행단도 잃는다
   let s = flying({ cape: [0, 5], deep: [1, 3], strait: [1, 1], bay: [1, 1], valley: [1, 5] }, [[1, 0], [1, 0]])
   Object.assign(s.seats[0], { wings: [wing('cape')], standby: id('cape') })
   s.seats[1].capital = id('base')
-  s.seats[1].tech.carrier = 1
+  s.seats[1].tech.fleet = 4
   s.seats[1].wings = [wing('deep')]
   s = run(s, strike('cape', 'deep'))
   assert.deepEqual([s.owner[id('deep')], s.troops[id('deep')], s.seats[1].wings], [NEUTRAL, 0, []])
@@ -465,7 +466,7 @@ test('연구 거점을 통제하면 맡은 기술이 싸지고, 할인에는 한
   s.seats[0].points = 8
   s = run(s, { type: 'research', tech: 'armor' }, 0, c)
   assert.equal(s.seats[0].points, 0)
-  s.seats[0].tech.armor = 3
+  s.seats[0].tech.armor = 4
   assert.equal(techCost(c, s, 0, 'armor'), null)
 })
 
@@ -477,6 +478,270 @@ test('산업이 줄어도 지은 비행단은 남고, 통제가 끊긴 비행단
   assert.deepEqual(s.seats[1].wings, [{ at: id('base'), all: 2, ready: 0, alert: 2 }, wing('port')])
   s.seats[1].wings.push(wing('town'))
   assert.match(apply(ctx, s, 1, { type: 'base', region: id('town') }).error, /더 지을 수 있는/)
+})
+
+// ── 연구 단계의 기능 ────────────────────────────────────
+
+/** 세력마다 { 기술: 단계 }를 준다. */
+const skilled = (land, mine = {}, theirs = {}) => { const s = scene(land); s.seats[0].tech = mine; s.seats[1].tech = theirs; return s }
+
+test('기능은 1단계부터 지금 단계까지 모두 쓰고, 어느 기술에 적어도 작동한다', () => {
+  const s = skilled({}, { signals: 3 })
+  assert.deepEqual(['highland', 'joint', 'follow', 'jamming', 'shell'].map(x => perk(ctx, s, 0, x)), [true, true, true, false, false])
+  const moved = make({}, { ...field, rules: { tech: { engineer: { levels: [{ cost: 1, perks: ['missile', 'ford'], power: 2, reach: 1 }] } } } })
+  s.seats[0].tech = { engineer: 1 }
+  assert.deepEqual([perk(moved, s, 0, 'missile'), perk(moved, s, 0, 'repair'), strength(moved, s, 0, id('home'), id('plain'), false), moveReach(moved, s, 0)], [true, false, 2, 4])
+  const off = make({ tech: false })
+  assert.deepEqual(['joint', 'missile', 'entrench'].map(x => perk(off, { ...s, options: off.options, seats: s.seats.map(x => ({ ...x, tech: { signals: 4, artillery: 4, engineer: 3 } })) }, 0, x)), [false, false, false], '기술을 끄면 기능이 없다')
+})
+
+test('기술을 끈 게임에서 고지와 깊은 바다는 금지한 세력만 막힌다', () => {
+  const c = make({ tech: false }, { ...field, seas: field.seas.map(x => x.id === 'deep' ? { ...x, allow: ['carrier'] } : x) }), s = scene({ strait: [0, 2] }, { c })
+  const enter = (a, b) => entryError(c, s, 0, id(a), id(b))
+  assert.deepEqual([enter('home', 'hill'), enter('strait', 'deep')], [null, null])
+  s.seats[0].ban = ['signals', 'artillery']
+  s.seats[0].limit = { fleet: 3 }
+  assert.match(enter('home', 'hill'), /통신이나 화력/)
+  assert.match(enter('strait', 'deep'), /함대가 없습니다/)
+})
+
+test('합동 공격은 병력을 더하고 상대의 방어 배율을 없앤다', () => {
+  const land = { home: [0, 8], port: [0, 8], town: [1, 10] }, unit = (n, troops) => ({ at: id(n), troops }), both = [unit('home', 7), unit('port', 7)]
+  let s = skilled(land, { signals: 2, armor: 1 })
+  assert.match(jointPlan(ctx, skilled(land, { signals: 1 }), 0, id('town'), both).error, /아직/)
+  assert.deepEqual(joiners(ctx, s, 0, id('town')), [unit('port', 7), unit('home', 7)].sort((a, b) => [...ctx.map.near[id('town')].keys()].indexOf(a.at) - [...ctx.map.near[id('town')].keys()].indexOf(b.at)))
+  const seen = jointPlan(ctx, s, 0, id('town'), both), r = apply(ctx, s, 0, { type: 'joint', to: id('town'), from: both })
+  assert.deepEqual(seen, { def: 1, power: [1.25, 1], lost: [8, 10], win: true, stay: 6 })
+  assert.deepEqual(r.events[0], { type: 'battle', seat: 0, to: id('town'), ...seen, from: both })
+  assert.deepEqual(['home', 'port', 'town'].map(n => r.state.troops[id(n)]), [1, 1, 6])
+  assert.equal(movable(ctx, r.state, id('town')), 0, '들어간 부대는 더 움직이지 못한다')
+  s.bridges[0].up = false
+  assert.equal(jointPlan(ctx, s, 0, id('town'), both).power[0], 1.125, '끊긴 강을 건너는 부대는 보병뿐이라 평균이 낮아진다')
+  s.bridges[0].up = true
+  s.seats[1].capital = id('town')
+  assert.equal(jointPlan(ctx, s, 0, id('town'), both).power[1], ctx.rules.combat.capital, '수도 배율은 남는다')
+  s.seats[1].capital = id('base')
+  s.troops[id('town')] = 30
+  const lost = jointPlan(ctx, s, 0, id('town'), both), after = run(s, { type: 'joint', to: id('town'), from: both })
+  assert.deepEqual([lost.win, lost.lost, lost.stay, after.troops[id('town')], after.owner[id('town')]], [false, [14, 17], 0, 13, 1])
+  for (const from of [[both[0]], [both[0], both[0]], [both[0], unit('port', 8)], [both[0], unit('plain', 1)], null, [null, null]]) assert.ok(jointPlan(ctx, s, 0, id('town'), from).error)
+  s.tired[id('port')] = 8
+  assert.deepEqual(joiners(ctx, s, 0, id('town')).map(x => name(x.at)), ['home'], '이미 움직인 부대는 빠진다')
+})
+
+test('이동 뒤 진격은 내 땅 1칸 뒤에만 이어지고, 진격은 여전히 1칸이다', () => {
+  const land = { home: [0, 20], plain: [0, 1], valley: [NEUTRAL, 1], edge: [NEUTRAL, 1], port: [0, 1] }, path = ['home', 'plain', 'valley']
+  assert.match(plan(skilled(land, { signals: 2 }), path, 9).error, /옮긴 부대는/)
+  const s = skilled(land, { signals: 3 })
+  assert.deepEqual(plan(s, path, 9).steps.map(x => [x.own, x.stay]), [[true, 0], [false, 7]])
+  assert.match(plan(s, [...path, 'edge'], 9).error, /1칸만 진격/)
+  s.troops[id('port')] = 9
+  assert.match(plan(s, ['port', ...path], 5).error, /1칸만 옮긴 부대/)
+  s.cleared[id('edge')] = true
+  assert.equal(plan(s, [...path, 'edge'], 9).error, undefined, '공군이 비운 곳은 세지 않는다')
+})
+
+test('전자전은 방공망을 한 단계 낮추고, 이지스는 함대가 있는 바다와 해안을 한 단계 높인다', () => {
+  const land = { valley: [1, 9], bay: [1, 2], base: [1, 5] }, see = (mine, theirs, at = 'valley', kind = 'mid') => { const s = skilled(land, mine, theirs); s.seats[1].capital = id('valley'); return blockOf(ctx, s, 0, id(at), kind) }
+  assert.deepEqual([see({}, { airdef: 2 }), see({ signals: 4 }, { airdef: 2 }), see({ signals: 4 }, { airdef: 1 }, 'valley', 'low')], [0.5, 0, 0])
+  assert.deepEqual([see({}, { airdef: 2, fleet: 3 }), see({}, { airdef: 2, fleet: 3 }, 'bay'), see({}, { fleet: 3 }, 'valley', 'low'), see({}, { airdef: 4, fleet: 3 }, 'valley', 'stealth')], [0.75, 0.75, 0.5, 0.5])
+  assert.deepEqual([see({ signals: 4 }, { airdef: 2, fleet: 3 }), see({}, { airdef: 4 }, 'base', 'low')], [0.5, 0], '통제가 끊긴 곳은 지키지 않는다')
+  const s = skilled({ ...land, home: [0, 10], plain: [0, 1] }, { signals: 4, air: 4 }, { airdef: 1 })
+  s.seats[1].capital = id('valley')
+  s.seats[0].wings = [wing('home')]
+  assert.equal(bomb(s, 'low', 'home', 'valley').hits[0].lost, 6)
+})
+
+test('포격은 움직이지 않은 병력만큼 줄이고, 쏜 부대는 움직이지 못한다', () => {
+  const land = { home: [0, 21], town: [1, 9], plain: [NEUTRAL, 2], valley: [NEUTRAL, 3] }, shell = (s, from, to) => shellPlan(ctx, s, 0, id(from), id(to))
+  assert.match(shell(skilled(land, { artillery: 1 }), 'home', 'town').error, /아직/)
+  let s = skilled(land, { artillery: 2 })
+  assert.match(shell(s, 'home', 'valley').error, /1칸 안만/)
+  assert.deepEqual(shell(s, 'home', 'town'), { from: id('home'), hit: { at: id('town'), def: 1, lost: 6, left: 3 } })
+  s.tired[id('home')] = 11
+  assert.equal(shell(s, 'home', 'town').hit.lost, 3, '움직이지 않은 10명만 쏜다')
+  s.tired[id('home')] = 0
+  const r = apply(ctx, s, 0, { type: 'shell', from: id('home'), to: id('plain') })
+  assert.deepEqual(r.events, [{ type: 'shell', seat: 0, from: id('home'), to: id('plain'), hit: { at: id('plain'), def: NEUTRAL, lost: 2, left: 0 } }])
+  assert.deepEqual([movable(ctx, r.state, id('home')), r.state.cleared[id('plain')], r.state.owner[id('plain')]], [0, false, NEUTRAL])
+  assert.match(apply(ctx, r.state, 0, { type: 'shell', from: id('home'), to: id('town') }).error, /이미 움직인/)
+  assert.match(plan({ ...r.state, tired: s.tired }, ['home', 'plain', 'valley'], 9).error, /1칸만 진격/, '포격으로 비운 곳은 칸에 센다')
+  s = skilled({ ...land, port: [0, 4] }, { artillery: 3 })
+  assert.equal(shell(s, 'home', 'valley').hit.lost, 3, '다연장로켓은 2칸까지 닿는다')
+  assert.deepEqual(shellers(ctx, s, 0, id('town')).map(name), ['home', 'port'], '피해가 큰 것부터')
+  assert.equal(shell(s, 'port', 'town').hit.lost, 1, '적어도 1명')
+})
+
+test('함포는 움직이지 않은 함대가 맞닿은 해안만 친다', () => {
+  const land = { plain: [0, 2], bay: [0, 10], valley: [1, 8], isle: [NEUTRAL, 2], edge: [1, 3] }, shell = (s, to) => shellPlan(ctx, s, 0, id('bay'), id(to))
+  assert.match(shell(skilled(land, { fleet: 1, artillery: 3 }), 'valley').error, /함포/)
+  const s = skilled(land, { fleet: 2, artillery: 3 })
+  assert.equal(shell(s, 'valley').hit.lost, 3)
+  assert.match(shell(s, 'edge').error, /1칸 안만/, '다연장로켓이 있어도 함포는 1칸이다')
+  s.owner[id('strait')] = 1
+  s.troops[id('strait')] = 3
+  assert.match(shell(s, 'strait').error, /바다는 포격/)
+})
+
+test('미사일은 한 턴에 한 번, 고고도 방공망만큼 막히고 비행기와 상관없다', () => {
+  const land = { depot: [1, 9], edge: [0, 1], valley: [0, 1], plain: [0, 1] }, fire = (s, to = 'depot') => missilePlan(ctx, s, 0, id(to))
+  assert.match(fire(skilled(land, { artillery: 3 })).error, /아직/)
+  let s = skilled(land, { artillery: 4 }, { airdef: 3 })
+  assert.deepEqual(fire(s), { from: id('edge'), hit: { at: id('depot'), def: 1, lost: 3, left: 6 } })
+  s.seats[0].tech.signals = 4
+  assert.equal(fire(s).hit.lost, 5, '전자전은 미사일에도 듣는다')
+  const near = make({}, { ...field, rules: { fire: { missileRange: 1 } } })
+  assert.match(missilePlan(near, s, 0, id('depot')).error, /1칸 안만/)
+  Object.assign(s.seats[1], { wings: [wing('depot')] })
+  s.troops[id('depot')] = 5
+  const r = apply(ctx, s, 0, { type: 'missile', to: id('depot') })
+  assert.deepEqual([r.events[0].type, r.state.troops[id('depot')], r.state.cleared[id('depot')], r.state.seats[1].wings], ['missile', 0, false, [wing('depot')]])
+  assert.match(fire(r.state, 'base').error, /한 번만/)
+  assert.equal(nextTurn(r.state).seats[0].fired, false)
+})
+
+test('기계화 보병은 공군이 비운 곳에 절반만 남긴다', () => {
+  const walk = (tech, garrison) => {
+    const c = make({}, { ...field, rules: { march: { garrison } } }), s = skilled({ home: [0, 40], plain: [NEUTRAL, 0], valley: [NEUTRAL, 0], edge: [NEUTRAL, 0], far: [NEUTRAL, 1] }, tech)
+    for (const n of ['plain', 'valley', 'edge']) s.cleared[id(n)] = true
+    const path = ['home', 'plain', 'valley', 'edge', 'far'], { steps } = plan(s, path, 30, c), after = run(s, march(path, 30), 0, c)
+    assert.deepEqual(steps.map(x => x.stay), steps.map(x => after.troops[x.to]), '미리 본 그대로 남는다')
+    return steps.slice(0, 3).map(x => x.stay)
+  }
+  assert.deepEqual([walk({ armor: 1 }, 1), walk({ armor: 2 }, 1), walk({ armor: 2 }, 3), walk({}, 3)], [[1, 1, 1], [1, 0, 1], [2, 1, 2], [3, 3, 3]])
+})
+
+test('도하는 끊긴 강에서, 상륙함은 바다에서 기갑을 함께 보낸다', () => {
+  const s = skilled({ home: [0, 30], town: [1, 8], plain: [0, 9], ford: [1, 4], valley: [0, 30], bay: [0, 3], isle: [1, 8] }, { armor: 1 })
+  s.bridges[0].up = false
+  const power = path => plan(s, path, 5).steps.at(-1).power[0]
+  assert.deepEqual([power(['home', 'town']), power(['plain', 'ford']), power(['valley', 'bay', 'isle']), plan(s, ['bay', 'isle'], 2).steps[0].power[0]], [1, 1, 1, 1])
+  s.seats[0].tech = { armor: 3, fleet: 1 }
+  assert.deepEqual([power(['home', 'town']), power(['plain', 'ford']), power(['valley', 'bay', 'isle']), plan(s, ['bay', 'isle'], 2).steps[0].power[0]], [1.25, 1.25, 1.25, 1.25])
+})
+
+test('포위 섬멸은 내 땅에 둘러싸인 상대의 방어와 수도 배율을 없앤다', () => {
+  const s = skilled({ home: [0, 30], port: [0, 2], town: [1, 8] }, { armor: 3 }), hold = () => plan(s, ['home', 'town'], 9).steps[0].power[1]
+  s.seats[1].capital = id('town')
+  assert.equal(hold(), 1.5)
+  s.seats[0].tech.armor = 4
+  assert.equal(hold(), 1)
+  s.owner[id('port')] = NEUTRAL
+  assert.equal(hold(), 1.5, '한 곳이라도 비면 포위가 아니다')
+  Object.assign(s.owner, { [id('bay')]: 0, [id('isle')]: 1, [id('valley')]: 0, [id('plain')]: 0 })
+  s.troops[id('bay')] = s.troops[id('isle')] = 4
+  assert.equal(plan(s, ['bay', 'isle'], 3).steps[0].power[1], 1.2, '맞닿은 땅이 없는 섬은 포위되지 않는다')
+})
+
+test('깊은 바다로 함대를 옮기면 항모의 비행단이 따라가고, 갈 수 없으면 남는다', () => {
+  const map = { ...field, seas: [...field.seas, { id: 'ocean', name: 'ocean', at: [0, 0], allow: ['submarine', 'carrier'] }], links: [...field.links, ['deep', 'ocean']] }, c = make({}, map), at = n => c.map.index.get(n)
+  let s = scene({}, { c })
+  for (const [n, troops] of [['plain', 1], ['bay', 1], ['strait', 1], ['deep', 6]]) { s.owner[at(n)] = 0; s.troops[at(n)] = troops }
+  s.seats[0].tech = { signals: 1, air: 1, fleet: 4 }
+  s.seats[0].wings = [{ at: at('deep'), all: 4, ready: 0, alert: 4 }]
+  const go = (state, ...path) => apply(c, state, 0, { type: 'march', path: path.map(at), troops: 2 })
+  const r = go(s, 'deep', 'ocean')
+  assert.deepEqual(r.events.at(-1), { type: 'carrier', seat: 0, from: at('deep'), to: at('ocean') })
+  assert.deepEqual(r.state.seats[0].wings, [{ at: at('ocean'), all: 4, ready: 0, alert: 4 }], '이미 뜬 비행기는 다시 뜨지 못한다')
+  assert.equal(go(s, 'deep', 'strait').state.seats[0].wings[0].at, at('deep'), '얕은 바다로는 따라가지 않는다')
+  assert.equal(go(s, 'deep', 'cape').state.seats[0].wings[0].at, at('deep'), '땅에 내려도 남는다')
+  s.seats[0].wings.push({ at: at('ocean'), all: 4, ready: 4, alert: 4 })
+  Object.assign(s.owner, { [at('ocean')]: 0 })
+  s.troops[at('ocean')] = 1
+  assert.deepEqual(go(s, 'deep', 'ocean').state.seats[0].wings.map(w => w.at), [at('deep'), at('ocean')], '이미 비행단이 있으면 남는다')
+  s.seats[0].wings = []
+  s.owner[at('ocean')] = 1
+  s.troops[at('ocean')] = 9
+  s.seats[0].wings = [{ at: at('deep'), all: 4, ready: 4, alert: 4 }]
+  assert.equal(go(s, 'deep', 'ocean').state.seats[0].wings[0].at, at('deep'), '지면 따라가지 않는다')
+})
+
+test('갱도와 지하 지휘소는 마지막 1명을 폭격, 포격, 미사일에서 지킨다', () => {
+  const land = { hill: [1, 3], home: [0, 30] }, all = { air: 4, artillery: 4 }
+  const hit = (theirs, change = () => {}) => {
+    const s = skilled(land, all, theirs)
+    s.seats[0].wings = [wing('home')]
+    change(s)
+    return [bomb(s, 'low', 'home', 'hill').hits[0].left, shellPlan(ctx, s, 0, id('home'), id('hill')).hit.left, missilePlan(ctx, s, 0, id('hill')).hit.left]
+  }
+  const capital = s => { s.seats[1].capital = id('hill') }, standby = s => { s.seats[1].standby = id('hill') }
+  assert.deepEqual([hit({}), hit({ engineer: 3 }), hit({ network: 3 }), hit({ network: 3 }, capital), hit({ network: 3 }, standby), hit({ network: 2 }, capital)], [[0, 0, 0], [1, 1, 1], [0, 0, 0], [1, 1, 1], [1, 1, 1], [0, 0, 0]])
+  const s = skilled({ ...land, hill: [1, 1], plain: [1, 4], port: [1, 4] }, all, { engineer: 3 })
+  s.seats[0].wings = [wing('home')]
+  for (const error of [bomb(s, 'low', 'home', 'hill').error, shellPlan(ctx, s, 0, id('home'), id('hill')).error, missilePlan(ctx, s, 0, id('hill')).error]) assert.match(error, /갱도에 있는 마지막 1명은 (폭격으로|포격으로|미사일로) 없앨 수 없습니다/)
+  s.seats[0].tech.signals = 1
+  assert.equal(plan(s, ['home', 'hill'], 9).steps[0].win, true, '지상군은 들어갈 수 있다')
+})
+
+test('빠른 복구는 다리를 1턴 만에 잇는다', () => {
+  const link = ['town', 'home'].map(id), s = skilled({ town: [0, 3] }, { engineer: 1 })
+  s.bridges[0].up = false
+  assert.equal(nextTurn(run(s, { type: 'rebuild', link })).bridges[0].up, true)
+})
+
+test('방어 진지는 병력이 드나들지 않은 턴 뒤에 생기고, 드나들면 사라진다', () => {
+  let s = skilled({ home: [0, 10], port: [0, 5], plain: [0, 5], town: [1, 30] }, { engineer: 2 })
+  s.seats[1].capital = id('town')
+  assert.equal(nextTurn({ ...s, seats: s.seats.with(0, { ...s.seats[0], tech: { engineer: 1 } }) }).dug.some(Boolean), false)
+  s = run(s, march(['home', 'port'], 3))
+  s = run(s, { type: 'end' })
+  assert.deepEqual(['home', 'port', 'plain'].map(n => s.dug[id(n)]), [false, false, true])
+  s = run(deployAll(s), { type: 'end' })
+  s = run(s, { type: 'deploy', region: id('plain'), troops: s.seats[0].pool })
+  assert.equal(s.dug[id('plain')], true, '새로 배치한 병력은 드나든 것이 아니다')
+  s = run(s, { type: 'end' })
+  assert.deepEqual(['home', 'port', 'plain'].map(n => s.dug[id(n)]), [true, true, true])
+  const power = marchPlan(ctx, { ...s, phase: 'ops' }, 1, [id('town'), id('port')], 5).steps[0].power[1]
+  assert.equal(power, 1.5)
+  s = run(run(deployAll(s), march(['town', 'port'], 29)), { type: 'end' })
+  assert.equal(s.dug[id('port')], false, '주인이 바뀌면 사라진다')
+  s = run(deployAll(s), march(['plain', 'home'], 2))
+  assert.deepEqual(['plain', 'home'].map(n => s.dug[id(n)]), [false, false])
+})
+
+test('전방 충원은 배치를 미뤄 점령한 곳에 놓고, 그 병력은 그 턴에 움직이지 못하며 남으면 넘어간다', () => {
+  const start = tech => Object.assign(skilled({ home: [0, 20], plain: [NEUTRAL, 1], valley: [NEUTRAL, 1] }, tech), { phase: 'deploy' })
+  assert.match(apply(ctx, start({ logistics: 1 }), 0, { type: 'hold' }).error, /전방 충원/)
+  let s = start({ logistics: 2 })
+  s.seats[0].pool = 6
+  s = run(s, { type: 'hold' })
+  assert.deepEqual([s.phase, s.seats[0].pool], ['ops', 6])
+  s = run(run(s, march(['home', 'plain'], 5)), { type: 'deploy', region: id('plain'), troops: 4 })
+  assert.deepEqual([s.phase, s.troops[id('plain')], movable(ctx, s, id('plain')), s.seats[0].pool], ['ops', 7, 0, 2])
+  assert.ok(plan(s, ['plain', 'valley'], 1).error, '공군 없이 두 칸을 가지 못한다')
+  const { seats: [{ carry }] } = s, gain = income(ctx, s, 0).troops, next = run(deployAll(run(s, { type: 'end' })), { type: 'end' })
+  assert.equal(next.seats[0].pool, 2 + Math.floor(gain + carry + 1e-9))
+  const plainSeat = start({ logistics: 1 })
+  Object.assign(plainSeat, { phase: 'ops' }).seats[0].pool = 3
+  assert.ok(apply(ctx, plainSeat, 0, { type: 'deploy', region: id('home'), troops: 1 }).error)
+})
+
+test('항공유 비축은 비행기를 더 빨리 채우고 정해진 항공유를 늘린다', () => {
+  const s = flying({ town: [1, 20] }, [[1, 0], [1, 0]])
+  s.seats[0].wings = [wing('home', 0)]
+  const refill = tech => { Object.assign(s.seats[0].tech, tech); return wingAt(nextTurn(s), 0, id('home')).all }
+  assert.deepEqual([refill({ logistics: 2 }), refill({ logistics: 3 })], [2, 4])
+  s.seats[0].wings = [wing('home'), wing('port')]
+  s.seats[0].fuel = 0
+  assert.deepEqual([fuelOf(ctx, s, 0), sorties(ctx, s, 0), bomb(s).error], [2, 2, undefined])
+  s.seats[0].tech.logistics = 2
+  assert.match(bomb(s).error, /항공유가 없어/)
+  Object.assign(s.seats[1], { fuel: 0, capital: id('town'), wings: [wing('town')] })
+  Object.assign(s.seats[0], { fuel: null })
+  assert.equal(bomb(s).duel, null)
+  s.seats[1].tech.logistics = 3
+  assert.ok(bomb(s).duel, '비축이 있으면 요격도 한다')
+})
+
+test('공군을 끈 게임에서도 미사일과 포격을 쓰고, 샌드박스에서는 거듭 쓴다', () => {
+  const off = make({ air: false }), s = { ...skilled({ home: [0, 20], town: [1, 20] }, { artillery: 4 }), options: off.options }
+  assert.equal(missilePlan(off, s, 0, id('town')).hit.lost, 5)
+  for (const tech of ['air', 'airdef']) assert.match(researchError(off, s, 0, tech), /공군을 끄고/)
+  assert.doesNotMatch(researchError(off, s, 0, 'fleet') ?? '', /공군을 끄고/)
+  const c = make({ sandbox: 0 }), free = { ...s, options: c.options }
+  let now = free
+  for (const cmd of [{ type: 'missile', to: id('town') }, { type: 'missile', to: id('town') }, { type: 'shell', from: id('home'), to: id('town') }, { type: 'shell', from: id('home'), to: id('town') }]) now = run(now, cmd, 0, c)
+  assert.deepEqual([now.troops[id('town')], movable(c, now, id('home'))], [0, 19])
 })
 
 test('시나리오의 비행단은 처음부터 기지에 있고 바로 뜬다', () => {
@@ -507,7 +772,7 @@ test('다리는 끝에 움직이지 않은 부대가 있어야 다루고, 양쪽
 })
 
 test('샌드박스는 비행단 수, 연구 단계, 금지에 제한이 없다', () => {
-  const banned = { ...field, ban: ['armor', 'carrier'] }, c = make({ sandbox: 0 }, banned), at = n => c.map.index.get(n)
+  const banned = { ...field, ban: ['armor', 'fleet'] }, c = make({ sandbox: 0 }, banned), at = n => c.map.index.get(n)
   let s = scene({ bay: [0, 1], deep: [0, 1] }, { c })
   Object.assign(s, { turn: 0 })
   const go = cmd => { s = run(s, cmd, 0, c) }, bad = cmd => assert.ok(apply(c, s, 0, cmd).error, JSON.stringify(cmd))
@@ -525,7 +790,7 @@ test('샌드박스는 비행단 수, 연구 단계, 금지에 제한이 없다',
   go({ type: 'research', tech: 'network', level: 2 })
   go({ type: 'research', tech: 'network', level: 0 })
   assert.deepEqual(s.seats[0].tech, { armor: 2 })
-  for (const n of [-1, 4, 1.5, null]) bad({ type: 'research', tech: 'armor', level: n })
+  for (const n of [-1, 5, 1.5, null]) bad({ type: 'research', tech: 'armor', level: n })
   s = run(s, { type: 'end' }, 0, c)
   assert.match(researchError(c, s, 1, 'armor'), /연구할 수 없는/, '상대에게는 금지가 그대로다')
   s = run(s, { type: 'deploy', region: at('base'), troops: s.seats[1].pool }, 1, c)
@@ -550,7 +815,7 @@ test('샌드박스 자리는 충원, 움직임, 연구, 통제에 제한이 없�
   run({ type: 'demolish', link: [id('home'), id('town')] })
   run({ type: 'rebuild', link: [id('home'), id('town')] })
   assert.equal(s.bridges[0].up, true)
-  for (const tech of ['carrier', 'network', 'air']) run({ type: 'research', tech }) // 선행 기술과 고지가 없어도 된다
+  for (const tech of ['fleet', 'network', 'air']) run({ type: 'research', tech }) // 선행 기술과 고지가 없어도 된다
   assert.deepEqual([s.phase, s.seats[0].points >= 0, s.troops[id('base')]], ['ops', true, 1])
   for (const troops of [0, 1.5, 1000]) assert.match(apply(ctx, s, 0, { type: 'troops', region: id('home'), troops }).error, /999/)
   for (const region of [undefined, -1, 99, id('home')]) assert.ok(apply(ctx, s, 0, { type: 'take', region }).error)

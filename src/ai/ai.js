@@ -1,7 +1,7 @@
 // 컴퓨터 세력. 사람과 같은 상태(view)를 보고 같은 명령만 낸다. 난이도는 profiles의 숫자로만 조절한다.
 // 난이도 'idle'은 샌드박스에서 상대를 세워 둘 때 쓴다. 충원 병력만 수도에 놓고 턴을 마친다.
 import { distances } from '../core/map.js'
-import { NEUTRAL, bestStrike, bridgeError, canBase, commandMap, effect, entryError, has, holdings, kindsOf, level, marchPlan, marcher, movable, moveReach, researchError, sorties, strikePlan, strikeRange, strikers, techCost, wingAt } from '../core/game.js'
+import { NEUTRAL, bestStrike, bridgeError, canBase, commandMap, entryError, fuelOf, has, holdings, income, isUnbound, joiners, jointPlan, kindsOf, level, marchPlan, marcher, movable, missilePlan, moveReach, perk, researchError, shellPlan, sorties, strikePlan, strikeRange, strikers, techCost, wingAt } from '../core/game.js'
 
 export const profiles = {
   // guard: 수도 수비량(1이면 가장 큰 위협을 겨우 막는 병력). noise: 판단 흔들림. act: 한 턴에 움직이는 부대와 비행단의 비율.
@@ -57,8 +57,8 @@ function newCapital(w) {
 
 // ── 연구 ────────────────────────────────────────────────
 
-/** 같은 점수라면 어느 기술이 더 쓸모 있는지. 높은 단계는 비용이 커서 저절로 뒤로 밀린다. */
-const APPEAL = { armor: 4, signals: 1.5, air: 4, artillery: 1, network: 1, carrier: 0.8, airdef: 0.4 }
+/** 같은 점수라면 어느 기술이 더 쓸모 있는지 [1단계, 그다음 단계]. 높은 단계는 비용이 커서 저절로 뒤로 밀린다. */
+const APPEAL = { armor: [4, 2.5], signals: [1.5, 2.8], air: [4, 4], artillery: [1.5, 2.5], network: [1, 1], fleet: [0.6, 1], airdef: [0.4, 0.4], engineer: [1.2, 1.5], logistics: [1.5, 1.8] }
 
 /** 비용에 견주어 가장 쓸모 있는 다음 단계를 정하고, 점수가 모일 때까지 기다린다. */
 function research(w) {
@@ -66,7 +66,7 @@ function research(w) {
   const { ctx, view, seat, me } = w, tree = ctx.rules.tech
   const costs = Object.fromEntries(Object.keys(APPEAL).map(tech => [tech, techCost(ctx, view, seat, tech, w.mine)])), cost = tech => costs[tech]
   // 폭격할 수 있는 상대가 있으면 방공망이 급하다.
-  const bombed = view.seats.some((s, i) => i !== seat && s.alive && s.wings.length && s.fuel !== 0), appeal = tech => tech === 'airdef' && bombed ? 3 : APPEAL[tech]
+  const bombed = view.seats.some((s, i) => i !== seat && s.alive && s.wings.length && fuelOf(ctx, view, i) !== 0), appeal = tech => tech === 'airdef' && bombed ? 3 : APPEAL[tech][level(view, seat, tech) ? 1 : 0]
   // 가장 싼 단계도 연구할 수 없으면 더 볼 것이 없다.
   if (!Object.keys(APPEAL).some(tech => cost(tech) !== null && cost(tech) <= me.points)) return null
   // 고지에 막혀 있으면 고지를 여는 기술부터 연구한다.
@@ -198,14 +198,15 @@ function bestMarch(w, from, troops) {
     const lost = march.lost + step.lost[0], value = march.value + targetValue(w, to)
     return { path: [...march.path, to], troops, run: step.next, lost, value, score: value - lost * 0.15 + sway(w, to) }
   }
-  // 맞닿은 곳을 치거나, 내 함대가 있는 바다를 지나 상륙한다.
+  // 맞닿은 곳을 치거나, 내 함대가 있는 바다를 지나 상륙한다. 전선 바로 뒤의 부대는 1칸 옮긴 뒤 이어서 진격할 수도 있다.
+  const behind = perk(ctx, view, seat, 'follow') && !isFront(w, from)
   const starts = [], seen = new Set([from])
   let edge = [{ path: [from], run: { n: troops, heavy: true }, lost: 0, value: 0 }]
   for (let k = 0; k <= reach && edge.length; k++) {
     const next = []
     for (const now of edge) for (const to of neighbors(w, now.path.at(-1))) {
       if (isTarget(w, to)) starts.push(extend(now, to))
-      else if (node(w, to).sea && !seen.has(to)) {
+      else if ((node(w, to).sea || behind && !k) && !seen.has(to)) {
         const step = advance(now.run, now.path.at(-1), to)
         seen.add(to)
         if (!step.error) next.push({ ...now, path: [...now.path, to], run: step.next })
@@ -228,6 +229,8 @@ const isFront = (w, i) => neighbors(w, i).some(j => isTarget(w, j) && (isEnemy(w
 function deploy(w) {
   const { capital, pool } = w.me, lack = guardNeed(w) - w.view.troops[capital]
   if (lack > 0) return { type: 'deploy', region: capital, troops: Math.min(lack, pool) }
+  // 마지막 몫은 남겨 두었다가 이번 턴에 점령한 곳을 지킨다.
+  if (w.profile.plan && perk(w.ctx, w.view, w.seat, 'forward') && pool <= income(w.ctx, w.view, w.seat).troops / 3) return { type: 'hold' }
   const front = [...w.mine].filter(i => isFront(w, i)), score = (i, troops) => troops > 0 ? bestMarch(w, i, troops)?.score ?? 0 : 0
   const now = new Map(front.map(i => [i, Math.max(0, score(i, spare(w, i)))])), part = w.profile.plan ? Math.max(Math.ceil(pool / 3), Math.min(pool, 4)) : pool
   for (const troops of new Set([part, pool])) {
@@ -239,20 +242,53 @@ function deploy(w) {
 
 /** 공습하고, 치고, 다리와 임시 수도를 챙긴 다음 남은 부대를 전선으로 옮긴다. */
 function operate(w) {
-  const { profile } = w, strike = bombard(w)
+  const { profile } = w, strike = bombard(w) ?? launch(w) ?? barrage(w, true)
   if (strike) return strike
   const best = max([...w.mine].flatMap(i => {
     const troops = acts(w, i) ? spare(w, i) : 0, found = troops > 0 && bestMarch(w, i, troops)
     return found ? [found] : []
   }), x => x.score)
   const joint = profile.plan ? gang(w) : null, attack = joint && joint.score > (best?.score ?? 0) ? joint : best
-  if (attack && attack.score > 0) return { type: 'march', path: attack.path, troops: attack.troops }
-  return (profile.plan && (cutBridge(w) ?? prepareCapital(w) ?? repairBridge(w))) || regroup(w) || { type: 'end' }
+  if (attack && attack.score > 0) return attack.from ? { type: 'joint', to: attack.to, from: attack.from } : { type: 'march', path: attack.path, troops: attack.troops }
+  return barrage(w) ?? reinforce(w) ?? (profile.plan && (cutBridge(w) ?? prepareCapital(w) ?? repairBridge(w)) || null) ?? regroup(w) ?? { type: 'end' }
+}
+
+/** 미사일은 지상군이 바로 칠 수 있는 큰 적에게 쏜다. 그런 곳이 없으면 닿는 곳에서 가장 큰 적을 친다. */
+function launch(w) {
+  const { ctx, view, seat, held } = w
+  if (view.seats[seat].fired || !perk(ctx, view, seat, 'missile')) return null
+  const front = fronts(w), plans = view.owner.flatMap((_, to) => isEnemy(w, to) && !node(w, to).sea && view.troops[to] > 1 ? [{ to, ...missilePlan(ctx, view, seat, to, held) }] : [])
+  const best = max(plans.filter(x => !x.error), x => x.hit.lost * 2 + view.troops[x.to] * 0.1 + (front.has(x.to) ? 3 + targetValue(w, x.to) * 0.3 : 0))
+  return best ? { type: 'missile', to: best.to } : null
+}
+
+/**
+ * 포격. idle이면 진격에 쓰지 않을 부대(남겨 둘 병력만 있는 곳과 함대)만 먼저 쏘고, 아니면 진격하지 않은 부대가 모두 쏜다.
+ * 1명만 줄이는 포격은 그것으로 비울 때만 한다. 사람이 오래 기다리지 않게 하려는 것이다.
+ */
+function barrage(w, idle = false) {
+  const { ctx, view, seat, mine } = w
+  if (!['shell', 'rocket', 'broadside'].some(id => perk(ctx, view, seat, id))) return null
+  const plans = [...mine].filter(i => view.troops[i] > view.tired[i] && acts(w, i) && (!idle || node(w, i).sea || spare(w, i) <= 0)).flatMap(from => {
+    const near = neighbors(w, from), reach = perk(ctx, view, seat, 'rocket') && !node(w, from).sea ? new Set(near.flatMap(i => [i, ...neighbors(w, i)])) : near
+    return [...reach].filter(to => isEnemy(w, to) && view.troops[to]).map(to => ({ to, ...shellPlan(ctx, view, seat, from, to, mine) })).filter(x => !x.error && (x.hit.lost > 1 || !x.hit.left))
+  })
+  const best = max(plans, x => x.hit.lost + (x.hit.left ? 0 : 1) + targetValue(w, x.to) * 0.1)
+  return best ? { type: 'shell', from: best.from, to: best.to } : null
+}
+
+/** 미뤄 둔 충원 병력을 가장 위태로운 전선에 놓는다. 이번 턴에 점령한 곳도 된다. */
+function reinforce(w) {
+  const { me, view, mine } = w
+  if (!me.pool) return null
+  const land = [...mine].filter(i => !node(w, i).sea), region = max(land.filter(i => isFront(w, i)), i => threat(w, i) - view.troops[i] + (view.moved[i] ? 1 : 0)) ?? me.capital ?? land[0]
+  return region === undefined || region === null ? null : { type: 'deploy', region, troops: me.pool }
 }
 
 /** 한 부대로는 못 이기는 적을 맞닿은 여러 부대가 차례로 쳐서 이길 수 있으면 첫 공격을 돌려준다. 가장 센 부대가 마지막에 들어간다. */
 function gang(w) {
-  const { view } = w, options = []
+  const { ctx, view, seat, held } = w, options = []
+  if (perk(ctx, view, seat, 'joint')) return together(w)
   for (const [to, units] of fronts(w)) {
     let left = view.troops[to], lost = 0
     const [last, ...rest] = units, first = []
@@ -269,10 +305,26 @@ function gang(w) {
   return max(options, x => x.score) ?? null
 }
 
+/** 합동 공격. 센 부대부터 이길 만큼만 모은다. 한 부대로 이기는 곳도 함께 치면 덜 잃을 때가 있다. */
+function together(w) {
+  const { ctx, view, seat, held, mine } = w, options = []
+  for (const [to, units] of fronts(w)) {
+    if (units.length < 2 || !view.troops[to]) continue
+    const able = new Set(joiners(ctx, view, seat, to, mine).map(x => x.at)), list = units.filter(u => able.has(u.i)).map(u => ({ at: u.i, troops: u.n }))
+    for (let k = 2; k <= list.length; k++) {
+      const from = list.slice(0, k), { error, win, lost, stay } = jointPlan(ctx, view, seat, to, from, held)
+      if (error || !win || stay <= ctx.rules.march.garrison && k < list.length) continue
+      options.push({ to, from, score: targetValue(w, to) + sway(w, to) - lost[0] * 0.15 })
+      break
+    }
+  }
+  return max(options, x => x.score) ?? null
+}
+
 /** 수도가 위협받고 잃으면 흩어질 땅이 많으면, 적에게서 가장 먼 곳을 임시 수도로 정해 둔다. */
 function prepareCapital(w) {
   const { ctx, view, me, mine } = w
-  if (me.standby !== null || effect(ctx, view, w.seat, 'network', 'free', 0) || !threat(w, me.capital)) return null
+  if (me.standby !== null || isUnbound(ctx, view, w.seat) || !threat(w, me.capital)) return null
   if ([...mine].filter(i => !node(w, i).sea && ctx.map.dist[me.capital][i] > 1).length < 3) return null
   const enemies = view.owner.flatMap((_, i) => isEnemy(w, i) ? [i] : [])
   const region = max([...mine].filter(i => !node(w, i).sea && i !== me.capital), i => Math.min(...enemies.map(j => ctx.map.dist[i][j])))

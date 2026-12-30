@@ -47,11 +47,11 @@ test('규약을 어긴 맵은 이유와 함께 거절한다', () => {
     [m => { base(m).holds.home = 3 }, /다른 세력도/],
     [m => { home(m).capital = 'camp' }, /수도는 가진/],
     [m => { base(m).tech = ['air'] }, /"signals"가 먼저/],
-    [m => { base(m).tech = ['signals', 'air', 'carrier'] }, /금지된 기술 "carrier"/],
+    [m => { base(m).tech = ['signals', 'air', 'carrier'] }, /"fleet": 시작 단계\(4\)가 연구 한계\(3\)보다/],
     [m => { base(m).tech = { air: 1 } }, /"signals"가 먼저/],
-    [m => { base(m).tech = { signals: 1, air: 1, carrier: 1 } }, /금지된 기술 "carrier"/],
+    [m => { base(m).tech = { signals: 1, air: 1, carrier: 1 } }, /"fleet": 시작 단계\(4\)가 연구 한계\(3\)보다/],
     [m => { base(m).tech = { magic: 1 } }, /war 북: 모르는 기술 "magic"/],
-    ...[-1, 4, 1.5, '2', null].map(level => [m => { base(m).tech = { armor: level } }, /war 북: "armor"의 단계는 1~3/]),
+    ...[-1, 5, 1.5, '2', null].map(level => [m => { base(m).tech = { armor: level } }, /war 북: "armor"의 단계는 1~4/]),
     [m => { base(m).tech = 'armor' }, /war 북: tech는/],
     [m => { base(m).tech = [['armor', 2]] }, /war 북: tech는/],
     [m => { base(m).tech = { armor: 2 }; m.rules = { tech: { armor: { levels: [{ cost: 5 }] } } } }, /"armor"의 단계는 1~1/],
@@ -186,7 +186,7 @@ test('없앤 규칙이 남은 예전 맵은 그 값만 버리고 연다', () => 
     assert.deepEqual([errors, warnings.filter(w => w.includes('rules'))], [[], []])
   }
   const merged = mergeRules(rules, old)
-  assert.deepEqual([merged.ops, merged.combat, merged.tech.signals.levels, merged.tech.air.levels], [undefined, { ...rules.combat, defense: 1.3 }, [{ cost: 6 }, { cost: 10 }], [{ cost: 14, wings: 3 }]])
+  assert.deepEqual([merged.ops, merged.combat, merged.tech.signals.levels, merged.tech.air.levels], [undefined, { ...rules.combat, defense: 1.3 }, rules.tech.signals.levels.slice(0, 2).map(({ perks, name }, k) => ({ perks, name, cost: [6, 10][k] })), [{ cost: 14, wings: 3 }]])
   assert.deepEqual(merged.air, { ...rules.air, strike: 5 })
   assert.equal(old.tech.air.levels[0].support, 2, '맵은 그대로다')
   assert.throws(() => mergeRules(rules, { opz: 1 }), /opz: 바꿀 수 없는/)

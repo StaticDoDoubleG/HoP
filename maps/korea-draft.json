@@ -1,7 +1,7 @@
 {
   "format": "hop-map/2",
   "id": "korea-draft",
-  "rev": 11,
+  "rev": 12,
   "name": "한반도",
   "note": "regions, links, bridges는 tools/korea-map.py가 실제 자료로 만들고 나머지는 손으로 적는다. 가중치의 근거는 docs/KOREA_WEIGHTS.md.",
   "rules": {
@@ -217,7 +217,7 @@
     { "id": "jangjin", "name": "장진", "zone": "hamnam", "at": [25.5, 27.59], "highland": true },
     { "id": "jongphyong", "name": "정평", "zone": "hamnam", "at": [26.24, 35.17] },
     { "id": "kowon", "name": "고원", "zone": "hamnam", "at": [24.93, 37.69] },
-    { "id": "sinpho", "name": "신포", "zone": "hamnam", "at": [32.97, 31.29], "hub": ["carrier"] },
+    { "id": "sinpho", "name": "신포", "zone": "hamnam", "at": [32.97, 31.29], "hub": ["fleet"] },
     { "id": "kumya", "name": "금야", "zone": "hamnam", "at": [26.15, 37.27] },
     { "id": "pujon", "name": "부전", "zone": "hamnam", "at": [28.51, 26.5], "highland": true },
     { "id": "pukchong", "name": "북청", "zone": "hamnam", "at": [34.74, 29.54] },
@@ -231,7 +231,7 @@
     { "id": "yonggwang", "name": "영광", "zone": "hamnam", "at": [26.59, 31.56] },
     { "id": "busan", "name": "부산", "zone": "busan", "at": [39.32, 80.37] },
     { "id": "gwangju", "name": "광주", "zone": "gwangju", "at": [22.58, 80.43] },
-    { "id": "ulsan", "name": "울산", "zone": "ulsan", "at": [42.35, 75.95], "hub": ["carrier"] },
+    { "id": "ulsan", "name": "울산", "zone": "ulsan", "at": [42.35, 75.95], "hub": ["fleet"] },
     { "id": "incheon", "name": "인천", "zone": "incheon", "at": [21.13, 56.52] },
     { "id": "gwangju-gyeonggi", "name": "광주", "zone": "gyeonggi", "at": [25.93, 57.84] },
     { "id": "daejeon", "name": "대전", "zone": "daejeon", "at": [26.75, 68.45], "hub": ["signals", "airdef"] },
@@ -258,7 +258,7 @@
     { "id": "gwangyang", "name": "광양", "zone": "jeonnam", "at": [28.75, 81.63] },
     { "id": "goseong", "name": "고성", "zone": "gyeongnam", "at": [33.61, 81.81] },
     { "id": "sacheon", "name": "사천", "zone": "gyeongnam", "at": [32.34, 81.58], "hub": ["air"] },
-    { "id": "geoje", "name": "거제", "zone": "gyeongnam", "at": [36.65, 83.46], "hub": ["carrier"] },
+    { "id": "geoje", "name": "거제", "zone": "gyeongnam", "at": [36.65, 83.46], "hub": ["fleet"] },
     { "id": "changwon", "name": "창원", "zone": "gyeongnam", "at": [36.65, 79.52], "hub": ["armor", "artillery"] },
     { "id": "jinju", "name": "진주", "zone": "gyeongnam", "at": [32.2, 79.81] },
     { "id": "gurye", "name": "구례", "zone": "jeonnam", "at": [27.61, 79.63] },
@@ -604,7 +604,7 @@
       },
       "factions": [
         {
-          "name": "북한", "color": "red", "capital": "pyongyang", "standby": "kanggye", "tech": { "signals": 1, "artillery": 2, "armor": 1, "air": 1, "airdef": 1 }, "fuel": 0, "ban": ["carrier"],
+          "name": "북한", "color": "red", "capital": "pyongyang", "standby": "kanggye", "tech": { "signals": 1, "artillery": 4, "armor": 1, "air": 1, "airdef": 1, "fleet": 1, "network": 3, "engineer": 3, "logistics": 1 }, "limit": { "fleet": 2, "logistics": 2 }, "fuel": 0,
           "wings": ["sunchon", "pukchang", "hwangju"],
           "holds": {
             "pyongyang": 12, "changdo": 10, "cholwon": 10, "kimhwa": 10, "kosong": 10, "kumgang": 10, "phyonggang": 10, "jangphung": 10,
@@ -633,7 +633,7 @@
           }
         },
         {
-          "name": "남한", "color": "blue", "capital": "seoul-n", "standby": "daejeon", "tech": { "signals": 2, "artillery": 2, "armor": 2, "air": 4, "airdef": 3 },
+          "name": "남한", "color": "blue", "capital": "seoul-n", "standby": "daejeon", "tech": { "signals": 3, "artillery": 4, "armor": 3, "air": 4, "airdef": 3, "fleet": 3, "network": 2, "engineer": 2, "logistics": 2 },
           "wings": ["gwangju", "wonju", "suwon", "daegu", "yecheon", "cheongju", "gangneung", "chungju", "seosan"],
           "holds": {
             "seoul-n": 12, "yanggu": 10, "goseong-gangwon-s": 10, "cheorwon": 10, "yeoncheon": 10, "paju": 10, "gimpo": 10, "inje": 10,

@@ -1,6 +1,6 @@
 // 단독 모드 화면. 이 브라우저 안의 Host에게 명령을 보내고, 받은 상태만 그린다. 맵 고르기와 편집 화면으로 오가는 일도 맡는다.
 import { Host } from '../src/host/host.js'
-import { FORMAT, MAX_FILL, NEUTRAL, bestStrike, bridgeError, canBase, canFill, canTake, canWing, commandMap, createContext, createGame, effect, entryError, flightCap, income, isFree, kindsOf, level, marchPlan, movable, researchError, sorties, strikePlan, strikeRange, strikers, techCost, wingAt } from '../src/core/game.js'
+import { FORMAT, MAX_FILL, NEUTRAL, bestStrike, blockOf, bridgeError, canBase, canFill, canTake, canWing, commandMap, createContext, createGame, effect, entryError, flightCap, income, isFree, kindsOf, level, marchPlan, movable, researchError, sorties, strikePlan, strikeRange, strikers, techCost, wingAt } from '../src/core/game.js'
 import { COLORS, checkMap, pickScenario, sketchMap } from '../src/core/map.js'
 import { createEditor } from './editor.js'
 import { icon } from './icons.js'
@@ -176,6 +176,9 @@ function happen(e) {
     if (!ui.hurry) for (const { at } of e.hits) map.bump(at)
     const [hit] = e.hits
     tell(hit ? `${who} ${josa(place(e.to), '을', '를')} 폭격했습니다. ${damage(hit)}` : `${josa(title(e.duel.seat), '이', '가').replace(/^나가$/, '내가')} ${place(e.to)}에서 상대 편대를 모두 격추했습니다`, 450)
+  } else if (e.type === 'shell' || e.type === 'missile') {
+    if (!ui.hurry) map.bump(e.to)
+    tell(`${who} ${josa(place(e.to), '을', '를')} ${e.type === 'shell' ? '포격했습니다' : '미사일로 쳤습니다'}. ${damage(e.hit)}`, 350)
   } else if (e.type === 'capital-lost') tell(`${who} 수도를 잃었습니다. 남은 부대는 제자리만 지킵니다`, 1500)
   else if (e.type === 'relocated') tell(`${who} 임시 수도 ${josa(place(e.region), '으로', '로')} 옮겼습니다`, 1200)
   else if (e.type === 'capital') tell(`${who} ${josa(place(e.region), '을', '를')} 새 수도로 정했습니다`, 900)
@@ -251,7 +254,7 @@ const harm = ({ at, lost }) => `${node(at).sea ? '함대' : '지상'} 병력 ${l
 const damage = hit => `${harm(hit)}, ${hit.left ? `${hit.left}명 남음` : '남은 병력 없음'}`
 /** 폭격에 딸린 결과를 한 줄씩 적는다. 비행기의 손실은 병력의 피해와 섞지 않는다. */
 function raidRows({ kind, hit, duel, around }) {
-  const def = hit ? hit.def : NEUTRAL, block = def !== NEUTRAL && held()[def].has(hit.at) ? effect(ctx, view, def, 'airdef', 'block', {})[kind] ?? 0 : 0
+  const block = hit ? blockOf(ctx, view, me, hit.at, kind, held()) : 0
   return [
     ...duel && hit ? [['공중전', `우리 ${duel.lost}기, 상대 ${duel.killed}기 손실`]] : [],
     ...block ? [['상대 방공망', `피해 ${Math.round(block * 100)}% 감소`]] : [],
@@ -581,7 +584,7 @@ function drawAmount(max) {
 }
 
 /** 끈 기능에 딸린 기술은 보여 주지 않는다. */
-const techs = () => Object.entries(ctx.rules.tech).filter(([id]) => view.options.air || !['air', 'airdef', 'carrier'].includes(id))
+const techs = () => Object.entries(ctx.rules.tech).filter(([id]) => view.options.air || !['air', 'airdef'].includes(id))
 /** 점수를 빼고, 다음 단계를 연구하지 못하는 까닭 */
 const barred = id => researchError(ctx, { ...view, seats: view.seats.map(s => ({ ...s, points: Infinity })) }, me, id)
 /** 산업이 모자라 단계만큼 비행단을 둘 수 없으면 미리 알린다. */
@@ -612,7 +615,7 @@ function drawTechs() {
     const capped = now > 0 && why
     const text = shut || capped || (last ? holds(id, t, now, ctx.rules.air.kinds) : `${gains(id, t, now, now + 1, ctx.rules.air.kinds)}${id === 'air' ? wingLimit(next) : ''}${hubNote(id, next)}${why ? `. ${why}` : ''}`)
     const end = shut || capped ? icon('lock') : last ? icon('check') : why || s.points < cost ? `<i>${cost}점</i>` : `<button class="button tonal" data-tech="${id}" aria-label="${esc(t.name)} ${now + 1}단계 연구, ${cost}점">${cost}점</button>`
-    return `<li class="${shut ? 'shut' : now ? 'own' : ''}">${icon(id === 'air' ? 'wing' : id)}<span><b>${esc(t.name)}${shut ? '' : `<em>${now}/${t.levels.length}단계</em>`}</b><small>${esc(text)}</small></span>${end}</li>`
+    return `<li class="${shut ? 'shut' : now ? 'own' : ''}">${icon({ air: 'wing', fleet: 'carrier', engineer: 'build', logistics: 'move' }[id] ?? id)}<span><b>${esc(t.name)}${shut ? '' : `<em>${now}/${t.levels.length}단계</em>`}</b><small>${esc(text)}</small></span>${end}</li>`
   }).join('')
   $('techs').onclick = e => { const id = e.target.closest('[data-tech]')?.dataset.tech; if (id) send({ type: 'research', tech: id }) }
   show('techs', true)
