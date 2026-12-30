@@ -172,8 +172,8 @@ export function wingsAt(state, seat, i) {
 /** 비행단이 닿는 칸 수 */
 export const wingRange = (ctx, state, seat) => ctx.rules.air.range + effect(ctx, state, seat, 'air', 'range', 0)
 
-/** 한 전투를 함께 도울 수 있는 비행단 수 */
-export const wingSupport = (ctx, state, seat) => isFree(state, seat) ? Infinity : effect(ctx, state, seat, 'air', 'support', 0)
+/** 한 전투를 함께 도울 수 있는 비행단 수. 0으로 적은 단계에는 제한이 없다. */
+export const wingSupport = (ctx, state, seat) => isFree(state, seat) ? Infinity : effect(ctx, state, seat, 'air', 'support', 0) || Infinity
 
 /** 비행단을 둘 수 있는 곳: 통제하는 지역, 또는 항모를 띄울 수 있는 내 바다 */
 export function canBase(ctx, state, seat, i, held = commanded(ctx, state, seat)) {

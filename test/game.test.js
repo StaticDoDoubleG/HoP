@@ -282,6 +282,8 @@ test('비행단은 여럿을 한 번에 옮기고, 옮긴 만큼만 그 턴에 �
   // 1단계에서는 셋이 있어도 둘까지만 돕는다.
   const power = n => strength(ctx, { ...s, seats: s.seats.with(0, { ...s.seats[0], tech: { signals: 1, air: n } }) }, 0, id('home'), id('town'), true)
   assert.deepEqual([power(1), power(2)], [1.5, 1.75])
+  const levels = [{ cost: 1, wings: 0, support: 0 }], free = make({}, { ...field, rules: { tech: { air: { levels } } } })
+  assert.equal(strength(free, s, 0, id('home'), id('town'), true), 1.75, 'support가 0이면 셋 모두 돕는다')
 })
 
 test('기지를 빼앗기면 비행단은 대기로 돌아가고, 산업이 줄면 대기 중인 것부터 줄어든다', () => {

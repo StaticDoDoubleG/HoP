@@ -73,7 +73,7 @@ function research(w) {
 function air(w) {
   const { ctx, view, seat, me } = w, ready = me.wings.filter(x => x.ready).sort((a, b) => (b.at === null) - (a.at === null))
   if (!ready.length || view.opsLeft < opsPerTurn(ctx, view, seat)) return null
-  const { dist } = ctx.map, range = wingRange(ctx, view, seat), support = Math.max(1, wingSupport(ctx, view, seat))
+  const { dist } = ctx.map, range = wingRange(ctx, view, seat), support = wingSupport(ctx, view, seat)
   const enemies = view.owner.flatMap((_, i) => isEnemy(w, i) ? [i] : []), value = enemies.map(j => 1 + view.troops[j] * 0.2)
   const bases = [...w.mine].filter(i => canBase(ctx, view, seat, i, w.mine))
     .map(i => ({ i, near: enemies.flatMap((j, k) => dist[i][j] <= range ? [k] : []), extra: view.troops[i] * 0.05 - (neighbors(w, i).some(j => isEnemy(w, j)) ? 2 : 0) }))
