@@ -40,7 +40,7 @@ npm test
 npm run check-map -- korea-draft
 ```
 
-자동 대전은 맵, 판 수, 난이도 순서로 적습니다. `--no-tech`, `--no-air`, `--scenario`로 시작 설정을 바꿀 수 있습니다.
+자동 대전은 맵, 판 수, 난이도 순서로 적습니다. `--no-tech`, `--no-air`, `--scenario`, `--first=1`(먼저 움직일 자리, 0부터)로 시작 설정을 바꿀 수 있습니다.
 
 ```bash
 npm run sim -- korea-draft 50 hard,easy,normal,normal,easy

@@ -7,8 +7,12 @@ import { compileMap, distances, mergeRules } from './map.js'
 export const NEUTRAL = -1
 const sum = list => list.reduce((a, b) => a + b, 0)
 
-/** 시작 전에 플레이어가 고르는 설정. scenario에는 true(첫 번째 권장 시나리오), false, 시나리오 id를 쓴다. */
-export const defaultOptions = { tech: true, air: true, scenario: false }
+/**
+ * 시작 전에 플레이어가 고르는 설정. scenario에는 true(첫 번째 권장 시나리오), false, 시나리오 id를 쓴다.
+ * first에는 먼저 움직이는 자리 번호를 쓴다. 나머지는 그다음 번호부터 차례로 움직인다.
+ * sandbox에는 샌드박스로 하는 자리 번호를 쓴다. 그 자리에는 충원, 작전, 연구 점수, 통제의 제한이 없다.
+ */
+export const defaultOptions = { tech: true, air: true, scenario: false, first: 0, sandbox: null }
 
 export function createContext({ map, rules, options }) {
   const compiled = compileMap(map, rules), opt = { ...defaultOptions, ...options }
@@ -16,7 +20,7 @@ export function createContext({ map, rules, options }) {
     : compiled.scenarios.find(s => opt.scenario === true || s.id === opt.scenario)
   if (scenario === undefined) throw new Error('맵에 없는 시나리오입니다')
   return {
-    map: compiled, scenario, options: { tech: opt.tech, air: opt.air, scenario: scenario?.id ?? false },
+    map: compiled, scenario, options: { tech: opt.tech, air: opt.air, scenario: scenario?.id ?? false, first: opt.first, sandbox: opt.sandbox },
     rules: mergeRules(mergeRules(rules, map.rules), scenario?.rules)
   }
 }
@@ -25,10 +29,11 @@ export function createGame(ctx, { seats } = {}) {
   const { map, rules, scenario, options } = ctx
   const count = scenario ? scenario.factions.length : seats
   if (!Number.isInteger(count) || count < 2 || count > map.land.length || (scenario && seats !== undefined && seats !== count)) throw new Error('세력 수가 맞지 않습니다')
+  if (!Number.isInteger(options.first) || options.first < 0 || options.first >= count) throw new Error('먼저 움직일 세력이 없습니다')
   const at = id => map.index.get(id)
   const state = {
     format: 'hop-state/2', map: `${map.id}@${map.rev}`, rules: rules.id, options,
-    phase: 'pick', round: 1, turn: 0, opsLeft: 0, winner: null, reason: null,
+    phase: 'pick', round: 1, turn: options.first, opsLeft: 0, winner: null, reason: null,
     owner: map.nodes.map(() => NEUTRAL),
     troops: map.nodes.map(n => n.sea ? 0 : n.garrison ?? rules.start.neutralTroops),
     tired: map.nodes.map(() => 0),     // 이번 턴에 이미 움직인 병력
@@ -52,6 +57,9 @@ export function createGame(ctx, { seats } = {}) {
   return state
 }
 
+/** 샌드박스로 하는 자리인지 */
+export const isFree = (state, seat) => state.options.sandbox === seat
+
 // ── 기술과 자격 ─────────────────────────────────────────
 
 /** 기술을 연구했는지. 전투력 보너스를 매길 때 쓴다. 기술을 끈 게임에는 보너스도 없다. */
@@ -70,6 +78,7 @@ export function researchError(ctx, state, seat, tech) {
   if (!state.options.air && (tech === 'air' || tech === 'carrier')) return '공군을 끄고 시작한 게임입니다'
   if (s.ban.includes(tech)) return '이 세력은 연구할 수 없는 기술입니다'
   if (s.tech.includes(tech)) return '이미 연구한 기술입니다'
+  if (isFree(state, seat)) return null
   const need = t.needs.find(n => !s.tech.includes(n))
   if (need) return `${ctx.rules.tech[need].name} 기술을 먼저 연구해야 합니다`
   if (highlandsHeld(ctx, state, seat) < (t.holdHighland ?? 0)) return `고지를 ${t.holdHighland}곳 이상 확보해야 합니다`
@@ -91,7 +100,7 @@ export const holdings = (state, seat) => state.owner.flatMap((o, i) => o === sea
  */
 export function commanded(ctx, state, seat) {
   const mine = holdings(state, seat), { capital, standby } = state.seats[seat]
-  if (has(state, seat, 'network')) return new Set(mine)
+  if (has(state, seat, 'network') || isFree(state, seat)) return new Set(mine)
   if (capital === null) return new Set()
   const reach = [capital, standby].filter(i => i !== null).map(from => distances(ctx.map, from, i => state.owner[i] === seat && !state.loose[i]))
   return new Set(mine.filter(i => reach.some(dist => dist[i] < Infinity)))
@@ -133,6 +142,20 @@ export function canBase(ctx, state, seat, i, held = commanded(ctx, state, seat))
 /** 이번 턴에 움직인 병력을 뺀, 지금 출발할 수 있는 최대 병력 */
 export function movable({ rules }, state, i) {
   return Math.max(0, state.troops[i] - Math.max(rules.march.garrison, state.tired[i]))
+}
+
+/** 샌드박스에서 한곳에 둘 수 있는 병력 */
+export const MAX_FILL = 999
+
+/** 샌드박스에서 병력을 바꿀 수 있는 곳: 모든 지역과 함대가 있는 바다 */
+export function canFill(ctx, state, seat, i) {
+  return isFree(state, seat) && Number.isInteger(i) && !!ctx.map.nodes[i] && (!ctx.map.nodes[i].sea || state.owner[i] !== NEUTRAL)
+}
+
+/** 샌드박스에서 내 것으로 바꿀 수 있는 곳. 바다는 맵이 함대를 허용해야 한다. */
+export function canTake(ctx, state, seat, i) {
+  const n = Number.isInteger(i) && ctx.map.nodes[i]
+  return isFree(state, seat) && !!n && state.owner[i] !== seat && (!n.sea || (n.allow.length > 0 && !state.seats[seat].ban.includes('navy')))
 }
 
 // ── 진격과 전투 ─────────────────────────────────────────
@@ -242,13 +265,20 @@ function finish(state, winner, reason, events) {
   events.push({ type: 'over', winner, reason })
 }
 
+/** 샌드박스는 한 세력만 남을 때까지 이어진다. 샌드박스 자리가 탈락하면 보통 게임처럼 끝난다. */
+const endless = state => state.options.sandbox !== null && !!state.seats[state.options.sandbox]?.alive
+
 function checkVictory(ctx, state, events) {
   const alive = state.seats.flatMap((s, i) => s.alive ? [i] : [])
   if (alive.length === 1) return finish(state, alive[0], 'last', events)
+  if (endless(state)) return
   const goal = Math.ceil(ctx.map.land.length * ctx.rules.victory.share)
   const seat = alive.find(s => landOf(ctx, commanded(ctx, state, s)).length >= goal)
   if (seat !== undefined) finish(state, seat, 'share', events)
 }
+
+/** 몇 번째로 움직이는 자리인지. 첫 번째가 0이다. */
+const order = (state, seat) => (seat - state.options.first + state.seats.length) % state.seats.length
 
 function beginTurn(ctx, state, events) {
   const seat = state.turn, s = state.seats[seat]
@@ -267,11 +297,18 @@ function beginTurn(ctx, state, events) {
 /** 충원과 연구 점수를 받고 배치를 시작한다. */
 function muster(ctx, state, events) {
   const s = state.seats[state.turn], gain = income(ctx, state, state.turn)
-  s.pool = Math.floor(gain.troops + s.carry + 1e-9)
-  s.carry = Math.max(0, gain.troops + s.carry - s.pool)
+  const troops = gain.troops * (state.round === 1 ? ctx.rules.recruit.firstRound : 1) + s.carry
+  s.pool = Math.floor(troops + 1e-9)
+  s.carry = Math.max(0, troops - s.pool)
   s.points += gain.points
   refreshWings(ctx, state, state.turn)
-  state.phase = 'deploy'
+  // 샌드박스에서는 병력을 언제든 바꿀 수 있어 배치 단계가 없다.
+  if (isFree(state, state.turn)) {
+    Object.assign(s, { pool: 0, carry: 0 })
+    state.phase = 'ops'
+    return
+  }
+  state.phase = s.pool ? 'deploy' : 'ops'
   events.push({ type: 'muster', seat: state.turn, pool: s.pool, points: gain.points })
 }
 
@@ -287,9 +324,9 @@ function refreshWings(ctx, state, seat) {
 function endTurn(ctx, state, events) {
   do {
     state.turn = (state.turn + 1) % state.seats.length
-    if (state.turn === 0) state.round++
+    if (!order(state, state.turn)) state.round++
   } while (!state.seats[state.turn].alive)
-  if (state.round > ctx.rules.victory.maxRounds) {
+  if (state.round > ctx.rules.victory.maxRounds && !endless(state)) {
     state.round = ctx.rules.victory.maxRounds
     const alive = state.seats.flatMap((s, i) => s.alive ? [i] : [])
     const score = s => landOf(ctx, commanded(ctx, state, s)).length
@@ -299,6 +336,7 @@ function endTurn(ctx, state, events) {
 }
 
 function useOp(ctx, state, events) {
+  if (isFree(state, state.turn)) return
   if (!--state.opsLeft) endTurn(ctx, state, events)
 }
 
@@ -319,7 +357,7 @@ function capture(ctx, state, seat, b, events) {
     d.standby = null
     if (d.capital !== null) return events.push({ type: 'relocated', seat: def, region: d.capital })
     // 준비한 임시 수도가 없으면 남은 병력은 모두 잔류 세력이 된다. 지휘 통신망이 있으면 흩어지지 않는다.
-    if (!has(state, def, 'network')) for (const i of holdings(state, def)) state.loose[i] = true
+    if (!has(state, def, 'network') && !isFree(state, def)) for (const i of holdings(state, def)) state.loose[i] = true
     events.push({ type: 'capital-lost', seat: def })
   }
 }
@@ -338,10 +376,11 @@ const commands = {
     if (state.phase !== 'pick') return '지금은 시작할 곳을 고를 수 없습니다'
     if (!ctx.map.land.includes(region) || state.owner[region] !== NEUTRAL) return '고를 수 없는 지역입니다'
     state.owner[region] = seat
-    state.troops[region] = ctx.rules.start.capitalTroops + Math.round(ctx.rules.start.lateTroops * seat / (state.seats.length - 1))
+    state.troops[region] = ctx.rules.start.capitalTroops + Math.round(ctx.rules.start.lateTroops * order(state, seat) / (state.seats.length - 1))
     state.seats[seat].capital = region
     events.push({ type: 'pick', seat, region })
-    if (++state.turn === state.seats.length) { state.turn = 0; beginTurn(ctx, state, events) }
+    state.turn = (seat + 1) % state.seats.length
+    if (!order(state, state.turn)) beginTurn(ctx, state, events)
   },
   capital(ctx, state, seat, { region }, events) {
     if (state.phase !== 'capital') return '지금은 수도를 정할 수 없습니다'
@@ -367,7 +406,7 @@ const commands = {
     const error = researchError(ctx, state, seat, tech)
     if (error) return error
     const s = state.seats[seat]
-    s.points -= ctx.rules.tech[tech].cost
+    if (!isFree(state, seat)) s.points -= ctx.rules.tech[tech].cost
     s.tech.push(tech)
     if (tech === 'network') for (const i of holdings(state, seat)) state.loose[i] = false
     if (tech === 'air') refreshWings(ctx, state, seat)
@@ -379,7 +418,7 @@ const commands = {
     if (!w) return '없는 비행대입니다'
     if (w.moved) return '비행대는 한 턴에 한 번만 옮길 수 있습니다'
     if (!Number.isInteger(region) || !canBase(ctx, state, seat, region)) return '비행대를 둘 수 없는 곳입니다'
-    Object.assign(w, { at: region, moved: true })
+    Object.assign(w, { at: region, moved: !isFree(state, seat) })
     events.push({ type: 'air', seat, wing, region })
   },
   march(ctx, state, seat, { path, troops }, events) {
@@ -395,7 +434,7 @@ const commands = {
         state.troops[to] = win ? stay : state.troops[to] - lost[1]
         if (win) capture(ctx, state, seat, to, events)
       }
-      if (own || win) state.tired[to] += stay
+      if ((own || win) && !isFree(state, seat)) state.tired[to] += stay
     }
     checkVictory(ctx, state, events)
     if (state.phase !== 'over') useOp(ctx, state, events)
@@ -415,6 +454,10 @@ const commands = {
     if (error) return error
     if (bridge.up) return '끊기지 않은 다리입니다'
     if (bridge.by !== null) return '이미 복구 중인 다리입니다'
+    if (isFree(state, seat)) {
+      bridge.up = true
+      return void events.push({ type: 'bridge', bridge: id, up: true })
+    }
     Object.assign(bridge, { by: seat, left: ctx.rules.bridge.rebuildTurns })
     events.push({ type: 'rebuild', seat, bridge: id })
     useOp(ctx, state, events)
@@ -427,6 +470,22 @@ const commands = {
     s.standby = region
     events.push({ type: 'standby', seat, region })
     useOp(ctx, state, events)
+  },
+  // 아래 둘은 샌드박스에서만 쓴다.
+  troops(ctx, state, seat, { region, troops }, events) {
+    if (state.phase !== 'ops') return '지금은 병력을 바꿀 수 없습니다'
+    if (!canFill(ctx, state, seat, region)) return '병력을 바꿀 수 없는 곳입니다'
+    if (!Number.isInteger(troops) || troops < 1 || troops > MAX_FILL) return `병력은 1명부터 ${MAX_FILL}명까지 정할 수 있습니다`
+    state.troops[region] = troops
+    events.push({ type: 'troops', seat, region, troops })
+  },
+  take(ctx, state, seat, { region }, events) {
+    if (state.phase !== 'ops') return '지금은 땅을 바꿀 수 없습니다'
+    if (!canTake(ctx, state, seat, region)) return '내 땅으로 바꿀 수 없는 곳입니다'
+    events.push({ type: 'take', seat, region })
+    capture(ctx, state, seat, region, events)
+    state.troops[region] = Math.max(1, state.troops[region])
+    checkVictory(ctx, state, events)
   },
   end(ctx, state, seat, _, events) {
     if (state.phase !== 'ops') return '충원 병력을 먼저 배치해야 합니다'

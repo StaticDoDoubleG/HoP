@@ -11,8 +11,8 @@ import { next } from '../ai/rng.js'
 
 export class Host {
   /**
-   * seats: ['human', 'easy' | 'normal' | 'hard', ...]. 시나리오를 켜면 시나리오의 세력 수와 같아야 한다.
-   * options: { tech, air, scenario }. seed는 AI의 판단에만 쓰인다.
+   * seats: ['human', 'idle' | 'easy' | 'normal' | 'hard', ...]. 시나리오를 켜면 시나리오의 세력 수와 같아야 한다.
+   * options: { tech, air, scenario, first, sandbox }. seed는 AI의 판단에만 쓰인다.
    */
   constructor({ map, rules, seats, seed = 1, options, saved }) {
     this.ctx = createContext({ map, rules, options: saved ? saved.state.options : options })
@@ -20,6 +20,7 @@ export class Host {
     if (saved) {
       if (saved.state.map !== `${map.id}@${map.rev}` || saved.state.rules !== rules.id) throw new Error('맵이나 규칙이 바뀌어 이어할 수 없습니다')
       Object.assign(this, structuredClone(saved))
+      this.state.options = this.ctx.options // 전에 저장한 판에 없던 설정은 기본값으로 채운다
     } else {
       this.seats = [...seats]
       this.seq = 0

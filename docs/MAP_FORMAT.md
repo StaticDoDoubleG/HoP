@@ -150,6 +150,7 @@
 | `ops.max`, `ops.regionsPerOp` | 한 턴의 작전 횟수. 지역 `regionsPerOp`곳마다 하나씩 늘어 `max`에서 멈춘다 | 횟수를 늘린다 | 그대로 둔다 |
 | `start.capitalTroops`, `start.neutralTroops` | 처음 고른 수도의 병력, 중립 지역의 병력 | 수도는 늘리고 중립은 줄인다 | 그대로 둔다 |
 | `start.lateTroops` | 시작 위치를 마지막으로 고른 세력이 더 받는 병력. 그 사이 차례는 고르게 나눠 받는다 | 늘린다 | 줄인다 |
+| `recruit.firstRound` | 1라운드에 받는 충원의 비율. 0이면 충원 없이 처음 놓인 병력으로 작전부터 한다 | 처음부터 땅이 많은 시나리오에서는 0으로 둔다 | 그대로 둔다 |
 | `recruit.min` | 충원의 최솟값 | 늘린다 | 그대로 둔다 |
 | `recruit.perRegion`, `recruit.perGrain` | 지역 하나와 곡창 1등급이 주는 충원 | 줄인다 | 늘린다 |
 | `research.perIndustry` | 산업 1등급이 주는 연구 점수 | 줄인다 | 늘린다 |
@@ -180,7 +181,7 @@
 | 항목 | 필수 | 뜻 |
 |---|---|---|
 | `id`, `name` | ○ | 영문 id와 표시 이름 |
-| `factions` | ○ | 세력 목록. 2~6개이고 첫 번째 세력이 먼저 움직인다 |
+| `factions` | ○ | 세력 목록. 2~6개. 누가 먼저 움직일지는 플레이어가 시작할 때 고른다 |
 | `bridgesDown` | | 끊긴 채로 시작하는 다리 |
 | `rules` | | 이 시나리오에서만 바꾸는 규칙 |
 

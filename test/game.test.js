@@ -227,6 +227,47 @@ test('지휘 통신망은 고지를 가져야 연구하고, 연구하면 잔류 
   assert.equal(after.loose[id('cape')], false)
 })
 
+test('샌드박스 자리는 충원, 작전, 연구, 통제에 제한이 없다', () => {
+  const ctx = make({ sandbox: 0 }), id = n => ctx.map.index.get(n), run = cmd => { const r = apply(ctx, s, 0, cmd); assert.equal(r.error, undefined); s = r.state }
+  let s = createGame(ctx, { seats: 2 })
+  s = apply(ctx, s, 0, { type: 'pick', region: id('home') }).state
+  s = apply(ctx, s, 1, { type: 'pick', region: id('base') }).state
+  assert.equal(s.phase, 'ops')
+  const ops = s.opsLeft
+  run({ type: 'troops', region: id('home'), troops: 500 })
+  run({ type: 'troops', region: id('base'), troops: 1 })
+  run({ type: 'take', region: id('far') }) // 떨어진 곳도 바로 움직인다
+  run({ type: 'troops', region: id('far'), troops: 50 })
+  run({ type: 'march', path: [id('home'), id('plain')], troops: 400 })
+  run({ type: 'march', path: [id('plain'), id('valley')], troops: 300 }) // 방금 움직인 부대도 다시 움직인다
+  run({ type: 'demolish', link: [id('home'), id('town')] })
+  run({ type: 'rebuild', link: [id('home'), id('town')] })
+  assert.equal(s.bridges[0].up, true)
+  for (const tech of ['carrier', 'network', 'air']) run({ type: 'research', tech }) // 선행 기술과 고지가 없어도 된다
+  assert.deepEqual([s.opsLeft, s.seats[0].points >= 0, s.troops[id('base')]], [ops, true, 1])
+  for (const troops of [0, 1.5, 1000]) assert.match(apply(ctx, s, 0, { type: 'troops', region: id('home'), troops }).error, /999/)
+  for (const region of [undefined, -1, 99, id('home')]) assert.ok(apply(ctx, s, 0, { type: 'take', region }).error)
+  run({ type: 'take', region: id('base') })
+  assert.deepEqual([s.phase, s.winner, s.reason], ['over', 0, 'last'])
+})
+
+test('샌드박스는 땅을 많이 차지하거나 라운드가 다 되어도 이어지고, 다른 자리는 샌드박스 명령을 쓰지 못한다', () => {
+  const ctx = make({ sandbox: 0 }), id = n => ctx.map.index.get(n)
+  let s = createGame(ctx, { seats: 2 })
+  for (const [seat, n] of [[0, 'home'], [1, 'base']]) s = apply(ctx, s, seat, { type: 'pick', region: id(n) }).state
+  for (const i of ctx.map.land) if (s.owner[i] < 0) s = apply(ctx, s, 0, { type: 'take', region: i }).state
+  assert.equal(s.phase, 'ops')
+  s.round = ctx.rules.victory.maxRounds
+  s = apply(ctx, s, 0, { type: 'end' }).state
+  for (const cmd of [{ type: 'take', region: id('home') }, { type: 'troops', region: id('base'), troops: 9 }]) assert.ok(apply(ctx, s, 1, cmd).error)
+  s = apply(ctx, s, 1, { type: 'deploy', region: id('base'), troops: s.seats[1].pool }).state
+  for (const cmd of [{ type: 'take', region: id('home') }, { type: 'troops', region: id('base'), troops: 9 }]) assert.ok(apply(ctx, s, 1, cmd).error)
+  s = apply(ctx, s, 1, { type: 'end' }).state
+  assert.deepEqual([s.phase, s.turn, s.round > ctx.rules.victory.maxRounds], ['ops', 0, true])
+  const plain = make(), p = createGame(plain, { seats: 2 })
+  assert.equal(p.options.sandbox, null)
+})
+
 test('땅을 모두 잃어야 탈락한다', () => {
   const s = scene({ home: [0, 60], town: [1, 3], base: [NEUTRAL, 1] })
   s.seats[1].capital = id('town')
@@ -262,6 +303,33 @@ test('나중에 고른 세력일수록 병력을 더 가지고 시작한다', ()
   assert.deepEqual(starts(2, { capitalTroops: 8, lateTroops: 10 }), [8, 18])
   assert.deepEqual(starts(5, { capitalTroops: 8, lateTroops: 10 }), [8, 11, 13, 16, 18], '사이 차례는 고르게 나눈다')
   assert.deepEqual(starts(3, { capitalTroops: 8, lateTroops: 0 }), [8, 8, 8])
+})
+
+test('먼저 움직일 자리를 정하면 고르기, 턴, 라운드가 모두 그 자리부터 돈다', () => {
+  const c = make({ first: 2 }, { ...field, rules: { start: { capitalTroops: 8, lateTroops: 10 } } })
+  let s = createGame(c, { seats: 3 })
+  const order = []
+  for (const n of ['home', 'far', 'fort']) { order.push(s.turn); s = run(s, { type: 'pick', region: id(n) }, s.turn, c) }
+  assert.deepEqual([order, s.seats.map(x => s.troops[x.capital]), s.turn, s.phase], [[2, 0, 1], [13, 18, 8], 2, 'deploy'])
+  const seen = []
+  for (let k = 0; k < 4; k++) {
+    seen.push([s.turn, s.round])
+    s = run(s, { type: 'deploy', region: s.seats[s.turn].capital, troops: s.seats[s.turn].pool }, s.turn, c)
+    s = run(s, { type: 'end' }, s.turn, c)
+  }
+  assert.deepEqual(seen, [[2, 1], [0, 1], [1, 1], [2, 2]])
+  for (const first of [-1, 3, 1.5, null]) assert.throws(() => createGame(make({ first }), { seats: 3 }), /먼저 움직일/)
+})
+
+test('첫 라운드 충원을 0으로 정하면 처음 놓인 병력만으로 작전부터 시작한다', () => {
+  const c = make({}, { ...field, rules: { recruit: { firstRound: 0 } } })
+  let s = createGame(c, { seats: 2 })
+  for (const n of ['home', 'base']) s = run(s, { type: 'pick', region: id(n) }, s.turn, c)
+  for (const turn of [0, 1]) {
+    assert.deepEqual([s.turn, s.phase, s.seats[turn].pool], [turn, 'ops', 0])
+    s = run(s, { type: 'end' }, turn, c)
+  }
+  assert.deepEqual([s.round, s.phase, s.seats[0].pool > 0], [2, 'deploy', true])
 })
 
 test('한반도 시나리오는 두 세력이 모든 땅을 나눠 갖고, 떨어진 곳 없이 시작한다', () => {

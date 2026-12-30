@@ -175,8 +175,7 @@ input[type=range]:disabled { opacity: .38 }
   #seats .now::after { transform: none }
 
   #panel { position: fixed; inset: auto 0 0; max-height: calc(100dvh - 240px); padding: 0 16px calc(16px + env(safe-area-inset-bottom)); border-radius: var(--r-xl) var(--r-xl) 0 0; background: var(--surface-container); min-height: 196px; justify-content: space-between }
-  body[data-screen=setup] #panel { max-height: calc(100dvh - 200px) }
-  body[data-panel] #panel { max-height: calc(100dvh - 176px) }
+  body[data-screen=setup] #panel, body[data-panel] #panel { max-height: calc(100dvh - 176px) }
   /* 시트가 줄어드는 동안 아래가 비지 않게 한다. */
   #panel::after { content: ''; position: absolute; inset: 100% 0 auto; height: 60vh; background: inherit }
   #content { margin: 0 -16px; padding: 20px 16px 0 }

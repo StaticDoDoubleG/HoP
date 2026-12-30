@@ -1,4 +1,5 @@
 // 컴퓨터 세력. 사람과 같은 상태(view)를 보고 같은 명령만 낸다. 난이도는 profiles의 숫자로만 조절한다.
+// 난이도 'idle'은 샌드박스에서 상대를 세워 둘 때 쓴다. 충원 병력만 수도에 놓고 턴을 마친다.
 import { distances } from '../core/map.js'
 import { NEUTRAL, canBase, commandMap, entryError, has, holdings, marchPlan, marcher, movable, opsPerTurn, researchError } from '../core/game.js'
 
@@ -16,6 +17,7 @@ export function decide(ctx, view, seat, level, random) {
   // 상대가 하나만 남으면 그 수도로 병력을 모은다. 여럿이 겨룰 때 한쪽에 힘을 쏟으면 다른 세력이 이득을 본다.
   w.duel = view.seats.filter(s => s.alive).length === 2
   if (view.phase === 'pick') return pick(w)
+  if (level === 'idle' && view.phase !== 'capital') return view.phase === 'deploy' ? { type: 'deploy', region: w.me.capital, troops: w.me.pool } : { type: 'end' }
   if (view.phase === 'capital') return { type: 'capital', region: newCapital(w) }
   return research(w) ?? air(w) ?? (view.phase === 'deploy' ? deploy(w) : operate(w))
 }

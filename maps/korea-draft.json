@@ -600,7 +600,7 @@
       "note": "38선은 시군 경계에 맞췄습니다. 병력과 기술은 게임에 맞춘 값이며 실제 전력이 아닙니다.",
       "rules": {
         "victory": { "share": 0.7, "maxRounds": 30 },
-        "recruit": { "min": 3, "perRegion": 0.05, "perGrain": 0.06 },
+        "recruit": { "firstRound": 0, "min": 3, "perRegion": 0.05, "perGrain": 0.06 },
         "research": { "perIndustry": 0.008 },
         "ops": { "max": 4 },
         "march": { "reach": 3, "garrison": 3 }

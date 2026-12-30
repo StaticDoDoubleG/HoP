@@ -55,6 +55,20 @@ test('한반도 시나리오는 아무것도 하지 않아도 여덟 라운드�
   assert.equal(host.state.round, 8)
 })
 
+test('샌드박스에서 상대를 멈추면 제자리만 지키고, 저장했다 이어도 샌드박스다', () => {
+  let host = new Host({ map, rules, seats: ['human', 'idle', 'idle'], options: { sandbox: 0 } })
+  const send = cmd => host.receive(0, { t: 'cmd', seq: host.seq, cmd }), rest = () => { while (host.tick()); }
+  host.join(0, () => {})
+  send({ type: 'pick', region: map.regions.findIndex(r => r.id === 'jeonju') })
+  rest()
+  const owner = [...host.state.owner]
+  for (let k = 0; k < 5; k++) { send({ type: 'end' }); rest() }
+  assert.deepEqual([host.state.owner, host.state.round], [owner, 6])
+  host = new Host({ map, rules, saved: host.save() })
+  send({ type: 'take', region: host.state.seats[1].capital })
+  assert.equal(host.state.seats[1].alive, false)
+})
+
 test('저장한 뒤 이어도 결과가 같다', () => {
   const host = new Host({ map, rules, seats: ['normal', 'hard', 'easy'], seed: 9, options: { air: false } })
   for (let k = 0; k < 40; k++) host.tick()
