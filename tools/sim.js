@@ -1,14 +1,20 @@
 // AI끼리 여러 판을 돌려 규칙 숫자를 점검한다.
-// 사용법: npm run sim -- [맵 | 격자 12x10] [판 수] [난이도,난이도,...] [--no-tech] [--no-air] [--scenario] [--first=먼저 움직일 자리] [--from=첫 판 번호]
+// 사용법: npm run sim -- [맵 | 격자 12x10] [판 수] [난이도,난이도,...] [--no-tech] [--no-air] [--scenario | --scenario=아이디] [--first=먼저 움직일 자리] [--from=첫 판 번호]
 // 판 번호가 같으면 결과도 같다. 많이 돌릴 때는 --from으로 나눠 동시에 돌린다.
+import { pickScenario } from '../src/core/map.js'
 import { Host } from '../src/host/host.js'
 import { gridMap, loadMap, loadRules } from './load.js'
 
 const flags = process.argv.slice(2).filter(a => a.startsWith('--'))
 const [name = 'korea-draft', games = '200', levels] = process.argv.slice(2).filter(a => !a.startsWith('--'))
 const size = name.match(/^(\d+)x(\d+)$/), map = size ? gridMap(+size[1], +size[2]) : loadMap(name)
-const options = { tech: !flags.includes('--no-tech'), air: !flags.includes('--no-air'), scenario: flags.includes('--scenario'), first: Number(flags.find(f => f.startsWith('--first='))?.slice(8) ?? 0) }
-const seats = levels?.split(',') ?? Array(options.scenario ? map.scenarios[0].factions.length : 5).fill('normal')
+const options = { tech: !flags.includes('--no-tech'), air: !flags.includes('--no-air'), scenario: flags.find(f => f.startsWith('--scenario='))?.slice(11) ?? flags.includes('--scenario'), first: Number(flags.find(f => f.startsWith('--first='))?.slice(8) ?? 0) }
+const story = options.scenario && pickScenario(map, options.scenario)
+if (typeof options.scenario === 'string' && story?.id !== options.scenario) {
+  console.error(`맵에 없는 시나리오입니다: ${options.scenario}. 고를 수 있는 것: ${(map.scenarios ?? []).map(s => s.id).join(', ') || '없음'}`)
+  process.exit(1)
+}
+const seats = levels?.split(',') ?? Array(story ? story.factions.length : 5).fill('normal')
 const rules = loadRules(), started = Date.now(), from = Number(flags.find(f => f.startsWith('--from='))?.slice(7) ?? 1)
 const wins = seats.map(() => 0), byLevel = {}, reasons = {}, rounds = [], first = {}, count = {}
 let turns = 0

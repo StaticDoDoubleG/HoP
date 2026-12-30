@@ -43,6 +43,59 @@ test('AI는 한 부대로 모자라면 여러 부대로 차례로 쳐서 수도�
   assert.equal(state.owner[id('base')], 0)
 })
 
+/** 0번은 home, 1번은 강 건너 town에 있고 두 곳을 잇는 길은 다리뿐이다(roads를 주면 그 길도 있다). 1번에게는 기갑이 있다. */
+function river(home, town, { roads = [], tech = [] } = {}) {
+  const ctx = make({}, { ...field, links: [...field.links.filter(([a, b]) => !(a === 'port' && b === 'town')), ...roads] }), id = name => ctx.map.index.get(name)
+  const state = createGame(ctx, { seats: 2 })
+  Object.assign(state, { phase: 'ops', opsLeft: 3 })
+  for (const [n, seat, troops] of [['home', 0, home], ['port', 0, 1], ['hill', 0, 1], ['plain', 0, 1], ['valley', 0, 1], ['town', 1, town]]) { state.owner[id(n)] = seat; state.troops[id(n)] = troops }
+  Object.assign(state.seats[0], { capital: id('home'), tech })
+  Object.assign(state.seats[1], { capital: id('town'), tech: ['armor'] })
+  return { ctx, state }
+}
+/** 0번이 AI로 rounds턴을 두고 1번은 제자리를 지킬 때 0번이 다리에 내린 명령 */
+function bridgeOrders({ ctx, state }, level, rounds = 1) {
+  const orders = []
+  for (let k = 0; k < rounds; k++) {
+    for (const seat of [0, 1]) while (state.turn === seat && state.phase !== 'over') {
+      const cmd = decide(ctx, state, seat, seat ? 'idle' : level, () => 0.5)
+      if (['demolish', 'rebuild'].includes(cmd.type)) orders.push(cmd.type)
+      const result = apply(ctx, state, seat, cmd)
+      assert.equal(result.error, undefined)
+      state = result.state
+    }
+  }
+  return orders
+}
+
+test('AI는 강 건너의 더 큰 기갑 부대에 밀리면 다리를 끊고, 스스로 도로 잇지 않는다', () => {
+  for (const level of ['normal', 'hard']) for (const tech of [[], ['armor']]) {
+    assert.deepEqual(bridgeOrders(river(8, 30, { tech }), level, 5), ['demolish'], `${level}, 기술 ${tech}`)
+  }
+  assert.deepEqual(bridgeOrders(river(8, 30), 'easy', 5), [], '쉬움은 다리까지 챙기지 않는다')
+})
+
+test('AI는 밀리지 않거나 끊어도 소용없는 다리는 끊지 않는다', () => {
+  for (const tech of [[], ['armor']]) {
+    assert.deepEqual(bridgeOrders(river(30, 8, { tech }), 'normal'), [], '이쪽이 더 크면 건너갈 다리다')
+    assert.deepEqual(bridgeOrders(river(8, 30, { tech, roads: [['port', 'town']] }), 'normal'), [], '기갑이 돌아올 길이 있다')
+  }
+  const infantry = river(8, 30)
+  infantry.state.seats[1].tech = []
+  assert.deepEqual(bridgeOrders(infantry, 'normal'), [], '보병은 다리가 없어도 건넌다')
+})
+
+test('AI끼리 한반도 시나리오를 두면 다리를 끊고, 라운드 제한으로만 끝나지 않는다', () => {
+  let cut = 0
+  const reasons = Array.from({ length: 6 }, (_, k) => {
+    const host = new Host({ map, rules, seats: ['normal', 'normal'], seed: k + 1, options: { scenario: true, first: k % 2 } })
+    host.join(0, ({ events = [] }) => { cut += events.filter(e => e.type === 'bridge' && !e.up).length })
+    return finish(host).reason
+  })
+  assert.ok(reasons.filter(r => r !== 'rounds').length >= 2, reasons.join(' '))
+  assert.ok(cut >= 3, `여섯 판에서 ${cut}번 끊었다`)
+})
+
 test('한반도 시나리오는 아무것도 하지 않아도 여덟 라운드는 이어진다', () => {
   const host = new Host({ map, rules, seats: ['normal', 'human'], options: { scenario: true } }), send = cmd => host.receive(1, { t: 'cmd', seq: host.seq, cmd })
   host.join(1, () => {})

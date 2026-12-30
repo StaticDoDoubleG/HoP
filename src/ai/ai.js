@@ -144,14 +144,17 @@ function bestMarch(w, from, troops) {
 
 const isFront = (w, i) => neighbors(w, i).some(j => isTarget(w, j) && (isEnemy(w, j) || !entryError(w.ctx, w.view, w.seat, i, j)))
 
-/** 병력을 더해 진격의 값이 가장 많이 오르는 전선에 놓는다. 먼저 작전 수로 나눈 만큼 놓아 보고, 그걸로 모자라면 한곳에 모은다. */
+/**
+ * 병력을 더해 진격의 값이 가장 많이 오르는 전선에 놓는다. 먼저 작전 수로 나눈 만큼 놓아 보고, 그걸로 모자라면 한곳에 모은다.
+ * 둘이 겨루면서 전선이 충원보다 길면, 나눈 병력으로는 뚫지 못하므로 처음부터 모은다.
+ */
 function deploy(w) {
   const { capital, pool } = w.me, lack = guardNeed(w) - w.view.troops[capital]
   const blow = w.profile.plan && w.duel && siege(w, pool)
   if (blow) return { type: 'deploy', region: blow.near, troops: pool }
   if (lack > 0) return { type: 'deploy', region: capital, troops: Math.min(lack, pool) }
   const front = [...w.mine].filter(i => isFront(w, i)), score = (i, troops) => troops > 0 ? bestMarch(w, i, troops)?.score ?? 0 : 0
-  const now = new Map(front.map(i => [i, Math.max(0, score(i, spare(w, i)))])), part = w.profile.plan ? Math.ceil(pool / w.view.opsLeft) : pool
+  const now = new Map(front.map(i => [i, Math.max(0, score(i, spare(w, i)))])), part = w.profile.plan && !(w.duel && front.length > pool) ? Math.ceil(pool / w.view.opsLeft) : pool
   for (const troops of new Set([part, pool])) {
     const best = max(front.map(i => ({ i, gain: score(i, spare(w, i) + troops) - now.get(i) })).filter(x => x.gain > 0), x => x.gain)
     if (best) return { type: 'deploy', region: best.i, troops }
@@ -160,14 +163,17 @@ function deploy(w) {
 }
 
 function operate(w) {
-  const { mine, profile } = w, all = opsPerTurn(w.ctx)
-  if (all - w.view.opsLeft >= Math.round(all * profile.ops)) return { type: 'end' }
-  const first = profile.plan && ((w.duel && siege(w)?.march) || cutBridge(w))
+  const { mine, profile } = w, all = opsPerTurn(w.ctx), left = Math.round(all * profile.ops) - (all - w.view.opsLeft)
+  if (left <= 0) return { type: 'end' }
+  const first = profile.plan && w.duel && siege(w)?.march
   if (first) return first
   const best = max([...mine].flatMap(i => {
     const troops = spare(w, i), found = troops > 0 && bestMarch(w, i, troops)
     return found ? [found] : []
   }), x => x.score)
+  // 진격이 먼저다. 다리는 그 턴의 마지막 작전이거나 칠 곳이 없을 때 끊고, 지금 건너려는 다리는 두어야 한다.
+  const path = best?.score > 0 ? best.path : [], cut = profile.plan && (left === 1 || !path.length) && cutBridge(w, path)
+  if (cut) return cut
   if (best && best.score > 0) return { type: 'march', path: best.path, troops: best.troops }
   return (profile.plan && (prepareCapital(w) ?? repairBridge(w))) || regroup(w) || { type: 'end' }
 }
@@ -210,28 +216,55 @@ function prepareCapital(w) {
   return region === undefined ? null : { type: 'standby', region }
 }
 
+// ── 다리 ────────────────────────────────────────────────
+
 function bridgesOf(w, up) {
   return w.ctx.map.bridges.flatMap((b, i) => {
     const s = w.view.bridges[i]
-    return s.up === up && s.by === null && b.ends.some(e => w.mine.has(e)) ? [b.ends] : []
+    return s.up === up && s.by === null && b.ends.some(e => w.mine.has(e)) ? [i] : []
   })
 }
 
-/** 기갑을 가진 더 큰 적이 다리 건너에 있고 내게 기갑이 없으면 다리를 끊는다. */
-function cutBridge(w) {
-  const { view, seat } = w
-  if (has(view, seat, 'armor')) return null
-  const link = bridgesOf(w, true).find(ends => {
-    const mine = ends.find(e => w.mine.has(e)), other = ends.find(e => e !== mine)
-    return isEnemy(w, other) && has(view, view.owner[other], 'armor') && view.troops[other] > view.troops[mine]
-  })
-  return link ? { type: 'demolish', link } : null
+/** 기갑이 from에서 한 번에 갈 수 있는 곳. bridge는 없는 셈 친다. */
+function tankReach(w, from, bridge) {
+  const { nodes, near } = w.ctx.map, seen = new Set([from]), seat = w.view.owner[from]
+  let edge = [from]
+  for (let k = 0; k < w.ctx.rules.march.reach; k++) edge = edge.flatMap(a => [...near[a]].flatMap(([b, link]) => {
+    if (seen.has(b) || link.type === 'river' && (link.bridge < 0 || link.bridge === bridge || !w.view.bridges[link.bridge].up)) return []
+    if (nodes[b].sea && w.view.owner[b] !== seat || entryError(w.ctx, w.view, seat, a, b)) return []
+    seen.add(b)
+    return [b]
+  }))
+  return seen
 }
 
+/**
+ * 다리 건너의 기갑에 밀리는 정도. 0이면 밀리지 않는다.
+ * 건너편에 이쪽보다 큰 기갑 부대가 있고, 그 부대가 이쪽에 닿는 길이 이 다리뿐일 때 끊을 값이 있다.
+ */
+function pressure(w, bridge) {
+  const { ctx, view } = w, { ends } = ctx.map.bridges[bridge]
+  const here = ends.find(e => w.mine.has(e)), there = ends.find(e => e !== here), enemy = view.owner[there]
+  if (here === undefined || !isEnemy(w, there) || !has(view, enemy, 'armor') || entryError(ctx, view, enemy, there, here)) return 0
+  const mass = w.held[enemy], lines = distances(ctx.map, there, i => mass.has(i))
+  const force = max([...mass].filter(i => lines[i] < ctx.rules.march.reach), i => view.troops[i])
+  if (force === undefined) return 0
+  const size = view.troops[force], own = Math.max(...[here, ...neighbors(w, here).filter(j => w.mine.has(j))].map(i => view.troops[i]))
+  if (size <= own || tankReach(w, force, bridge).has(here)) return 0
+  return worth(node(w, here)) + 8 / (1 + ctx.map.dist[w.me.capital][here]) + (size - own) * 0.1
+}
+
+function cutBridge(w, path) {
+  const crossed = i => w.ctx.map.bridges[i].ends.every(e => path.includes(e))
+  const best = max(bridgesOf(w, true).filter(i => !crossed(i)).map(i => ({ i, risk: pressure(w, i) })).filter(x => x.risk > 0), x => x.risk)
+  return best ? { type: 'demolish', link: w.ctx.map.bridges[best.i].ends } : null
+}
+
+/** 할 일이 없을 때 기갑이 건널 다리를 복구한다. 건너편이 적이면 곧 다시 끊기므로, 보병으로 건너편을 차지한 다음에 잇는다. */
 function repairBridge(w) {
   if (!has(w.view, w.seat, 'armor')) return null
-  const link = bridgesOf(w, false)[0]
-  return link ? { type: 'rebuild', link } : null
+  const { bridges } = w.ctx.map, link = bridgesOf(w, false).find(i => !bridges[i].ends.some(e => isEnemy(w, e)))
+  return link === undefined ? null : { type: 'rebuild', link: bridges[link].ends }
 }
 
 /** 공격할 곳이 없으면 후방의 큰 부대를 전선 쪽으로 옮긴다. */
