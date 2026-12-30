@@ -17,51 +17,72 @@ export const COLORS = ['blue', 'red', 'yellow', 'green', 'purple', 'teal']
 const KEYS = {
   map: ['format', 'id', 'rev', 'name', 'rules', 'zones', 'seas', 'regions', 'links', 'bridges', 'scenarios', 'ban', 'shape'],
   zones: ['id', 'name', 'grain', 'industry'],
-  regions: ['id', 'name', 'zone', 'at', 'grain', 'industry', 'highland', 'garrison'],
+  regions: ['id', 'name', 'zone', 'at', 'grain', 'industry', 'highland', 'garrison', 'hub'],
   seas: ['id', 'name', 'at', 'allow'],
   bridges: ['name', 'between'],
   scenarios: ['id', 'name', 'rules', 'bridgesDown', 'factions'],
-  factions: ['name', 'color', 'capital', 'standby', 'tech', 'points', 'ban', 'holds', 'wings']
+  factions: ['name', 'color', 'capital', 'standby', 'tech', 'points', 'ban', 'holds', 'wings', 'fuel']
 }
 
-/** 0 이상이라는 조건만으로는 모자란 규칙. 여기 없는 값은 0 이상이면 된다. */
+/** 0 이상이라는 조건만으로는 모자란 규칙. 여기 없는 값은 0 이상이면 된다. 기본 규칙에 없는 항목은 보지 않는다. */
 const LIMITS = [
-  [x => Number.isInteger(x) && x >= 1, '1 이상의 정수로 적어야 합니다', ['victory.maxRounds', 'start.capitalTroops', 'march.reach', 'march.garrison', 'bridge.rebuildTurns']],
-  [x => Number.isInteger(x), '0 이상의 정수로 적어야 합니다', ['start.neutralTroops', 'start.lateTroops', 'air.maxWings']],
+  [x => Number.isInteger(x) && x >= 1, '1 이상의 정수로 적어야 합니다', ['victory.maxRounds', 'start.capitalTroops', 'march.reach', 'march.garrison', 'bridge.rebuildTurns', 'air.size']],
+  [x => Number.isInteger(x), '0 이상의 정수로 적어야 합니다', ['start.neutralTroops', 'start.lateTroops', 'air.maxWings', 'air.refill']],
   [x => x >= 1, '1 이상으로 적어야 합니다', ['recruit.min']],
   [x => x > 0, '0보다 크게 적어야 합니다', ['air.industryPerWing', 'air.strike', 'combat.defense', 'combat.capital']],
-  [x => x > 0 && x <= 1, '0보다 크고 1 이하로 적어야 합니다', ['victory.share', 'air.intercept']]
+  [x => x > 0 && x <= 1, '0보다 크고 1 이하로 적어야 합니다', ['victory.share', 'air.intercept']],
+  [x => x <= 1, '0~1 사이의 수로 적어야 합니다', ['research.hub', 'research.hubMax', 'air.kill', 'air.killStep']]
 ]
 
 /** 기술 단계에 적을 수 있는 항목. cost만 꼭 적는다. */
+const FLAG = [x => x === 0 || x === 1, '0이나 1로 적어야 합니다']
 const POSITIVE = [x => isNum(x) && x > 0, '0보다 큰 수로 적어야 합니다'], COUNT = [x => Number.isInteger(x) && x >= 0, '0 이상의 정수로 적어야 합니다']
 const EFFECTS = {
   cost: [x => isNum(x) && x >= 0, '0 이상의 수로 적어야 합니다'], power: POSITIVE, highland: POSITIVE, sea: POSITIVE, strike: POSITIVE,
-  reach: COUNT, wings: COUNT, range: COUNT, afterFall: COUNT, free: [x => x === 0 || x === 1, '0이나 1로 적어야 합니다']
+  reach: COUNT, wings: COUNT, range: COUNT, afterFall: COUNT, free: FLAG,
+  flights: [x => Number.isInteger(x) && x >= 1, '1 이상의 정수로 적어야 합니다']
 }
+/** 비행 편대의 종류에 적을 수 있는 항목. name과 strike는 꼭 적는다. */
+const KIND = { name: [isText, '이름을 적어야 합니다'], strike: POSITIVE, range: COUNT, spread: COUNT, hidden: FLAG }
 /** 기술마다 엔진이 쓰는 효과. 다른 효과를 적으면 게임에서 아무 일도 하지 않는다. */
-const USES = { signals: ['reach'], artillery: ['highland', 'power'], armor: ['power'], air: ['wings', 'strike', 'range'], network: ['afterFall', 'free'], carrier: ['sea'] }
+const USES = { signals: ['reach'], artillery: ['highland', 'power'], armor: ['power'], air: ['wings', 'flights', 'kinds', 'strike', 'range'], airdef: ['block'], network: ['afterFall', 'free'], carrier: ['sea'] }
 export const MAX_LEVEL = 5
 
-function checkLevels(levels, at) {
+/** 단계에 적은 효과 하나가 왜 틀렸는지. kinds는 비행 편대의 종류다. */
+function checkEffect(key, value, kinds, here) {
+  const known = id => Object.hasOwn(kinds, id)
+  if (key === 'kinds') {
+    if (!Array.isArray(value) || !value.every(isText)) return [`${here} kinds: 편대 종류의 목록으로 적어야 합니다`]
+    return [...value.filter(id => !known(id)).map(id => `${here} kinds: 모르는 편대 종류 "${id}"`), ...(new Set(value).size < value.length ? [`${here} kinds: 같은 종류를 두 번 적었습니다`] : [])]
+  }
+  if (key === 'block') {
+    if (!isObj(value)) return [`${here} block: { "편대 종류": 비율 }로 적어야 합니다`]
+    return Object.entries(value).flatMap(([id, part]) => !known(id) ? [`${here} block: 모르는 편대 종류 "${id}"`] : isNum(part) && part >= 0 && part <= 1 ? [] : [`${here} block.${id}: 0~1 사이의 수로 적어야 합니다`])
+  }
+  if (!Object.hasOwn(EFFECTS, key)) return [`${here}: 모르는 효과 "${key}"`]
+  return EFFECTS[key][0](value) ? [] : [`${here} ${key}: ${EFFECTS[key][1]}`]
+}
+
+function checkLevels(levels, kinds, at) {
   if (!Array.isArray(levels) || levels.length < 1 || levels.length > MAX_LEVEL) return [`${at}: 단계를 1~${MAX_LEVEL}개 적어야 합니다`]
   return levels.flatMap((level, i) => {
     const here = `${at}의 ${i + 1}단계`
     if (!isObj(level)) return [`${here}: { }로 적어야 합니다`]
-    const wrong = Object.entries(level).filter(([key]) => key !== 'note').flatMap(([key, value]) => !Object.hasOwn(EFFECTS, key) ? [`${here}: 모르는 효과 "${key}"`] : EFFECTS[key][0](value) ? [] : [`${here} ${key}: ${EFFECTS[key][1]}`])
+    const wrong = Object.entries(level).filter(([key]) => key !== 'note').flatMap(([key, value]) => checkEffect(key, value, kinds, here))
     return Object.hasOwn(level, 'cost') ? wrong : [`${here}: cost가 필요합니다`, ...wrong]
   })
 }
 
 /** 덮어쓴 규칙으로 게임이 끝까지 돌아가는지 본다. */
 function checkRules(rules, at) {
-  const value = path => path.split('.').reduce((o, key) => o[key], rules)
-  const errors = LIMITS.flatMap(([ok, why, paths]) => paths.filter(path => !ok(value(path))).map(path => `${at}.${path}: ${why}`))
+  const { kinds = {} } = rules.air, value = path => path.split('.').reduce((o, key) => o[key], rules)
+  const errors = LIMITS.flatMap(([ok, why, paths]) => paths.filter(path => value(path) !== undefined && !ok(value(path))).map(path => `${at}.${path}: ${why}`))
   if (!rules.recruit.zoneTiers.every(t => Array.isArray(t) && t.length === 2 && t.every(x => isNum(x) && x >= 0))) errors.push(`${at}.recruit.zoneTiers: [차지한 비율, 더 받는 비율]의 목록으로 적어야 합니다`)
+  for (const [id, kind] of Object.entries(kinds)) for (const [key, [ok, why]] of Object.entries(KIND)) if ((Object.hasOwn(kind, key) || key === 'strike' || key === 'name') && !ok(kind[key])) errors.push(`${at}.air.kinds.${id}.${key}: ${why}`)
   for (const [id, { name, needs, levels }] of Object.entries(rules.tech)) {
     if (!isText(name)) errors.push(`${at}.tech.${id}: name이 필요합니다`)
     for (const need of needs) if (!Object.hasOwn(rules.tech, need)) errors.push(`${at}.tech.${id}.needs: 모르는 기술 "${need}"`)
-    errors.push(...checkLevels(levels, `${at}.tech.${id}.levels`))
+    errors.push(...checkLevels(levels, kinds, `${at}.tech.${id}.levels`))
   }
   return errors
 }
@@ -93,6 +114,9 @@ function movedTo(at) {
 const RETIRED = ['ops', 'combat.airPerWing'], RETIRED_EFFECTS = ['ops', 'support']
 const fitting = levels => levels.map(level => isObj(level) ? Object.fromEntries(Object.entries(level).filter(([key]) => !RETIRED_EFFECTS.includes(key))) : level)
 
+/** 기본 규칙에 적혀 있지 않아도 맵이 더할 수 있는 값: 편대 종류의 거리, 범위, 스텔스 */
+const spare = at => /rules\.air\.kinds\.[^.]+\.(range|spread|hidden)$/.test(at)
+
 /** 기본 규칙 위에 맵이나 시나리오가 바꾼 값만 덮어쓴다. 없는 항목이나 종류가 다른 값은 거절한다. */
 export function mergeRules(base, change = {}, where = 'rules') {
   if (!isObj(change)) throw new Error(`${where}: 값의 종류가 다릅니다`)
@@ -100,6 +124,8 @@ export function mergeRules(base, change = {}, where = 'rules') {
   for (const [key, value] of Object.entries(change)) {
     const at = `${where}.${key}`, old = base[key]
     if (RETIRED.includes(at.replace(/^.*?rules\./, ''))) continue
+    if (!Object.hasOwn(base, key) && spare(at)) { out[key] = value; continue }
+    if (!Object.hasOwn(base, key) && at.endsWith('rules.air.intercept')) continue
     if (!Object.hasOwn(base, key) || key === 'format' || key === 'id') throw new Error(`${at}: 바꿀 수 없는 규칙입니다${movedTo(at)}`)
     if (Array.isArray(old) !== Array.isArray(value) || typeof old !== typeof value || value === null) throw new Error(`${at}: 값의 종류가 다릅니다`)
     if (typeof value === 'number' && !(isNum(value) && value >= 0)) throw new Error(`${at}: 0 이상의 수가 필요합니다`)
@@ -181,6 +207,11 @@ export function checkMap(map, rules) {
   checkBan(map.ban, 'map', rules, errors)
   rules = applyRules(rules, map.rules, '맵 rules', errors, warnings)
   const water = new Map(seas.map(s => [s.id, Array.isArray(s.allow) ? s.allow : []]))
+  for (const r of regions) if (r.hub !== undefined) {
+    if (!Array.isArray(r.hub) || !r.hub.every(isText)) { lost(`${r.id}: hub는 ["기술"]처럼 기술의 목록으로 적어야 합니다`); continue }
+    for (const t of new Set(r.hub)) if (!Object.hasOwn(rules.tech, t)) errors.push(`${r.id}: hub에 모르는 기술 "${t}"`)
+    if (new Set(r.hub).size < r.hub.length) errors.push(`${r.id}: hub에 같은 기술을 두 번 적었습니다`)
+  }
   const works = new Map(regions.map(r => [r.id, grade(map, r, 'industry')]))
   for (const s of scenarios) checkScenario(s, { land, water, works, spans, rules, mapBan: map.ban ?? [], errors, warnings, lost, spell })
   if (new Set(scenarios.map(s => s.id)).size !== scenarios.length) lost('시나리오 id가 중복됩니다')
@@ -231,6 +262,7 @@ function checkScenario(s, { land, water, works, spans, rules, mapBan, errors, wa
     if (!land.has(f.capital) || !Object.hasOwn(holds, f.capital)) (f.capital === undefined ? x => errors.push(x) : lost)(`${who}: 수도는 가진 지역 중에서 정해야 합니다`)
     if (f.standby !== undefined && (!land.has(f.standby) || !Object.hasOwn(holds, f.standby) || f.standby === f.capital)) lost(`${who}: 임시 수도는 가진 지역 중 수도가 아닌 곳으로 정해야 합니다`)
     if (f.points !== undefined && !(isNum(f.points) && f.points >= 0)) errors.push(`${who}: points는 0 이상의 수로 적어야 합니다`)
+    if (f.fuel !== undefined && !(Number.isInteger(f.fuel) && f.fuel >= 0)) errors.push(`${who}: fuel은 0 이상의 정수로 적어야 합니다. 제한이 없으면 적지 않습니다`)
     checkBan(f.ban, who, rules, errors)
     if (f.wings !== undefined) checkWings(f.wings, { who, holds, tech, land, water, works, rules, errors, warnings, lost })
     for (const [t, level] of Object.entries(tech)) {
