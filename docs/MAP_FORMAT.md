@@ -198,7 +198,7 @@
 - 1 + 통제하는 지역의 산업 등급 합 ÷ `air.industryPerWing` (나머지는 버린다)
 - `air.maxWings`
 
-`wings`와 `air.maxWings`는 0이면 제한이 없다.
+`air.maxWings`가 0이거나, `wings`가 0이거나 적혀 있지 않으면 그 제한은 없다. `support`도 같다.
 
 `industryPerWing`은 맵의 산업 등급 합에 맞춰 정한다. 넓은 땅을 차지한 세력에게 비행단 9개를 주고 싶으면 그 땅의 산업 합을 8로 나눈 값보다 조금 작게 잡는다.
 
