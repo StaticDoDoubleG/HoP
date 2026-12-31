@@ -8,5 +8,5 @@ export const RULES = [
   ['march.reach', '내 땅에서 옮기는 칸', { min: 1 }], ['march.garrison', '남기는 병력', { min: 1 }],
   ['air.strike', '한 편대의 병력 피해', { min: 0.5, step: 0.5 }], ['air.range', '편대가 닿는 칸', {}], ['air.refill', '한 턴에 채우는 비행기', {}], ['air.industryPerWing', '비행단마다 필요한 산업', { min: 1 }], ['air.maxWings', '최대 비행단(0은 제한 없음)', {}],
   ['fire.shell', '포격에 쓰는 병력의 피해(%)', { percent: true, min: 1 }], ['fire.missile', '미사일의 병력 피해', { min: 1 }], ['fire.missileRange', '미사일이 닿는 칸', { min: 1 }], ['combat.entrench', '진지의 방어력(배)', { min: 1, step: 0.05 }],
-  ['bridge.rebuildTurns', '다리 복구 턴', { min: 1 }], ['relay.serve', '통신소가 맡는 거리(km)', { min: 1 }], ['relay.reach', '회선이 닿는 거리(km)', { min: 1 }], ['relay.spacing', '통신소 사이 간격(km)', {}], ['relay.works', '한 턴 통신 공사', {}]
+  ['bridge.rebuildTurns', '다리 복구 턴', { min: 1 }], ['relay.serve', '통신소가 맡는 거리(km)', { min: 1 }], ['relay.reach', '회선이 닿는 거리(km)', { min: 1 }], ['relay.spacing', '통신소 사이 간격(km)', {}], ['relay.works', '한 턴 통신 공사', {}], ['relay.strength', '통신소가 견디는 피해', { min: 1 }]
 ]

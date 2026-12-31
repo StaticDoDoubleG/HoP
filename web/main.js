@@ -1,6 +1,6 @@
 // 단독 모드 화면. 이 브라우저 안의 Host에게 명령을 보내고, 받은 상태만 그린다. 맵 고르기와 편집 화면으로 오가는 일도 맡는다.
 import { Host } from '../src/host/host.js'
-import { bestStrike, blockOf, bridgeError, canBase, canCapital, canFill, canTake, canWing, circuits, commandMap, createContext, createGame, cutBy, cutByBreak, doomed, entryError, flightCap, FORMAT, hasRelay, homeland, income, isFree, joiners, jointPlan, kindsOf, level, linkTargets, marchPlan, MAX_FILL, missilePlan, movable, moveReach, NEUTRAL, perk, regionOf, researchError, shellers, shellPlan, sorties, stationError, stationLinks, stations, strikePlan, strikeRange, strikers, techCost, wingAt, wingError, workError, workGain, worksFor } from '../src/core/game.js'
+import { bestStrike, blockOf, bridgeError, canBase, canCapital, canFill, canTake, canWing, circuits, commandMap, createContext, createGame, cutBy, cutByBreak, doomed, entryError, flightCap, FORMAT, harmOf, hasRelay, homeland, income, isFree, joiners, jointPlan, kindsOf, level, linkTargets, marchPlan, MAX_FILL, missilePlan, movable, moveReach, NEUTRAL, perk, regionOf, researchError, shellers, shellPlan, sorties, stationError, stationLinks, stations, strikePlan, strikeRange, strikers, techCost, wingAt, wingError, workError, workGain, worksFor } from '../src/core/game.js'
 import { COLORS, checkMap, pickScenario, siteAt, siteGap, sketchMap } from '../src/core/map.js'
 import { digits } from './digits.js'
 import { createEditor } from './editor.js'
@@ -170,7 +170,9 @@ function send(cmd) {
 }
 
 /** 통신소를 친 결과 */
-const smash = e => `${josa(postName(e.to), '을', '를')} ${e.station.broken ? '부쉈습니다' : '부수지 못했습니다'}`
+const smash = e => e.station.broken ? `${josa(postName(e.to), '을', '를')} 부쉈습니다` : `${postName(e.to)}에 피해를 주었습니다. ${toll(e.station)}`
+/** 통신소에 쌓인 피해 */
+const toll = ({ total, need }) => `피해 ${num(total)}/${num(need)}`
 
 /** 사건을 한 줄 소식과 지도 효과로 바꾼다. */
 function happen(e) {
@@ -308,7 +310,7 @@ const aimAt = to => ui.act && to === ui.sel ? ui.aim ?? undefined : undefined
 function noRaid(to) {
   const kind = kindsOf(ctx, view, me).toSorted((a, b) => strikeRange(ctx, b) - strikeRange(ctx, a))[0]
   const near = view.seats[me].wings.toSorted((a, b) => !a.ready - !b.ready || ctx.map.dist[a.at][to] - ctx.map.dist[b.at][to])[0]
-  return kind && near ? strikePlan(ctx, view, me, kind, near.at, to, held()).error : '띄울 수 있는 비행단이 없습니다'
+  return kind && near ? strikePlan(ctx, view, me, kind, near.at, to, held(), aimAt(to)).error : '띄울 수 있는 비행단이 없습니다'
 }
 /** 폭격으로 줄어드는 것은 병력뿐이다. 비행기 수로 읽히지 않게 무엇이 줄었는지 적는다. */
 const harm = ({ at, lost }) => `${node(at).sea ? '함대' : '지상'} 병력 ${lost}명 피해`
@@ -735,8 +737,8 @@ function drawGame(steps) {
   if (ui.act) {
     const strike = ui.act === 'strike', raid = strike ? raidOn(i) : null, fire = strike ? null : fireOn(ui.act, i), hit = raid?.hit ?? fire?.hit, post = raid?.station ?? fire?.station, name = FIRE[ui.act]?.name ?? '공습'
     const none = ui.aim ? (view.relay.ruin[i] ? ui.done || '통신소가 부서졌습니다' : null) ?? stationError(ctx, view, me, i) ?? (strike ? noRaid(i) : FIRE[ui.act].none) : !view.troops[i] ? `남은 병력이 없습니다${origins(i).size ? '. 육로 공격으로 피해 없이 점령할 수 있습니다' : ''}` : strike ? noRaid(i) : FIRE[ui.act].none
-    const result = post ? post.broken ? `통신소가 부서집니다${breaks(i)}` : `통신소를 부수기에 모자랍니다. 피해 ${num(post.damage)}, 필요한 피해 ${num(post.need)}` : hit ? damage(hit) : raid ? `공중전: 우리 ${raid.duel.lost}기 모두 격추, 상대 ${raid.duel.killed}기 손실. 폭격하지 못합니다` : none
-    const weak = !!post && !post.broken || !!raid && !hit && !post
+    const result = post ? post.broken ? `통신소가 부서집니다${breaks(i)}` : `치면 통신소 피해가 ${num(post.total)}/${num(post.need)}이 됩니다. 이번 턴에 마저 쳐야 부서집니다` : hit ? damage(hit) : raid ? `공중전: 우리 ${raid.duel.lost}기 모두 격추, 상대 ${raid.duel.killed}기 손실. 폭격하지 못합니다` : none
+    const weak = !!raid && !hit && !post
     head(`${node(i).name} ${name}`, ...note(result, weak))
     form([
       ...ui.aim || !stationError(ctx, view, me, i) ? [{ id: 'aim', type: 'group', label: '목표', bare: true, items: [['', '병력'], ['station', '통신소']], value: ui.aim ?? '', set: v => { ui.aim = v || null; ui.note = ''; render() } }] : [],
@@ -744,8 +746,8 @@ function drawGame(steps) {
     ])
     drawRows(raid ? raidRows(raid) : (hit || post) && ui.act === 'missile' ? raidRows({ kind: 'high', hit, station: post, duel: null, around: [] }) : [])
     aside(undo)
-    // 연달아 누르다가 턴이 끝나지 않도록, 더 칠 수 없으면 버튼을 끈 채로 둔다. 통신소는 피해가 쌓이지 않으므로 부술 수 없으면 치지 않는다.
-    return main({ label: name, look: weak ? 'danger' : '', off: !raid && !fire || !!post && !post.broken, run: () => send((raid ?? fire).cmd) })
+    // 연달아 누르다가 턴이 끝나지 않도록, 더 칠 수 없으면 버튼을 끈 채로 둔다.
+    return main({ label: name, look: weak ? 'danger' : '', off: !raid && !fire, run: () => send((raid ?? fire).cmd) })
   }
   if (ui.moving) {
     head(node(i).name, ...note('병력을 옮길 내 지역을 고르세요'))
@@ -773,7 +775,7 @@ function signal(i) {
   const o = view.owner[i], post = postAt(i)
   if (!hasRelay(ctx)) return o !== NEUTRAL && o !== me && !held()[o].has(i) ? '통신 끊김' : ''
   if (o === NEUTRAL) return view.relay.up[i] ? postName(i) : ''
-  if (post) return `${postName(i)}, ${post.ruin ? '부서짐' : post.linked ? `${post.serves}곳을 맡음` : '끊김'}`
+  if (post) return `${postName(i)}, ${post.ruin ? '부서짐' : post.linked ? `${post.serves}곳을 맡음` : '끊김'}${harmOf(view, i) ? `, 피해 ${num(harmOf(view, i))}/${ctx.rules.relay.strength}` : ''}`
   if (!held()[o].has(i)) return '통신 끊김'
   if (i === view.seats[o].capital || i === view.seats[o].standby) return ''
   const linked = posts(o).filter(x => x.linked), by = linked.find(x => x.site === view.relay.serve[i]) ?? linked.find(x => x.region === i)
