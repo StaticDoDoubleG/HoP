@@ -139,7 +139,7 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
   // picture = { fast, nodes: [{ color, troops, quiet, major, far, loose, capital, standby, wings, flown, bombed, rest, cleared, role }], bridges: [{ up, fixing }], paths: [{ nodes, lose }] }
   // role: from 고른 곳, open 진격할 수 있는 곳, via 지나는 곳, win·lose 진격 결과. far는 이번에 닿지 못하는 남의 땅, quiet는 병력이 남겨 두는 수와 같아 숫자를 쓰지 않는 곳
   // wings는 비행단이 있는 곳(1), bombed는 고른 편대가 함께 칠 곳, flown은 그 비행단이 이번 턴에 이미 뜬 것, rest는 지금 움직일 일이 없는 내 부대(숫자를 옅게 쓴다), cleared는 공군이 비운 곳(빗금)
-  // net은 통신망이다: { posts: [{ i, major, cut, picked }], wires: [{ a, b, cut }] }. posts는 산 통신소가 있는 지역(major는 거점), wires의 a와 b는 지도 좌표다.
+  // net은 통신망이다: { posts: [{ i, major, cut, picked }], wires: [{ a, b, cut, text }] }. posts는 산 통신소가 있는 지역(major는 거점), wires의 a와 b는 지도 좌표다.
   // 편집할 때는 더 넣는다: 지역마다 tint [바탕색, 글자색]와 tag(작은 지역을 골랐을 때 숫자 대신, 바다에는 늘 쓸 말), 그리고 seams [{ a, b, ink }](두 곳을 잇는 선)와 titles [{ at, text }](멀리서 볼 때 쓸 이름)
 
   function ask() { if (!dirty) { dirty = true; requestAnimationFrame(paint) } }
@@ -370,7 +370,16 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
       if (low.length) write(x, y + (named ? 8 : 0.5), rowWidth(low, countFont), 15)
       row(low, x, y + (named ? 8 : 0.5), countFont, ink, softOf(p), fillOf(p), dim)
     }
-    if (drawn.net) posts(inked)
+    if (drawn.net) {
+      for (const { a, b, text: label, cut } of drawn.net.wires) if (label) {
+        const [p, q] = [toScreen(a), toScreen(b)], w = textWidth(label, nameFont) / 2 + 2, on = t => [mix(p[0], q[0], t), mix(p[1], q[1], t)]
+        const open = t => { const [x, y] = on(t); return !inked.some(b => x - w < b[2] && x + w > b[0] && y - 8 < b[3] && y + 8 > b[1]) }, [x, y] = on([0.6, 0.5, 0.7, 0.4, 0.8, 0.3].find(open) ?? 0.6)
+        write(x, y, w * 2, 16)
+        c2d.font = nameFont; c2d.lineJoin = 'round'; c2d.lineWidth = 4; c2d.strokeStyle = theme.halo; c2d.strokeText(label, x, y)
+        text(label, x, y, nameFont, cut ? theme.neutral : theme.primary)
+      }
+      posts(inked)
+    }
     // 수도와 고른 곳은 맨 위에 그린다.
     later.reverse().forEach(f => f())
   }
