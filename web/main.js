@@ -59,9 +59,9 @@ const screen = () => document.body.dataset.screen, at = (...names) => names.incl
  * 화면에서만 쓰는 상태: 고른 곳, 진격 경로, 병력, 고른 행동.
  * placing은 새 비행단을 지을 곳을 고르는 중인지, kind는 직접 고른 편대 종류(없으면 가장 알맞은 것), act는 고른 곳에 열어 둔 창(march, strike, shell, missile, link, station. 없으면 지역 정보), aim은 칠 것(station이면 통신소, 없으면 병력), to는 이을 통신소의 자리, target은 육로 공격 창을 연 상대 지역,
  * joint는 합동 공격을 고르는 중일 때의 { to, out }(out은 뺀 부대), dropping은 작전 중에 남은 충원을 놓는 중인지, order는 연구 화면의 순서, began은 지금 차례가 시작된 때, arrive는 내 턴이 막 시작됐는지다.
- * note는 잘못되었거나 나쁜 소식, done은 방금 한 일로 달라진 것, kept는 내 턴을 마칠 때 통제하던 곳, cause는 그 뒤 통신이 가장 많이 끊긴 까닭, heal은 턴이 시작될 때 권하는 통신 공사, net은 통신망 전체를 보는 중인지, plot은 시작할 때 수도와 함께 차지한 땅의 수, fall은 빼앗겨서 그 세력을 지게 한 마지막 수도를 문장의 주어로 적은 것이다.
+ * note는 잘못되었거나 나쁜 소식, done은 방금 한 일로 달라진 것, kept는 내 턴을 마칠 때 통제하던 곳, cause는 그 뒤 통신이 가장 많이 끊긴 까닭, heal은 턴이 시작될 때 권하는 통신 공사, net은 통신망 전체를 보는 중인지, plot은 시작할 때 수도와 함께 차지한 땅의 수, fresh는 턴이 시작될 때 통신이 돌아온 일과 그 앞까지의 소식, fall은 빼앗겨서 그 세력을 지게 한 마지막 수도를 문장의 주어로 적은 것이다.
  */
-const ui = { sel: null, path: null, troops: 1, fill: 100, action: null, moving: false, filling: false, placing: false, kind: null, act: null, aim: null, to: null, target: null, joint: null, dropping: false, order: null, began: 0, panel: false, note: '', done: '', news: '', lost: [], kept: new Set(), cause: null, heal: null, net: false, plot: 0, fall: '', hurry: false, home: null, arrive: false }
+const ui = { sel: null, path: null, troops: 1, fill: 100, action: null, moving: false, filling: false, placing: false, kind: null, act: null, aim: null, to: null, target: null, joint: null, dropping: false, order: null, began: 0, panel: false, note: '', done: '', news: '', lost: [], kept: new Set(), cause: null, heal: null, net: false, plot: 0, fresh: null, fall: '', hurry: false, home: null, arrive: false }
 const clear = () => Object.assign(ui, { sel: null, path: null, action: null, moving: false, filling: false, placing: false, kind: null, act: null, aim: null, to: null, target: null, joint: null, dropping: false, note: '' })
 
 map = createMap($('map'), {
@@ -177,6 +177,15 @@ const toll = ({ total, need }) => `피해 ${num(total)}/${num(need)}`
 /** 내 턴이 시작될 때의 좋은 소식. 나쁜 소식이 있으면 그 뒤에 붙인다. */
 function report(text) { const key = ui.note ? 'note' : 'done'; ui[key] = [ui[key], text].filter(Boolean).join('. ') }
 
+/** 턴이 시작될 때 통신이 돌아온 일. 까닭이 여럿이면 한 문장으로 합쳐 돌아온 땅의 수만 적는다. */
+function restored(back, text) {
+  const { note, done, list } = ui.fresh
+  if (text) list.push({ back, text })
+  Object.assign(ui, { note, done })
+  const gains = list.filter(x => x.back), all = gains.length > 1 ? `${gains.reduce((n, x) => n + x.back, 0)}곳의 통신이 돌아왔습니다` : (gains[0] ?? list[0])?.text
+  if (all) report(all)
+}
+
 /** 사건을 한 줄 소식과 지도 효과로 바꾼다. */
 function happen(e) {
   const who = e.seat === undefined ? '' : josa(title(e.seat), '이', '가').replace(/^나가$/, '내가'), place = i => node(i).name
@@ -198,6 +207,7 @@ function happen(e) {
     ui.heal = more ? repairs()[0] ?? null : null
     if (ui.plot) report(`수도 둘레의 ${ui.plot}곳을 함께 차지했습니다`)
     ui.plot = 0
+    ui.fresh = { note: ui.note, done: ui.done, list: [] }
   } else if (e.type === 'battle') {
     if (!ui.hurry) map.bump(e.to)
     tell(e.win ? `${who} ${josa(place(e.to), '을', '를')} 점령했습니다` : `${who} ${place(e.to)} 공격에 실패했습니다`)
@@ -221,12 +231,11 @@ function happen(e) {
   } else if (e.type === 'relocated') tell(`${who} 임시 수도 ${josa(place(e.region), '으로', '로')} 옮겼습니다`, 1200)
   else if (e.type === 'work') tell(`${who} 통신 공사를 시작했습니다`, 450)
   else if (e.type === 'work-end' && e.seat === me) {
-    const text = !e.done ? `${josa(node(e.work.region ?? e.work.from).name, '은', '는')} 통신 공사를 마치지 못했습니다` : e.back ? `통신 공사가 끝나 ${e.back}곳의 통신이 돌아왔습니다` : '통신 공사가 끝났습니다'
-    if (e.done) report(text)
-    else ui.note = [ui.note, text].filter(Boolean).join('. ')
+    if (e.done) restored(e.back, e.back ? `통신 공사가 끝나 ${e.back}곳의 통신이 돌아왔습니다` : '통신 공사가 끝났습니다')
+    else { ui.fresh.note = [ui.fresh.note, `${josa(node(e.work.region ?? e.work.from).name, '은', '는')} 통신 공사를 마치지 못했습니다`].filter(Boolean).join('. '); restored() }
   }
-  // 처음 차지한 땅의 통신소가 이어진 것은 당연한 일이라 알리지 않는다.
-  else if (e.type === 'joined' && e.seat === me && view.round > 1) report(`빼앗은 통신소 ${e.count}곳이 이어${e.back ? `져 ${e.back}곳의 통신이 돌아왔습니다` : '졌습니다'}`)
+  // 돌아온 땅이 없으면 거의 턴마다 나오는 소식이라 알리지 않는다. 처음 차지한 땅의 통신소가 이어진 것도 그렇다.
+  else if (e.type === 'joined' && e.seat === me && e.back && view.round > 1) restored(e.back, `빼앗은 통신소 ${e.count}곳이 이어져 ${e.back}곳의 통신이 돌아왔습니다`)
   else if (e.type === 'claim' && e.seat === me) ui.plot = e.regions.length
   else if (e.type === 'bridge') tell(`${josa(ctx.map.bridges[e.bridge].name, '이', '가')} ${e.up ? '복구됐습니다' : '끊겼습니다'}`, 900)
   else if (e.type === 'research') tell(`${who} ${ctx.rules.tech[e.tech].name} ${e.level}단계를 연구했습니다`, 500)
