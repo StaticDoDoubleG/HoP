@@ -123,8 +123,8 @@ function sourcesOf({ rules: { tech } }, id) {
 /** 연구로 여는 기능을 쓸 수 있는지. 1단계부터 지금 단계까지 적힌 것을 모두 쓴다. 기술을 끈 게임에는 기능이 없다. */
 export const perk = (ctx, state, seat, id) => state.options.tech && sourcesOf(ctx, id).some(([tech, at]) => level(state, seat, tech) >= at)
 
-/** 고지나 깊은 바다처럼, 기술을 끈 게임에서는 맵이 막은 세력만 못 하는 일을 할 수 있는지 */
-function allowed(ctx, state, seat, id) {
+/** 고지나 깊은 바다, 통신소 건설처럼, 기술을 끈 게임에서는 맵이 막은 세력만 못 하는 일을 할 수 있는지 */
+export function allowed(ctx, state, seat, id) {
   const { ban, limit } = state.seats[seat]
   return state.options.tech ? perk(ctx, state, seat, id) : sourcesOf(ctx, id).some(([tech, at]) => !ban.includes(tech) && (limit[tech] ?? at) >= at)
 }

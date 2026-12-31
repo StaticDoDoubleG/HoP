@@ -97,6 +97,14 @@ test('공사할 수 없는 까닭을 거리와 함께 알려 준다', () => {
   assert.match(why(site('hidden')), /2곳까지/)
 })
 
+test('기술을 끈 게임에서는 맵이 막은 세력만 통신소를 짓지 못한다', () => {
+  const c = make({ tech: false }), s = start(c), work = { type: 'station', region: id('gukmang') }
+  s.owner[id('hwaak')] = 1
+  assert.equal(workError(c, s, 0, work), null)
+  s.seats[0].ban = ['network']
+  assert.match(workError(c, s, 0, work), /지을 수 없습니다/)
+})
+
 test('빼앗은 통신소는 이으면 살아나고, 공사하던 땅을 빼앗기면 헛일이 된다', () => {
   let s = start()
   s.turn = 0

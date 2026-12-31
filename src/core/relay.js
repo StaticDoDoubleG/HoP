@@ -5,7 +5,7 @@
 //     serve[i]  그 지역을 맡은 통신소의 자리. 없으면 -1     circuits  [자리, 자리, km]들. 한계보다 긴 해저 회선은 끝에 true가 붙는다
 //   ctx.relay = { sights, around }는 자리마다 보이는 자리와 맡을 수 있는 지역이다. 통신소가 없는 맵에서는 null이다.
 //   누구의 통신소인지는 땅의 주인을 따른다. 그래서 땅을 빼앗기면 그곳을 지나는 회선이 바로 끊긴다.
-import { added, commanded, holdings, isFree, perk, wingAt } from './game.js'
+import { added, allowed, commanded, holdings, isFree, perk, wingAt } from './game.js'
 import { siteGap } from './map.js'
 
 const count = ctx => ctx.map.nodes.length
@@ -203,7 +203,7 @@ export function workError(ctx, state, seat, work, finish = false) {
   if (finish) return null
   if (works.some(w => w.type === 'station' && w.region === region)) return '이미 하고 있는 공사입니다'
   if (!state.relay.ruin[region]) {
-    if (!perk(ctx, state, seat, 'relay')) return '통신소 건설을 연구해야 합니다'
+    if (!allowed(ctx, state, seat, 'relay')) return state.options.tech ? '통신소 건설을 연구해야 합니다' : '이 세력은 통신소를 지을 수 없습니다'
     const close = i => i !== region && state.owner[i] === seat && siteGap(ctx.map, region, i) < spacing
     const beside = state.relay.up.findIndex((up, i) => up && close(i)), planned = works.find(w => w.type === 'station' && close(w.region))
     const other = beside >= 0 ? beside : planned?.region
