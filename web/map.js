@@ -139,6 +139,7 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
   // picture = { fast, nodes: [{ color, troops, quiet, major, far, loose, capital, standby, wings, flown, bombed, rest, cleared, role }], bridges: [{ up, fixing }], paths: [{ nodes, lose }] }
   // role: from 고른 곳, open 진격할 수 있는 곳, via 지나는 곳, win·lose 진격 결과. far는 이번에 닿지 못하는 남의 땅, quiet는 병력이 남겨 두는 수와 같아 숫자를 쓰지 않는 곳
   // wings는 비행단이 있는 곳(1), bombed는 고른 편대가 함께 칠 곳, flown은 그 비행단이 이번 턴에 이미 뜬 것, rest는 지금 움직일 일이 없는 내 부대(숫자를 옅게 쓴다), cleared는 공군이 비운 곳(빗금)
+  // net은 통신망이다: { posts: [{ i, major, cut, picked }], wires: [{ a, b, cut }] }. posts는 산 통신소가 있는 지역(major는 거점), wires의 a와 b는 지도 좌표다.
   // 편집할 때는 더 넣는다: 지역마다 tint [바탕색, 글자색]와 tag(작은 지역을 골랐을 때 숫자 대신, 바다에는 늘 쓸 말), 그리고 seams [{ a, b, ink }](두 곳을 잇는 선)와 titles [{ at, text }](멀리서 볼 때 쓸 이름)
 
   function ask() { if (!dirty) { dirty = true; requestAnimationFrame(paint) } }
@@ -232,6 +233,7 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
     const { areas, lines } = level(detailFor(cam.k * dpr))
     marks(areas, strokeOn(c2d))
     if (drawn.seams) joints(lines, strokeOn(c2d))
+    if (drawn.net) wires(strokeOn(c2d))
     for (const path of drawn.paths ?? []) route(path, 1 / cam.k)
     c2d.setTransform(dpr, 0, 0, dpr, 0, 0)
     labels()
@@ -309,6 +311,17 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
     }
   }
 
+  /** 통신소를 잇는 회선. 끊긴 것은 회색 점선이다. */
+  function wires(stroke) {
+    const live = new Path2D(), dead = new Path2D()
+    for (const { a, b, cut } of drawn.net.wires) { const p = cut ? dead : live; p.moveTo(...a); p.lineTo(...b) }
+    stroke(live, theme.halo, 4)
+    stroke(live, theme.primary, 1.5)
+    c2d.setLineDash([4 / cam.k, 4 / cam.k])
+    stroke(dead, theme.neutral, 1.5)
+    c2d.setLineDash([])
+  }
+
   /** 진격로. 지나는 곳을 부드럽게 잇고 끝에 화살촉을 단다. */
   function route(path, px) {
     if (path.nodes.length < 2) return
@@ -336,7 +349,7 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
     const nameFont = `500 ${NAME}px ${theme.font}`, countFont = `600 ${COUNT}px ${theme.font}`, close = cam.k * geo.middle >= 10, taken = []
     const free = (x, y, w, h) => { const b = [x - w / 2, y - h / 2, x + w / 2, y + h / 2]; if (taken.some(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1])) return false; taken.push(b); return true }
     const order = map.nodes.map((_, i) => i).sort((a, b) => rank(b) - rank(a) || drawn.nodes[b].troops - drawn.nodes[a].troops)
-    const later = []
+    const later = [], inked = [], write = (x, y, w, h) => inked.push([x - w / 2, y - h / 2, x + w / 2, y + h / 2]), based = new Set(drawn.net?.posts.map(x => x.i))
     if (!close) for (const { at, text: name } of drawn.titles ?? []) { const [x, y] = toScreen(at); if (free(x, y, textWidth(name, nameFont) + 8, 18)) later.push(() => text(name, x, y, nameFont, theme.onLand)) }
     for (const i of order) {
       const n = map.nodes[i], p = drawn.nodes[i], [x, y] = toScreen(geo.tokens[i])
@@ -344,20 +357,42 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
       if (n.sea) { sea(i, x, y, nameFont, countFont, free); continue }
       const r = geo.room[i] * cam.k, count = String(p.troops ?? ''), tally = { text: count, dim: p.rest }, picked = ['from', 'win', 'lose'].includes(p.role), ink = inkOf(p)
       const wide = textWidth(n.name, nameFont) / 2, named = r >= 19 && wide <= r * 1.25
-      if (p.capital || p.standby) { const crew = close ? wingsOf(p) : []; free(x, y, 60 + rowWidth(crew, countFont), 30); later.push(() => { badge(x, y - (named ? 10 : 0), p, crew); if (named) text(n.name, x, y + 15, nameFont, ink) }); continue }
+      if (p.capital || p.standby) { const crew = close ? wingsOf(p) : []; free(x, y, 60 + rowWidth(crew, countFont), 30); write(x, y - (named ? 10 : 0), 60 + rowWidth(crew, countFont), 30); if (named) write(x, y + 15, wide * 2, 15); later.push(() => { badge(x, y - (named ? 10 : 0), p, crew); if (named) text(n.name, x, y + 15, nameFont, ink) }); continue }
       const inside = close && r >= 8.5 && textWidth(count, countFont) / 2 <= r * 1.25
-      if (picked && !named && p.tag !== '') { free(x, y, 40, 26); later.push(() => p.tag ? pill(p.tag, x, y, p, nameFont) : pill(tally, x, y, p, countFont, wingsOf(p))); continue }
+      if (picked && !named && p.tag !== '') { free(x, y, 40, 26); write(x, y, 50, 26); later.push(() => p.tag ? pill(p.tag, x, y, p, nameFont) : pill(tally, x, y, p, countFont, wingsOf(p))); continue }
       // 한 명만 지키는 곳은 숫자를 쓰지 않는다. 숫자가 보이면 부대가 있는 곳이다.
       const counted = (inside || !close && p.major && cam.k * geo.middle >= 8) && (!p.quiet || p.wings || picked) && count !== '', dim = p.far ? 0.5 : 1, own = counted ? [tally] : []
-      // 병력 옆에 비행단을, 비행단이 없으면 고지를 표시한다. 병력 없이 비행단만 보이면 빈 기지로 읽히므로 숫자가 먼저다. 지역 안에 들어가지 않으면 다가갔을 때 보인다.
+      // 병력 옆에 비행단을, 비행단이 없으면 고지를 표시한다. 통신소가 있는 고지는 통신소만 그린다. 병력 없이 비행단만 보이면 빈 기지로 읽히므로 숫자가 먼저다. 지역 안에 들어가지 않으면 다가갔을 때 보인다.
       const crew = [...own, ...own.length || count === '' ? wingsOf(p) : []], hill = [...own, { glyph: 'highland' }]
-      const low = p.wings && r >= 19 && rowWidth(crew, countFont) / 2 <= r * 1.25 ? crew : !p.wings && n.highland && r >= 28 ? hill : own
+      const low = p.wings && r >= 19 && rowWidth(crew, countFont) / 2 <= r * 1.25 ? crew : !p.wings && n.highland && !based.has(i) && r >= 28 ? hill : own
       if (!low.length && !named || !free(x, y, Math.max(2, rowWidth(low, countFont)), 14)) continue
-      if (named) text(n.name, x, y - (low.length ? 9 : 0), nameFont, ink, 0.85 * dim)
+      if (named) { text(n.name, x, y - (low.length ? 9 : 0), nameFont, ink, 0.85 * dim); write(x, y - (low.length ? 9 : 0), wide * 2, 15) }
+      if (low.length) write(x, y + (named ? 8 : 0.5), rowWidth(low, countFont), 15)
       row(low, x, y + (named ? 8 : 0.5), countFont, ink, softOf(p), fillOf(p), dim)
     }
+    if (drawn.net) posts(inked)
     // 수도와 고른 곳은 맨 위에 그린다.
     later.reverse().forEach(f => f())
+  }
+  /** 산 통신소는 산이 있는 자리에 세모로 그린다. 글자나 배지와 겹치면 바로 옆으로 비킨다. 멀리서 볼 때는 거점만 그린다. */
+  function posts(taken) {
+    const close = cam.k * geo.middle >= 10
+    for (const { i, major, cut, picked } of drawn.net.posts.toSorted((a, b) => b.picked - a.picked || b.major - a.major)) {
+      if (!close && !major && !picked) continue
+      const [x, y] = toScreen(map.nodes[i].peak.at), size = major ? 13 : 10
+      if (x < -20 || x > view.w + 20 || y < -20 || y > view.h + 20) continue
+      const box = ([dx, dy]) => [x + dx - size / 2 - 1, y + dy - size / 2 - 1, x + dx + size / 2 + 1, y + dy + size / 2 + 1]
+      const clear = b => !taken.some(t => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1])
+      const spot = [[0, 0], ...[10, 16, 24].flatMap(d => [[0, -d], [d, 0], [-d, 0], [0, d], [d, -d], [-d, -d], [d, d], [-d, d]])].find(d => clear(box(d)))
+      // 비킬 자리도 없으면 다가갔을 때 보인다.
+      if (!spot) continue
+      taken.push(box(spot))
+      const [cx, cy] = [x + spot[0], y + spot[1]], p = new Path2D()
+      p.moveTo(cx, cy - size / 2); p.lineTo(cx + size / 2, cy + size / 2); p.lineTo(cx - size / 2, cy + size / 2); p.closePath()
+      c2d.lineJoin = 'round'
+      c2d.strokeStyle = theme.halo; c2d.lineWidth = 3.5; c2d.stroke(p)
+      c2d.fillStyle = cut ? theme.neutral : picked ? theme.primary : theme.bridge; c2d.fill(p)
+    }
   }
   const rank = i => { const p = drawn.nodes[i]; return p.role === 'from' || p.role === 'lose' || p.role === 'win' ? 3 : p.capital || p.standby ? 2 : map.nodes[i].sea ? 0 : 1 }
   const text = (s, x, y, font, color, alpha = 1) => { c2d.font = font; c2d.globalAlpha = alpha; c2d.fillStyle = color; c2d.fillText(s, x, y); c2d.globalAlpha = 1 }

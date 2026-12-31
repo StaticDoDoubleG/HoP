@@ -1,6 +1,6 @@
 // 맵 편집 화면. 한 번에 한 가지만 다룬다: 지역, 연결, 바다, 시나리오, 맵 전체.
 // 고치는 계산은 edit.js가 하고, 여기서는 무엇을 골랐는지와 되돌리기, 저장을 맡는다.
-import { COLORS, mergeRules, pickScenario, sketchMap, startTech } from '../src/core/map.js'
+import { COLORS, hasRelay, mergeRules, pickScenario, siteAt, sketchMap, startTech } from '../src/core/map.js'
 import * as ops from './edit.js'
 import { exportMap, rename } from './library.js'
 import { $, aside, esc, form, group, head, josa, main } from './panel.js'
@@ -48,11 +48,12 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
     for (const key of ['a', 'b', 'sea', 'spot']) at[key] = alive(at[key])
     if (!zoneOf(at.zone)) at.zone = null
     if (!wars().some(s => s.id === at.war)) at.war = null
+    if (at.view === 'net' && !hasRelay(sketch)) at.view = 'zone'
     if (!at.war) at.spot = null
     if (at.tab === 'war' && !at.war) at.rules = null
     if (at.seat === null) at.cap = false
     if (!at.war || !war().factions[at.seat]) at.seat = null
-    if (at.mode === 'zone' && !at.zone || at.mode === 'coast' && !at.sea || at.mode === 'give' && at.seat === null || at.mode === 'move' && !at.sea && !at.picks.length) at.mode = null
+    if (at.mode === 'zone' && !at.zone || at.mode === 'coast' && !at.sea || at.mode === 'give' && at.seat === null || at.mode === 'move' && !at.sea && !at.picks.length || at.mode === 'wire' && !region(at.picks[0])?.station) at.mode = null
     clearTimeout(timer)
     timer = setTimeout(save, 500)
     redraw()
@@ -116,6 +117,11 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
       if (at.tab !== 'sea' && id !== me) return tell('그 지역 안에서 고르세요', true)
       at.mode = null
       change(m => ops.setAt(m, me, where))
+    } else if (at.mode === 'wire') {
+      const [me] = at.picks
+      if (id === null || id === me) return redraw()
+      if (!node(id).station) return tell('통신소가 있는 곳을 누르세요', true)
+      change(m => ops.setCircuit(m, me, id, !ops.circuitOf(m, me, id)))
     } else if (BRUSH.includes(at.mode)) { if (id !== null) { strokes++; stroke = {}; brush(id) } }
     else if (at.tab === 'region') {
       if (id === null || sea) { if (at.picks.length) at.picks = []; else at.zone = null }
@@ -168,10 +174,10 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
     const nodes = plain(), mark = (id, more) => Object.assign(nodes[index(id)], more), chosen = id => mark(id, { role: 'from', tag: node(id).name })
     if (at.tab === 'region') {
       const { grades } = look()
-      if (at.view !== 'zone' && !at.zone) sketch.land.forEach(i => Object.assign(nodes[i], { tint: grades[sketch.nodes[i][at.view]], troops: sketch.nodes[i][at.view], quiet: false }))
+      if (['grain', 'industry'].includes(at.view) && !at.zone) sketch.land.forEach(i => Object.assign(nodes[i], { tint: grades[sketch.nodes[i][at.view]], troops: sketch.nodes[i][at.view], quiet: false }))
       if (at.zone) for (const r of doc.map.regions) if (r.zone === at.zone) mark(r.id, { color: accent() })
       for (const id of at.picks) mark(id, { role: 'from', tag: at.picks.length > 1 ? '' : node(id).name })
-      return { nodes, bridges, titles: at.view === 'zone' && !at.zone ? titles() : [] }
+      return { nodes, bridges, titles: at.view === 'zone' && !at.zone ? titles() : [], net: at.view === 'net' || at.mode === 'wire' || at.picks.some(id => node(id).station) ? net() : null }
     }
     if (at.tab === 'link') {
       const seams = []
@@ -200,6 +206,15 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
     }
     return { nodes, bridges, titles: titles() }
   }
+  /** 처음에 있는 통신소와 회선. 고른 통신소는 색을 달리한다. */
+  function net() {
+    const count = new Map()
+    for (const i of sketch.circuits.flat()) count.set(i, (count.get(i) ?? 0) + 1)
+    return {
+      posts: sketch.land.filter(i => sketch.nodes[i].station).map(i => ({ i, major: count.get(i) >= 3, cut: false, picked: at.picks.includes(sketch.nodes[i].id) })),
+      wires: sketch.circuits.filter(([a, b]) => [a, b].every(x => x >= sketch.nodes.length || sketch.nodes[x].peak)).map(([a, b]) => ({ a: siteAt(sketch, a), b: siteAt(sketch, b), cut: false }))
+    }
+  }
   /** 맞닿아 있지만 이어지지 않은 곳 */
   const closed = () => map.borders().filter(([a, b]) => !sketch.near[a].has(b))
 
@@ -217,6 +232,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
   function regionPanel() {
     const { map: m } = doc
     if (at.mode === 'zone') return { title: zoneOf(at.zone).name, text: '넣을 지역을 누르거나 훑으세요', fields: [] }
+    if (at.mode === 'wire') return { title: `${node(at.picks[0]).name} 회선`, text: '이을 통신소를 누르세요. 이어진 곳을 누르면 끊습니다', fields: [] }
     if (at.mode === 'move') return { title: node(at.picks[0]).name, text: '이름과 병력을 쓸 자리를 누르세요', fields: [] }
     if (at.picks.length || at.many) {
       const ids = at.picks, list = ids.map(region), one = list.length === 1, all = pick => list.every(r => pick(r) === pick(list[0])) ? pick(list[0]) : undefined
@@ -232,8 +248,10 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
           grade('grain', '곡창'), grade('industry', '산업'),
           { id: 'garrison', type: 'number', label: '중립 병력', value: all(r => r.garrison), hint: all(r => r.garrison ?? '') === undefined ? '여러 값' : `기본 ${ruleNow('start.neutralTroops')}`, set: v => change(x => { for (const r of x.regions) if (ids.includes(r.id)) { if (v === null) delete r.garrison; else r.garrison = v } }, `garrison ${key}`) },
           { id: 'highland', type: 'switch', label: '고지', sub: '통신이나 화력 기술이 있어야 점령합니다', value: list.every(r => r.highland), set: on => change(x => { for (const r of x.regions) if (ids.includes(r.id)) { if (on) r.highland = true; else delete r.highland } }) },
+          { id: 'station', type: 'switch', label: '통신소', sub: '둘레의 지역이 수도와 통신하게 합니다', value: list.every(r => r.station), set: on => change(x => ops.setStation(x, ids, on)) },
+          ...one && list[0].station ? [{ id: 'peak', type: 'text', label: '산 이름', blank: true, hint: first.name, value: list[0].peak.name, set: v => change(x => { const { peak } = x.regions.find(r => r.id === ids[0]); if (v) peak.name = v; else delete peak.name }, `peak ${key}`) }] : [],
           { id: 'hub', type: 'chips', label: '연구 거점', items: Object.entries(rules.tech).map(([id, t]) => { const on = list.every(r => r.hub?.includes(id)); return { label: t.name, on, run: () => change(x => ops.setHub(x, ids, id, !on)) } }) },
-          { id: 'acts', type: 'chips', items: [chip('select', '함께 고르기', go({ many: !at.many, picks: at.many ? ids.slice(0, 1) : ids }), at.many), ...one ? [chip('move', '표시 위치 옮기기', go({ mode: 'move' }))] : [chip('merge', '합치기', () => { at.many = false; at.picks = [ids[0]]; change(x => ops.mergeRegions(x, doc.shape, ids, ids[0])) })],
+          { id: 'acts', type: 'chips', items: [chip('select', '함께 고르기', go({ many: !at.many, picks: at.many ? ids.slice(0, 1) : ids }), at.many), ...one ? [chip('move', '표시 위치 옮기기', go({ mode: 'move' })), ...list[0].station ? [chip('link', '회선 잇기', go({ mode: 'wire' }))] : []] : [chip('merge', '합치기', () => { at.many = false; at.picks = [ids[0]]; change(x => ops.mergeRegions(x, doc.shape, ids, ids[0])) })],
             ...m.regions.length - ids.length > 1 ? [chip('delete', '맵에서 빼기', () => { at.many = false; at.picks = []; change(x => ops.removeRegions(x, doc.shape, ids)) })] : []] }
         ]
       }
@@ -247,8 +265,8 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
       ] }
     }
     return { title: '지역', text: '지도에서 고칠 지역을 고르세요', fields: [
-      { id: 'view', type: 'group', label: '지도에 보일 것', bare: true, items: [['zone', '지방'], ['grain', '곡창'], ['industry', '산업']], value: at.view, set: v => go({ view: v })() },
-      { id: 'zones', type: 'rows', pick: z => { at.zone = z.id; redraw(); map.frame(doc.map.regions.flatMap(r => r.zone === z.id ? [index(r.id)] : [])) }, items: (m.zones ?? []).map(z => ({ id: z.id, name: z.name, end: at.view === 'zone' ? `${m.regions.filter(r => r.zone === z.id).length}곳` : `${z[at.view] ?? 0}등급` })) },
+      { id: 'view', type: 'group', label: '지도에 보일 것', bare: true, items: [['zone', '지방'], ['grain', '곡창'], ['industry', '산업'], ...hasRelay(sketch) ? [['net', '통신']] : []], value: at.view, set: v => go({ view: v })() },
+      ...at.view === 'net' ? [] : [{ id: 'zones', type: 'rows', pick: z => { at.zone = z.id; redraw(); map.frame(doc.map.regions.flatMap(r => r.zone === z.id ? [index(r.id)] : [])) }, items: (m.zones ?? []).map(z => ({ id: z.id, name: z.name, end: at.view === 'zone' ? `${m.regions.filter(r => r.zone === z.id).length}곳` : `${z[at.view] ?? 0}등급` })) }],
       { id: 'acts', type: 'chips', items: [chip('add', '지방 추가', () => { let id; change(x => { id = ops.addZone(x, '새 지방') }); Object.assign(at, { zone: id }); redraw() }), chip('select', '함께 고르기', go({ many: true }))] }
     ] }
   }
@@ -368,6 +386,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
       ...f && (!node(id).sea || node(id).allow.includes('carrier')) ? [{ id: 'acts', type: 'chips', items: [
         ...f.capital === id || node(id).sea ? [] : [chip('capital', '수도로 정하기', () => change(x => ops.setCapital(war(x).factions[k], id)))],
         ...f.capital === id || node(id).sea ? [] : [chip('standby', '임시 수도', () => change(x => { const g = war(x).factions[k]; if (g.standby === id) delete g.standby; else g.standby = id }), f.standby === id)],
+        ...node(id).sea ? [] : [chip('armor', '군단', () => change(x => ops.setCorps(war(x).factions[k], id, !f.corps?.includes(id))), !!f.corps?.includes(id))],
         chip('wing', '비행단', () => { const on = !f.wings?.includes(id), error = on && ops.wingError(doc.map, f, id, rulesNow(s)); error ? tell(error, true) : change(x => ops.setWing(war(x).factions[k], id, on)) }, !!f.wings?.includes(id))
       ] }] : []
     ] }
@@ -391,6 +410,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
       { id: 'name', type: 'text', label: '이름', value: m.name, set: v => change(x => { x.name = v }, 'map name') },
       ...doc.shape ? [{ id: 'source', type: 'long', label: '출처', value: doc.shape.source, set: v => { last === 'source' || past.push(doc); last = 'source'; later = []; doc = { ...doc, shape: { ...doc.shape, source: v } }; touched = true; clearTimeout(timer); timer = setTimeout(save, 500); redraw() } }] : [],
       { id: 'ban', type: 'chips', label: '이 맵에서 쓸 수 없는 것', items: [...Object.entries(rules.tech).map(([id, t]) => [id, t.name]), ['navy', '해군']].map(([id, name]) => ({ label: name, on: !!m.ban?.includes(id), run: () => change(x => ops.setBan(x, x, id, !m.ban?.includes(id), rules)) })) },
+      ...m.geo?.km ? [{ id: 'km', type: 'number', label: '지도 좌표 1의 거리(km)', min: 0.01, step: 'any', value: m.geo.km, set: v => v > 0 && change(x => { x.geo.km = v }, 'geo km') }] : [],
       moreRules()
     ] }
   }
