@@ -228,16 +228,18 @@ function severed(ctx, state, seat, held = linked(ctx, state, seat)) {
   return cut
 }
 
-/** seat가 b를 차지하면 상대가 전술망 교란으로 새로 통제를 잃을 땅의 수. b는 빼고 센다. b가 중립이면 둘러싸이는 모든 상대를 센다. */
+/**
+ * seat가 b를 차지하면 전술망 교란으로 새로 끊기는 세력마다 [{ seat, count }]. count는 새로 통제를 잃을 땅의 수고 b는 뺀다.
+ * 끊기는 쪽이 b의 주인이 아닐 수도 있다. 수도 둘레의 마지막 한 곳이 다른 세력이나 중립의 땅일 때가 그렇다.
+ */
 export function cutBy(ctx, state, seat, b) {
-  const def = state.owner[b]
-  if (def === seat || !perk(ctx, state, seat, 'sever') || state.seats[def]?.capital === b) return 0
+  if (state.owner[b] === seat || !perk(ctx, state, seat, 'sever')) return []
   const next = { ...state, owner: state.owner.with(b, seat), loose: state.loose.with(b, false) }
-  return sum(state.seats.map((s, i) => {
-    if (i === seat || !s.alive || (def !== NEUTRAL && i !== def)) return 0
-    const before = severed(ctx, state, i)
-    return [...severed(ctx, next, i).keys()].filter(j => !before.has(j) && !ctx.map.nodes[j].sea).length
-  }))
+  return state.seats.flatMap((s, i) => {
+    if (i === seat || !s.alive || s.capital === b) return []
+    const before = severed(ctx, state, i), count = [...severed(ctx, next, i).keys()].filter(j => !before.has(j) && !ctx.map.nodes[j].sea).length
+    return count ? [{ seat: i, count }] : []
+  })
 }
 
 const landOf = (ctx, set) => [...set].filter(i => !ctx.map.nodes[i].sea)
@@ -987,8 +989,10 @@ const commands = {
   // 아래 셋은 샌드박스에서만 쓴다.
   wings(ctx, state, seat, { region, count }, events) {
     if (state.phase !== 'ops') return '지금은 비행단을 바꿀 수 없습니다'
-    if (state.owner[region] === seat && !state.troops[region]) return '병력이 있는 곳에만 비행단을 지을 수 있습니다'
-    if (!canWing(ctx, state, seat, region)) return '비행단을 둘 수 없는 곳입니다'
+    // 있는 비행단을 빼는 것은 병력이 없어도 된다.
+    const removing = count === 0 && isFree(state, seat) && !!wingAt(state, seat, region)
+    if (!removing && state.owner[region] === seat && !state.troops[region]) return '병력이 있는 곳에만 비행단을 지을 수 있습니다'
+    if (!removing && !canWing(ctx, state, seat, region)) return '비행단을 둘 수 없는 곳입니다'
     if (count !== 0 && count !== 1) return '비행단은 한 지역에 하나만 둘 수 있습니다'
     const s = state.seats[seat]
     loseWing(state, seat, region)

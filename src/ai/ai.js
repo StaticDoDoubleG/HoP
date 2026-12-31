@@ -185,7 +185,7 @@ function tighten(w, i) {
   return w.view.seats.reduce((total, s, k) => {
     if (k === w.seat || !s.alive || s.capital === null || !w.ctx.map.near[s.capital].has(i) || node(w, i).sea) return total
     const ring = ringOf(w, s.capital), left = ring.filter(j => w.view.owner[j] !== w.seat).length
-    return total + 1 + 3 * (1 - left / ring.length) + (left <= 2 ? Math.min(12, cutBy(w.ctx, w.view, w.seat, i) * 0.1) : 0)
+    return total + 1 + 3 * (1 - left / ring.length) + (left <= 2 ? Math.min(12, cutBy(w.ctx, w.view, w.seat, i).reduce((n, x) => n + x.count, 0) * 0.1) : 0)
   }, 0)
 }
 

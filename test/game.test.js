@@ -492,6 +492,10 @@ test('병력이 없는 곳에는 샌드박스에서도 비행단을 두지 못�
   const c = make({ sandbox: 0 }), free = { ...s, options: c.options }
   assert.equal(canWing(c, free, 0, id('plain')), false)
   assert.match(apply(c, free, 0, { type: 'wings', region: id('plain'), count: 1 }).error, /병력이 있는 곳에만/)
+  assert.match(apply(c, free, 0, { type: 'wings', region: id('plain'), count: 0 }).error, /병력이 있는 곳에만/)
+  free.seats[0].wings.push(wing('plain'))
+  assert.equal(wingAt(run(free, { type: 'wings', region: id('plain'), count: 0 }, 0, c), 0, id('plain')), null, '이미 있는 비행단을 빼는 것은 된다')
+  assert.ok(apply(ctx, { ...free, options: s.options }, 0, { type: 'wings', region: id('plain'), count: 0 }).error)
 })
 
 test('함대를 없애면 빈 바다가 되고, 항모의 비행단도 잃는다', () => {
@@ -780,7 +784,7 @@ test('샌드박스인 세력은 끊기지 않는다', () => {
 test('전술망이 새로 끊기면 미리 센 만큼 알리고, 한 번만 알린다', () => {
   const s = siege({ signals: 4 }, { network: 2 }), at = n => id(n)
   s.seats[1].standby = null
-  assert.deepEqual([cutBy(ctx, s, 0, at('camp')), cutBy(ctx, s, 0, at('fort')), cutBy(ctx, s, 0, at('base')), cutBy(ctx, siege({ signals: 3 }), 0, at('camp'))], [2, 0, 0, 0])
+  assert.deepEqual([cutBy(ctx, s, 0, at('camp')), cutBy(ctx, s, 0, at('fort')), cutBy(ctx, s, 0, at('base')), cutBy(ctx, siege({ signals: 3 }), 0, at('camp'))], [[{ seat: 1, count: 2 }], [], [], []])
   // 수도를 지나지 않고 camp로 가는 길을 하나 낸다.
   const c = make({}, { ...field, links: [...field.links, ['depot', 'camp']] }), r = apply(c, s, 0, { type: 'march', path: [at('depot'), at('camp')], troops: 20 })
   assert.deepEqual(r.events.at(-1), { type: 'severed', seat: 1, by: 0, region: at('base'), count: 2 })
@@ -791,6 +795,22 @@ test('전술망이 새로 끊기면 미리 센 만큼 알리고, 한 번만 알�
   late.seats[1].standby = null
   const learned = apply(ctx, late, 0, { type: 'research', tech: 'signals' })
   assert.deepEqual(learned.events.map(e => e.type), ['research', 'severed'], '이미 둘러싸고 있었으면 연구를 마치는 순간 끊긴다')
+})
+
+test('수도 둘레의 마지막 한 곳이 다른 세력이나 중립의 땅이어도 둘러싸인 세력이 끊긴다', () => {
+  const c = make({}, { ...field, links: [...field.links, ['base', 'far'], ['depot', 'camp']] }), at = id
+  for (const owner of [2, NEUTRAL]) {
+    // 1번의 수도 base는 depot, camp, far에 둘러싸이고 outpost와 fort는 떨어져 있다. 남은 한 곳은 camp다.
+    const s = createGame(c, { seats: 3 })
+    for (const [n, seat, troops] of [['home', 0, 5], ['depot', 0, 30], ['far', 0, 5], ['base', 1, 5], ['camp', owner, 2], ['outpost', 1, 3], ['fort', 1, 3], ['cape', 2, 5]]) { s.owner[at(n)] = seat; s.troops[at(n)] = troops }
+    Object.assign(s, { phase: 'ops', turn: 0 })
+    for (const [k, n] of [[0, 'depot'], [1, 'base'], [2, 'cape']]) s.seats[k].capital = at(n)
+    s.seats[0].tech = { signals: 4 }
+    s.seats[1].tech = { network: 2 }
+    assert.deepEqual(cutBy(c, s, 0, at('camp')), [{ seat: 1, count: 2 }])
+    const r = apply(c, s, 0, march(['depot', 'camp'], 20))
+    assert.deepEqual(r.events.filter(e => e.type === 'severed'), [{ type: 'severed', seat: 1, by: 0, region: at('base'), count: 2 }])
+  }
 })
 
 test('교란으로 끊긴 채 수도를 빼앗기면 끊긴 곳은 잔류 세력으로 남고, 다른 연구로는 돌아오지 않는다', () => {
