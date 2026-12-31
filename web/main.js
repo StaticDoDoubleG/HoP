@@ -1,6 +1,6 @@
 // 단독 모드 화면. 이 브라우저 안의 Host에게 명령을 보내고, 받은 상태만 그린다. 맵 고르기와 편집 화면으로 오가는 일도 맡는다.
 import { Host } from '../src/host/host.js'
-import { FORMAT, MAX_FILL, NEUTRAL, bestStrike, blockOf, bridgeError, canBase, canFill, canTake, canWing, commandMap, createContext, createGame, cutBy, effect, entryError, flightCap, income, isFree, joiners, jointPlan, kindsOf, level, marchPlan, missilePlan, movable, perk, researchError, shellPlan, shellers, sorties, strikePlan, strikeRange, strikers, techCost, wingAt, wingError } from '../src/core/game.js'
+import { FORMAT, MAX_FILL, NEUTRAL, bestStrike, blockOf, bridgeError, canBase, canCapital, canFill, canTake, canWing, commandMap, createContext, createGame, cutBy, doomed, effect, entryError, flightCap, income, isFree, joiners, jointPlan, kindsOf, level, marchPlan, missilePlan, movable, perk, researchError, shellPlan, shellers, sorties, strikePlan, strikeRange, strikers, techCost, wingAt, wingError } from '../src/core/game.js'
 import { COLORS, checkMap, pickScenario, sketchMap } from '../src/core/map.js'
 import { digits } from './digits.js'
 import { createEditor } from './editor.js'
@@ -59,9 +59,9 @@ const screen = () => document.body.dataset.screen, at = (...names) => names.incl
  * 화면에서만 쓰는 상태: 고른 곳, 진격 경로, 병력, 고른 행동.
  * placing은 새 비행단을 지을 곳을 고르는 중인지, kind는 직접 고른 편대 종류(없으면 가장 알맞은 것), hit는 방금 친 곳, lead는 그곳을 치는 주 버튼(폭격, 포격, 미사일),
  * joint는 합동 공격을 고르는 중일 때의 { to, out }(out은 뺀 부대), dropping은 작전 중에 남은 충원을 놓는 중인지, order는 연구 화면의 순서, began은 지금 차례가 시작된 때, arrive는 내 턴이 막 시작됐는지다.
- * note는 잘못되었거나 나쁜 소식, done은 방금 한 일로 달라진 것, kept는 내 턴을 마칠 때 통제하던 곳이다.
+ * note는 잘못되었거나 나쁜 소식, done은 방금 한 일로 달라진 것, kept는 내 턴을 마칠 때 통제하던 곳, fall은 빼앗겨서 그 세력을 지게 한 마지막 수도를 문장의 주어로 적은 것이다.
  */
-const ui = { sel: null, path: null, troops: 1, fill: 100, action: null, moving: false, filling: false, placing: false, kind: null, hit: null, lead: null, joint: null, dropping: false, order: null, began: 0, panel: false, note: '', done: '', news: '', lost: [], kept: new Set(), hurry: false, home: null, arrive: false }
+const ui = { sel: null, path: null, troops: 1, fill: 100, action: null, moving: false, filling: false, placing: false, kind: null, hit: null, lead: null, joint: null, dropping: false, order: null, began: 0, panel: false, note: '', done: '', news: '', lost: [], kept: new Set(), fall: '', hurry: false, home: null, arrive: false }
 const clear = () => Object.assign(ui, { sel: null, path: null, action: null, moving: false, filling: false, placing: false, kind: null, hit: null, joint: null, dropping: false, note: '' })
 
 map = createMap($('map'), {
@@ -111,7 +111,7 @@ function start(saved, test = false) {
   host = new Host({ map: doc.map, rules, options: ctx.options, seed: Date.now() >>> 0, saved: saved?.game, seats: Array.from({ length: count }, (_, i) => i === me ? 'human' : level) })
   ctx = host.ctx
   clear()
-  Object.assign(ui, { panel: false, news: '', lost: [], hurry: false, home: null, arrive: false })
+  Object.assign(ui, { panel: false, news: '', lost: [], fall: '', hurry: false, home: null, arrive: false })
   host.join(me, receive)
   ui.kept = held()[me]
   prepare()
@@ -180,7 +180,9 @@ function happen(e) {
     ui.note = !count ? '' : count > 3 || names.length < count ? `${names.slice(0, 2).join(', ')} 등 ${count}곳을 빼앗겼습니다` : `${josa(names.join(', '), '을', '를')} 빼앗겼습니다`
     // 끊긴 뒤에 더 빼앗기거나 수도가 옮겨 갈 수 있으므로 지금 남은 수를 센다. 새 수도를 고를 때는 따로 안내한다.
     const cut = view.seats[me].capital === null ? 0 : [...ui.kept].filter(i => view.owner[i] === me && !node(i).sea && !held()[me].has(i)).length
-    if (cut) ui.note = `${ui.note && `${ui.note}. `}${cut}곳이 수도와 통신이 끊겼습니다`
+    // 수도를 빼앗기면 바로 지는 동안에는 턴마다 다시 알린다.
+    const more = doomed(ctx, view, me) ? severance() : cut ? `${cut}곳이 수도와 통신이 끊겼습니다` : ''
+    if (more) ui.note = `${ui.note && `${ui.note}. `}${more}`
     ui.lost = []
     ui.arrive = true
     prepare()
@@ -204,7 +206,10 @@ function happen(e) {
     tell(text, 1500)
   } else if (e.type === 'relocated') tell(`${who} 임시 수도 ${josa(place(e.region), '으로', '로')} 옮겼습니다`, 1200)
   else if (e.type === 'capital') tell(`${who} ${josa(place(e.region), '을', '를')} 새 수도로 정했습니다`, 900)
-  else if (e.type === 'eliminated') tell(`${who} 탈락했습니다`, 1200)
+  else if (e.type === 'eliminated') {
+    ui.fall = e.region === undefined ? '' : `${e.cut ? '통신이 끊긴' : '마지막 남은'} ${josa(place(e.region), '이', '가')}`
+    tell(ui.fall ? `${ui.fall} 함락되어 ${who} 졌습니다` : `${who} 탈락했습니다`, 1200)
+  }
   else if (e.type === 'bridge') tell(`${josa(ctx.map.bridges[e.bridge].name, '이', '가')} ${e.up ? '복구됐습니다' : '끊겼습니다'}`, 900)
   else if (e.type === 'research') tell(`${who} ${ctx.rules.tech[e.tech].name} ${e.level}단계를 연구했습니다`, 500)
   else if (e.type === 'pick') tell(`${who} ${place(e.region)}에서 시작합니다`, 450)
@@ -402,7 +407,7 @@ function actions() {
   if (view.phase !== 'ops') return list
   if (mine && s.pool) list.push({ icon: 'add', label: `충원 ${s.pool}명 배치`, dropping: true, at: i })
   if (mine && movable(ctx, view, i) > 0 && [...ctx.map.near[i].keys()].some(j => view.owner[j] === me)) list.push({ icon: 'move', label: '병력 옮기기', moving: true })
-  if (mine && !node(i).sea && i !== s.capital && i !== s.standby) list.push({ icon: 'standby', label: '임시 수도로 지정', verb: '임시 수도로 지정', tell: '수도를 잃으면 이곳이 바로 수도가 됩니다', cmd: { type: 'standby', region: i }, op: true })
+  if (mine && !node(i).sea && i !== s.capital && i !== s.standby) list.push({ icon: 'standby', label: '임시 수도로 지정', verb: '임시 수도로 지정', tell: '수도를 잃으면 이곳으로 옮깁니다. 통신이 끊긴 땅이 더 많으면 옮기지 못하고 집니다', cmd: { type: 'standby', region: i }, op: true })
   const busy = free() ? '' : '. 맡은 부대는 이번 턴에 더 움직이지 못합니다'
   ctx.map.bridges.forEach((b, k) => {
     if (!b.ends.includes(i) || bridgeError(ctx, view, me, b.ends)) return
@@ -527,18 +532,30 @@ function drawSetup() {
   main({ label: '시작', run: () => start() })
 }
 
+/** 빼앗으면 그 주인이 바로 지는 상대 수도인지 */
+const fatal = to => { const o = view.owner[to]; return o !== NEUTRAL && o !== me && view.seats[o].capital === to && doomed(ctx, view, o) }
+const ending = to => view.seats.some((s, i) => s.alive && i !== me && i !== view.owner[to]) ? `${josa(title(view.owner[to]), '이', '가')} 집니다` : '게임에서 이깁니다'
 /** 그곳을 점령하면 끊기는 통신. 결과 문장 뒤에 붙인다. 여러 세력이 끊기면 가장 많이 끊기는 쪽만 적는다. */
 function severs(to) {
+  if (fatal(to)) return `. ${ending(to)}`
   const [most] = cutBy(ctx, view, me, to).toSorted((a, b) => b.count - a.count)
   return most ? `. ${title(most.seat)} ${most.count}곳의 통신이 끊깁니다` : ''
 }
+
+/** 수도를 빼앗기면 바로 지는 까닭. 수도에서 닿지 않는 땅의 수로 적는다. */
+function severance() {
+  const near = reach(view.seats[me].capital), cut = view.owner.reduce((n, o, i) => n + (o === me && !node(i).sea), 0) - near
+  return cut ? `${cut}곳이 수도와 통신이 끊겨, 수도를 빼앗기면 집니다` : '남은 땅이 수도뿐이라, 빼앗기면 집니다'
+}
+/** 내 수도를 골랐을 때의 경고. 빼앗겨도 지지 않으면 null이다. */
+const peril = i => i === view.seats[me].capital && doomed(ctx, view, me) ? severance() : null
 
 function drawGame(steps) {
   const s = view.seats[me], i = ui.sel, list = actions(), action = list.find(a => a.cmd && JSON.stringify(a.cmd) === ui.action)
   const note = (text, bad = false) => ui.note ? [ui.note, true] : action ? [action.tell, false] : [text, bad]
   if (view.phase === 'over') {
-    const won = view.winner === me, who = josa(title(view.winner), '이', '가').replace(/^나가$/, '내가'), why = { share: `전체 지역의 ${Math.round(ctx.rules.victory.share * 100)}%를 차지했습니다`, last: '끝까지 살아남았습니다', capital: '통신이 끊긴 상대의 수도를 점령했습니다', rounds: '가장 많은 지역을 차지한 채 마지막 라운드가 끝났습니다' }[view.reason]
-    head(won ? '승리했습니다' : '패배했습니다', `${who} ${why}`)
+    const won = view.winner === me, who = josa(title(view.winner), '이', '가').replace(/^나가$/, '내가'), why = { share: `전체 지역의 ${Math.round(ctx.rules.victory.share * 100)}%를 차지했습니다`, last: '끝까지 살아남았습니다', rounds: '가장 많은 지역을 차지한 채 마지막 라운드가 끝났습니다' }[view.reason]
+    head(won ? '승리했습니다' : '패배했습니다', view.reason === 'capital' && ui.fall ? `${ui.fall} 함락됐습니다` : `${who} ${why ?? '상대의 수도를 점령했습니다'}`)
     return main({ label: '처음으로', run: quit })
   }
   if (!myTurn()) {
@@ -548,9 +565,9 @@ function drawGame(steps) {
   }
   if (ui.panel) return drawTechs()
   if (view.phase === 'pick' || view.phase === 'capital') {
-    const first = view.phase === 'pick', ok = i !== null && !node(i).sea && view.owner[i] === (first ? NEUTRAL : me)
+    const first = view.phase === 'pick', ok = i !== null && (first ? !node(i).sea && view.owner[i] === NEUTRAL : canCapital(ctx, view, me, i))
     const near = ctx.rules.command.afterFall + (first ? 0 : effect(ctx, view, me, 'network', 'afterFall', 0)), all = !first && !!effect(ctx, view, me, 'network', 'free', 0)
-    head(i === null ? (first ? '시작할 곳을 고르세요' : '새 수도를 고르세요') : node(i).name, ...note(ok || i === null ? (first ? '곡창은 충원을, 산업은 연구를 빠르게 합니다' : all ? '수도를 옮겨도 모든 부대를 움직일 수 있습니다' : `새 수도${near > 1 ? `에서 ${near}칸 안` : '와 맞닿은 지역'}의 부대만 움직일 수 있습니다`) : first ? '비어 있는 지역만 고를 수 있습니다' : '내 지역만 고를 수 있습니다', !ok && i !== null))
+    head(i === null ? (first ? '시작할 곳을 고르세요' : '새 수도를 고르세요') : node(i).name, ...note(ok || i === null ? (first ? '곡창은 충원을, 산업은 연구를 빠르게 합니다' : all ? '수도를 옮겨도 모든 부대를 움직일 수 있습니다' : `새 수도${near > 1 ? `에서 ${near}칸 안` : '와 맞닿은 지역'}의 부대만 움직일 수 있습니다`) : first ? '비어 있는 지역만 고를 수 있습니다' : view.owner[i] === me && !node(i).sea ? '통신이 끊긴 곳은 수도로 정할 수 없습니다' : '내 지역만 고를 수 있습니다', !ok && i !== null))
     if (i !== null) drawTags(i)
     return main({ label: first ? '여기서 시작' : '수도로 정하기', off: !ok, run: () => send({ type: view.phase, region: i }) })
   }
@@ -561,7 +578,7 @@ function drawGame(steps) {
   if (ui.joint) return drawJoint(jointNow())
   if (view.phase === 'deploy') {
     const ok = i !== null && held()[me].has(i)
-    head(i === null ? `충원 ${s.pool}명` : node(i).name, ...note(i === null ? '배치할 지역을 고르세요' : ok ? `새로 온 병력 ${s.pool}명을 배치합니다` : '내가 통제하는 지역에만 배치할 수 있습니다', i !== null && !ok))
+    head(i === null ? `충원 ${s.pool}명` : node(i).name, ...note(i === null ? '배치할 지역을 고르세요' : ok ? peril(i) ?? `새로 온 병력 ${s.pool}명을 배치합니다` : '내가 통제하는 지역에만 배치할 수 있습니다', i !== null && !ok))
     if (i !== null) drawTags(i)
     if (action) return main({ label: action.verb, run: () => send(action.cmd) })
     if (ok) drawAmount(s.pool)
@@ -598,11 +615,12 @@ function drawGame(steps) {
     return end()
   }
   drawTags(i)
+  const last = fatal(i) ? `. 빼앗으면 ${ending(i)}` : ''
   const lead = view.owner[i] === me ? null : leadOn(i), why = idle(i), rest = why && view.owner[i] !== me ? [['비행단', why]] : []
   if (!action && lead) {
     const raid = lead === 'strike' ? raidOn(i) : null, fire = lead === 'strike' ? null : fireOn(lead, i), hit = raid?.hit ?? fire?.hit
     const text = !view.troops[i] ? '비었습니다. 맞닿은 내 부대를 누르면 싸우지 않고 들어갑니다' : lead === 'strike' ? noRaid(i) : FIRE[lead].none
-    head(node(i).name, ...note(hit ? damage(hit) : raid ? `공중전: 우리 ${raid.duel.lost}기 모두 격추, 상대 ${raid.duel.killed}기 손실. 폭격하지 못합니다` : text, !!raid && !hit))
+    head(node(i).name, ...note((hit ? damage(hit) : raid ? `공중전: 우리 ${raid.duel.lost}기 모두 격추, 상대 ${raid.duel.killed}기 손실. 폭격하지 못합니다` : text) + last, !!raid && !hit))
     if (raid?.kinds.length > 1) form([{ id: 'kind', type: 'group', label: '편대 종류', bare: true, items: raid.kinds.map(k => [k, esc(short(kindOf(k).name))]), value: raid.kind, set: k => { ui.kind = k; ui.note = ''; render() } }])
     drawRows([...raid ? raidRows(raid) : hit && lead === 'missile' ? raidRows({ kind: 'high', hit, duel: null, around: [] }) : [], ...rest])
     // 연달아 누르다가 턴이 끝나지 않도록, 더 칠 수 없으면 버튼을 끈 채로 둔다.
@@ -610,23 +628,27 @@ function drawGame(steps) {
   }
   const wing = mine && !ui.moving && !action ? wingAt(view, me, i) : null
   drawRows(wing ? [[`비행기 ${wing.all}/${flightCap(ctx, view, me) * ctx.rules.air.size}기`, why ?? kindsOf(ctx, view, me).map(k => short(kindOf(k).name)).join(', ')]] : rest)
-  head(node(i).name, ...note(ui.moving ? '병력을 옮길 내 지역을 고르세요' : mine ? (movable(ctx, view, i) ? '진격할 곳을 고르세요' : free() ? '움직일 병력이 없습니다' : '이번 턴에 더 움직일 병력이 없습니다')
-    : view.owner[i] === me ? view.loose[i] ? '통제가 끊긴 부대입니다. 병력을 보내면 다시 이어집니다' : '수도와 통신이 끊겨 제자리만 지킵니다' : noRaid(i)))
+  head(node(i).name, ...note(ui.moving ? '병력을 옮길 내 지역을 고르세요' : mine ? peril(i) ?? (movable(ctx, view, i) ? '진격할 곳을 고르세요' : free() ? '움직일 병력이 없습니다' : '이번 턴에 더 움직일 병력이 없습니다')
+    : view.owner[i] === me ? view.loose[i] ? '통제가 끊긴 부대입니다. 병력을 보내면 다시 이어집니다' : '수도와 통신이 끊겨 제자리만 지킵니다' : noRaid(i) + last))
   if (action) return main({ label: action.verb, run: () => send(action.cmd) })
   end()
 }
 
 /**
- * 수도와 임시 수도의 꼬리표. 그곳에서 통제하는 땅으로 이어져 닿는 곳을 자신까지 센다.
+ * 수도나 임시 수도인 i에서 통제하는 땅으로 이어져 닿는 곳의 수. 자신까지 센다.
  * 떨어져 있어도 통제하는 땅은 수도와 통신하는 것으로 본다. 전술망이 끊기면 두 곳의 수가 갈라진다.
  */
-function command(i) {
-  const { capital, standby } = view.seats[view.owner[i]] ?? {}
-  if (i !== capital && i !== standby) return ''
-  const all = held()[view.owner[i]], group = new Set(all.has(standby) ? [standby] : [])
+function reach(i) {
+  const { capital, standby } = view.seats[view.owner[i]], all = held()[view.owner[i]], group = new Set(all.has(standby) ? [standby] : [])
   for (const a of group) for (const b of ctx.map.near[a].keys()) if (all.has(b)) group.add(b)
-  const reach = i === standby ? [...group] : [...all].filter(x => group.has(capital) || !group.has(x)), n = reach.filter(x => !node(x).sea).length
-  return `${i === capital ? '수도' : '임시 수도'}, ${n > 1 ? `${n}곳과 통신` : '통신 고립'}`
+  return (i === standby ? [...group] : [...all].filter(x => group.has(capital) || !group.has(x))).filter(x => !node(x).sea).length
+}
+/** 수도와 임시 수도의 꼬리표 */
+function command(i) {
+  const s = view.seats[view.owner[i]]
+  if (i !== s?.capital && i !== s?.standby) return ''
+  const n = reach(i)
+  return `${i === s.capital ? '수도' : '임시 수도'}, ${n > 1 ? `${n}곳과 통신` : '통신 고립'}`
 }
 
 function drawTags(i) {
