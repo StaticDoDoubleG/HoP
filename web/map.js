@@ -140,7 +140,7 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
   // role: from 고른 곳, open 진격할 수 있는 곳, via 지나는 곳, win·lose 진격 결과. far는 이번에 닿지 못하는 남의 땅, quiet는 병력이 남겨 두는 수와 같아 숫자를 쓰지 않는 곳
   // wings는 비행단이 있는 곳(1), bombed는 고른 편대가 함께 칠 곳, flown은 그 비행단이 이번 턴에 이미 뜬 것, rest는 지금 움직일 일이 없는 내 부대(숫자를 옅게 쓴다), cleared는 공군이 비운 곳(빗금)
   // net은 통신망이다: { posts: [{ i, major, cut, picked }], wires: [{ a, b, cut, text }] }. posts는 산 통신소가 있는 지역(major는 거점), wires의 a와 b는 지도 좌표다.
-  // 편집할 때는 더 넣는다: 지역마다 tint [바탕색, 글자색]와 tag(작은 지역을 골랐을 때 숫자 대신, 바다에는 늘 쓸 말), 그리고 seams [{ a, b, ink }](두 곳을 잇는 선)와 titles [{ at, text }](멀리서 볼 때 쓸 이름)
+  // 편집할 때는 더 넣는다: 지역마다 tint [바탕색, 글자색]와 tag(작은 지역을 골랐을 때 숫자 대신, 바다에는 늘 쓸 말)와 crowd(여러 곳을 고른 것이라, 숫자가 겹치면 하나만 쓴다), 그리고 seams [{ a, b, ink }](두 곳을 잇는 선)와 titles [{ at, text }](멀리서 볼 때 쓸 이름)
 
   function ask() { if (!dirty) { dirty = true; requestAnimationFrame(paint) } }
 
@@ -267,7 +267,8 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
     if (drawn.nodes.some(n => n.far)) { const p = new Path2D(); map.land.forEach(i => { if (drawn.nodes[i].far) p.addPath(areas[i]) }); c2d.fillStyle = theme.veil; c2d.fill(p, 'evenodd') }
     hatch(areas)
     for (const i of map.land) if (drawn.nodes[i].bombed) { stroke(areas[i], theme.halo, 3.5); stroke(areas[i], theme.primary, 2) }
-    for (const i of from) { stroke(areas[i], theme.halo, 5); stroke(areas[i], theme.primary, 3) }
+    // 여러 곳을 함께 골랐으면 멀리서는 테두리가 뭉치지 않게 가늘게 그린다.
+    for (const i of from) { const thin = drawn.nodes[i].crowd ? mix(0.3, 1, closeness()) : 1; if (thin > 0.5) stroke(areas[i], theme.halo, 5 * thin); stroke(areas[i], theme.primary, 3 * thin) }
     for (const i of role('lose')) stroke(areas[i], theme.error, 3)
     for (const [i, t] of pulses) { c2d.globalAlpha = clamp(1 - t, 0, 1) * 0.6; c2d.fillStyle = theme.primary; if (!map.nodes[i].sea) c2d.fill(areas[i], 'evenodd') }
     c2d.globalAlpha = 1
@@ -359,7 +360,7 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
       const wide = textWidth(n.name, nameFont) / 2, named = r >= 19 && wide <= r * 1.25
       if (p.capital || p.standby) { const crew = close ? wingsOf(p) : []; free(x, y, 60 + rowWidth(crew, countFont), 30); write(x, y - (named ? 10 : 0), 60 + rowWidth(crew, countFont), 30); if (named) write(x, y + 15, wide * 2, 15); later.push(() => { badge(x, y - (named ? 10 : 0), p, crew); if (named) text(n.name, x, y + 15, nameFont, ink) }); continue }
       const inside = close && r >= 8.5 && textWidth(count, countFont) / 2 <= r * 1.25
-      if (picked && !named && p.tag !== '') { free(x, y, 40, 26); write(x, y, 50, 26); later.push(() => p.tag ? pill(p.tag, x, y, p, nameFont) : pill(tally, x, y, p, countFont, wingsOf(p))); continue }
+      if (picked && !named && p.tag !== '') { if (!free(x, y, 40, 26) && p.crowd) continue; write(x, y, 50, 26); later.push(() => p.tag ? pill(p.tag, x, y, p, nameFont) : pill(tally, x, y, p, countFont, wingsOf(p))); continue }
       // 한 명만 지키는 곳은 숫자를 쓰지 않는다. 숫자가 보이면 부대가 있는 곳이다.
       const counted = (inside || !close && p.major && cam.k * geo.middle >= 8) && (!p.quiet || p.wings || picked) && count !== '', dim = p.far ? 0.5 : 1, own = counted ? [tally] : []
       // 병력 옆에 비행단을, 비행단이 없으면 고지를 표시한다. 통신소가 있는 고지는 통신소만 그린다. 병력 없이 비행단만 보이면 빈 기지로 읽히므로 숫자가 먼저다. 지역 안에 들어가지 않으면 다가갔을 때 보인다.
