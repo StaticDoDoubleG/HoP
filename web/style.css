@@ -218,7 +218,7 @@ input[type=range]:disabled { opacity: .38 }
   #content { display: flex; flex-direction: column }
   #content > * { flex-shrink: 0 }
   #steps, #amount { order: 1 }
-  body[data-screen=game]:has(#form:not([hidden])) :is(#seats, #tags:not(:has(.hq)), #tags li:not(.hq)) { display: none }
+  body[data-screen=game]:has(#form:not([hidden])) #seats { display: none }
   /* 연구 화면은 길고 진격할 때는 고를 것이 많아서 세력 목록 자리까지 쓴다. */
   body:is([data-panel], [data-march]) #seats { display: none }
   #zoom { flex-direction: row }
