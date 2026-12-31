@@ -430,15 +430,18 @@ test('여러 곳의 병력과 세력을 한꺼번에 바꾼다', () => {
     fine(map)
   }
   {
-    // 바다의 함대도 늘고, 작은 수의 10%도 1은 바뀌고, 1보다 줄지 않는다. 같은 곳을 두 번 적어도 한 번만 바뀐다.
+    // 바다의 함대도 늘고, 비율은 반올림하고, 1보다 줄지 않는다. 같은 곳을 두 번 적어도 한 번만 바뀐다.
     const { map, s, south, north } = start()
     edit.growTroops(s, mixed, { add: 2 })
     assert.deepEqual([south.holds.home, south.holds.bay, north.holds.camp, south.holds.ford], [11, 3, 5, undefined])
-    edit.growTroops(s, mixed, { rate: 0.1 })
-    assert.deepEqual([south.holds.home, south.holds.bay, north.holds.camp], [12, 4, 6])
+    edit.growTroops(s, mixed, { rate: 1 })
+    assert.deepEqual([south.holds.home, south.holds.bay, north.holds.camp], [22, 6, 10])
+    edit.setTroops(s, ['bay'], 3); edit.setTroops(s, ['isle'], 1)
+    edit.growTroops(s, mixed, { rate: -0.5 })
+    assert.deepEqual([south.holds.home, south.holds.bay, south.holds.isle, north.holds.camp], [11, 1, 1, 5])
     edit.setTroops(s, ['home'], 100); edit.setTroops(s, ['isle', 'bay'], 1)
     edit.growTroops(s, mixed, { rate: -0.1 })
-    assert.deepEqual([south.holds.home, south.holds.isle, south.holds.bay, north.holds.camp], [90, 1, 1, 5])
+    assert.deepEqual([south.holds.home, south.holds.isle, south.holds.bay, north.holds.camp], [90, 1, 1, 4])
     edit.growTroops(s, mixed, { add: -10 })
     assert.deepEqual([south.holds.home, south.holds.isle, north.holds.camp], [80, 1, 1])
     fine(map)
@@ -459,10 +462,12 @@ test('여러 곳의 병력과 세력을 한꺼번에 바꾼다', () => {
   {
     const { map } = start(), at = id => map.regions.find(r => r.id === id).garrison
     edit.setGarrison(map, ['ford', 'far'], 10)
-    edit.growGarrison(map, ['ford', 'edge'], { rate: 0.1 }, 2)
-    assert.deepEqual([at('ford'), at('far'), at('edge')], [11, 10, 3])
+    edit.growGarrison(map, ['ford', 'edge'], { rate: 0.5 }, 2)
+    assert.deepEqual([at('ford'), at('far'), at('edge')], [15, 10, 3])
     edit.growGarrison(map, ['ford', 'edge', 'hill'], { add: -5 }, 2)
-    assert.deepEqual([at('ford'), at('edge'), at('hill')], [6, 0, 0])
+    assert.deepEqual([at('ford'), at('edge'), at('hill')], [10, 0, 0])
+    edit.growGarrison(map, ['ford', 'edge'], { rate: 1 }, 2)
+    assert.deepEqual([at('ford'), at('edge')], [20, 0])
     fine(map)
     edit.setGarrison(map, ['ford', 'far', 'edge', 'hill'], null)
     assert.deepEqual(map, field)

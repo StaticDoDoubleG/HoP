@@ -243,8 +243,8 @@ export function give(map, s, k, ids, troops) {
 /** 가진 땅을 내놓는다. 수도였으면 수도도 비운다. */
 export const release = drop
 
-/** 지금 병력을 step만큼 바꾼 값. step은 { add: 1 }이나 { rate: 0.1 }이고 음수면 줄인다. 비율은 반올림하되 적어도 1은 바뀐다. */
-const stepped = (n, { add = 0, rate = 0 }, least) => Math.max(least, n + (rate ? Math.sign(rate) * Math.max(1, Math.round(n * Math.abs(rate))) : add))
+/** 지금 병력을 step만큼 바꾼 값. step은 { add: 1 }이나 { rate: 0.5 }이고 음수면 줄인다. 비율로 바뀌는 수는 반올림하므로 홀수의 절반은 버림이 된다(3은 1). */
+const stepped = (n, { add = 0, rate = 0 }, least) => Math.max(least, n + (rate ? Math.sign(rate) * Math.round(n * Math.abs(rate)) : add))
 /** 고른 곳 가운데 세력이 가진 곳마다 병력을 바꾼다. 중립은 건너뛴다. */
 const eachHeld = (s, ids, change) => { for (const { holds } of s.factions) for (const id of new Set(ids)) if (Object.hasOwn(holds, id)) holds[id] = change(holds[id]) }
 /** 세력이 가진 곳의 병력을 모두 같은 수로 맞춘다. 중립은 건너뛴다. */
