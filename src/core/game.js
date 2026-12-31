@@ -2,10 +2,10 @@
 //   ctx   = createContext({ map, rules, options })   바뀌지 않는 것
 //   state = JSON으로 저장 가능한 값                   바뀌는 것
 //   apply(ctx, state, seat, cmd) → { state, events } 또는 { error }
-import { compileMap, distances, mergeRules, modernize, relayOf, startTech } from './map.js'
-import { harmOf, hasRelay, joinRegion, mend, moveStandby, reached, renew, setHarm, startLines, startRelay, workError } from './relay.js'
+import { compileMap, distanceKm, distances, mergeRules, modernize, relayOf, startTech } from './map.js'
+import { harmOf, hasRelay, joinRegion, mend, moveStandby, reached, renew, setFresh, setHarm, startLines, startRelay, workError } from './relay.js'
 
-export { baseOf, baseSite, circuits, harmOf, hasRelay, lineReach, linkTargets, regionOf, serviceArea, stationLinks, stations, workError, workGain, worksCap, worksFor } from './relay.js'
+export { baseOf, baseSite, circuits, harmOf, hasRelay, joining, lineReach, linkTargets, regionOf, serviceArea, stationLinks, stations, workError, workGain, worksCap, worksFor } from './relay.js'
 
 export const NEUTRAL = -1
 /** 저장한 판의 형식. 다르면 이어하지 않는다. */
@@ -789,6 +789,37 @@ function capture(ctx, state, seat, b, events) {
   joinRegion(ctx, state, seat, b)
 }
 
+/** 두 지역의 표시 위치 사이의 거리(km) */
+const landGap = ({ map }, a, b) => distanceKm(map, map.nodes[a].at, map.nodes[b].at)
+/** 시작할 때 수도에서 함께 차지하는 거리(km). 거리를 잴 수 없는 맵에서는 0이다. */
+const landReach = ({ map, rules }) => map.geo ? rules.start.land ?? 0 : 0
+
+/** 지금 region을 시작할 곳으로 고르면 함께 차지할 중립 땅. 먼저 정해진 수도와 같거나 더 먼 곳은 빼고, 나중에 고르는 세력에게 더 내줄 수 있다. */
+export function startLand(ctx, state, seat, region) {
+  const reach = landReach(ctx), rivals = state.seats.flatMap((s, i) => i !== seat && s.capital !== null ? [s.capital] : [])
+  if (!reach) return []
+  return ctx.map.land.filter(i => {
+    const km = landGap(ctx, region, i)
+    return i !== region && state.owner[i] === NEUTRAL && km <= reach && rivals.every(c => landGap(ctx, c, i) > km)
+  })
+}
+
+/** 모두 시작할 곳을 고르면 저마다 수도 둘레의 중립 땅을 차지한다. 가장 가까운 수도가, 거리가 같으면 먼저 고른 세력이 가진다. */
+function claimLand(ctx, state, events) {
+  const reach = landReach(ctx)
+  if (!reach) return
+  const seats = state.seats.map((s, seat) => ({ seat, capital: s.capital, regions: [] })).sort((a, b) => order(state, a.seat) - order(state, b.seat))
+  for (const i of ctx.map.land) {
+    if (state.owner[i] !== NEUTRAL) continue
+    const best = seats.map(s => ({ s, km: landGap(ctx, s.capital, i) })).filter(x => x.km <= reach).reduce((a, b) => a && a.km <= b.km ? a : b, null)
+    best?.s.regions.push(i)
+  }
+  for (const { seat, regions } of seats) {
+    for (const i of regions) { state.owner[i] = seat; if (state.relay.up[i]) setFresh(state, i, true) }
+    events.push({ type: 'claim', seat, regions })
+  }
+}
+
 const turnPhases = ['deploy', 'ops']
 
 /**
@@ -814,7 +845,7 @@ export function bridgeError(ctx, state, seat, link) {
 function demolishStation(state, station) {
   if (!station) return
   setHarm(state, station.at, station.broken ? 0 : station.total)
-  if (station.broken) { state.relay.up[station.at] = false; state.relay.ruin[station.at] = true }
+  if (station.broken) { state.relay.up[station.at] = false; state.relay.ruin[station.at] = true; setFresh(state, station.at, false) }
 }
 
 /** 다리 일을 한 부대는 이번 턴에 움직이지 못한다. */
@@ -837,7 +868,10 @@ const commands = {
     state.seats[seat].capital = region
     events.push({ type: 'pick', seat, region })
     state.turn = (seat + 1) % state.seats.length
-    if (!order(state, state.turn)) beginTurn(ctx, state, events)
+    if (order(state, state.turn)) return
+    claimLand(ctx, state, events)
+    startLines(ctx, state)
+    beginTurn(ctx, state, events)
   },
   capital(ctx, state, seat, { region }, events) {
     if (state.phase !== 'capital') return '지금은 수도를 정할 수 없습니다'

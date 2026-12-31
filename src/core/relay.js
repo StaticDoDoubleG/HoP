@@ -4,6 +4,7 @@
 //     up[i]     그 지역의 산 통신소가 서 있는지      ruin[i]  부서진 통신소가 있는지
 //     serve[i]  그 지역을 맡은 통신소의 자리. 없으면 -1     circuits  [자리, 자리, km]들. 한계보다 긴 해저 회선은 끝에 true가 붙는다
 //   ctx.relay = { sights, around }는 자리마다 보이는 자리와 맡을 수 있는 지역이다. 통신소가 없는 맵에서는 null이다.
+//     fresh     새로 차지한 산 통신소의 지역들. 주인의 다음 턴이 시작될 때 저절로 이어진다
 //     harm[i]   산 통신소에 쌓인 피해. 주인의 턴이 시작되면 0이 된다
 //   누구의 통신소인지는 땅의 주인을 따른다. 그래서 땅을 빼앗기면 그곳을 지나는 회선이 바로 끊긴다.
 import { added, allowed, commanded, holdings, isFree, perk, wingAt } from './game.js'
@@ -142,6 +143,14 @@ export function sweep(ctx, state) {
 export const harmOf = (state, i) => state.relay.harm?.[i] ?? 0
 export function setHarm(state, i, n) { (state.relay.harm ??= state.owner.map(() => 0))[i] = n }
 
+/** 다음 내 턴이 시작될 때 저절로 이을 통신소인지. 새로 차지한 뒤 아직 턴이 돌아오지 않은 산 통신소다. */
+export const joining = (state, i) => state.relay.fresh?.includes(i) ?? false
+/** 새로 차지한 통신소로 적거나 지운다. */
+export function setFresh(state, i, on) {
+  const rest = (state.relay.fresh ?? []).filter(x => x !== i)
+  state.relay.fresh = on ? [...rest, i] : rest
+}
+
 /** 턴이 시작되면 제 통신소에 쌓인 피해를 지운다. 주인이 없는 통신소는 누구의 턴에나 지운다. */
 export function mend(state, seat) { state.owner.forEach((o, i) => { if ((o === seat || o < 0) && harmOf(state, i)) setHarm(state, i, 0) }) }
 
@@ -159,6 +168,7 @@ function settle(ctx, state, seat) {
 export function joinRegion(ctx, state, seat, b) {
   if (!hasRelay(ctx)) return
   setHarm(state, b, 0)
+  setFresh(state, b, state.relay.up[b])
   state.relay.serve[b] = -1
   sweep(ctx, state)
   if (!ctx.map.nodes[b].sea) attachRegion(ctx, state, seat, b, netOf(ctx, state, seat))
@@ -260,17 +270,44 @@ export function renew(ctx, state, seat, events) {
     if (done) settle(ctx, state, seat)
     events.push({ type: 'work-end', seat, work, done, back: done ? landOf(ctx, commanded(ctx, state, seat)).filter(i => !before.has(i)).length : 0 })
   }
+  joinFresh(ctx, state, seat, works, events)
+}
+
+/**
+ * 새로 차지한 산 통신소를 이어진 가장 가까운 통신소에 잇는다. 수도까지 이어진 곳이 먼저다. 이은 곳에서 다시 이어 가고, 이을 곳이 없는 것은 끊긴 채로 둔다.
+ * 직접 잇기를 정한 통신소는 그 공사를 따른다.
+ */
+function joinFresh(ctx, state, seat, works, events) {
+  const mine = (state.relay.fresh ?? []).filter(i => state.owner[i] === seat)
+  if (!mine.length) return
+  state.relay.fresh = state.relay.fresh.filter(i => !mine.includes(i))
+  let rest = mine.filter(i => state.relay.up[i] && !works.some(w => w.type === 'link' && w.from === i)), joined = 0
+  const before = commanded(ctx, state, seat), jam = jammed(ctx, state, seat)
+  for (;;) {
+    const { near, far } = net(ctx, state, seat, jam)
+    rest = rest.filter(i => !near.has(i) && !far.has(i))
+    const lines = rest.flatMap(i => {
+      const sees = visible(ctx, state, seat, i, jam).filter(x => passes(ctx, state, seat, x.to)), to = sees.find(x => near.has(x.to)) ?? sees.find(x => far.has(x.to))
+      return to ? [{ i, ...to, late: near.has(to.to) ? 0 : 1 }] : []
+    }).sort((a, b) => a.late - b.late || a.km - b.km || a.i - b.i)
+    if (!lines.length) break
+    connect(ctx, state, lines[0].i, lines[0].to, lines[0].km)
+    joined++
+  }
+  if (!joined) return
+  settle(ctx, state, seat)
+  events.push({ type: 'joined', seat, count: joined, back: landOf(ctx, commanded(ctx, state, seat)).filter(i => !before.has(i)).length })
 }
 
 /** 상태를 바꾸지 않고 다음 턴이 시작된 뒤를 내다본다. */
 function ahead(ctx, state, seat, works) {
   const { relay } = state
-  const next = { ...state, relay: { up: [...relay.up], ruin: [...relay.ruin], serve: [...relay.serve], harm: [...relay.harm ?? []], circuits: [...relay.circuits] }, seats: state.seats.with(seat, { ...state.seats[seat], works }) }
+  const next = { ...state, relay: { up: [...relay.up], ruin: [...relay.ruin], serve: [...relay.serve], harm: [...relay.harm ?? []], fresh: [...relay.fresh ?? []], circuits: [...relay.circuits] }, seats: state.seats.with(seat, { ...state.seats[seat], works }) }
   renew(ctx, next, seat, [])
   return landOf(ctx, commanded(ctx, next, seat)).length
 }
 
-/** 이 공사로 다음 턴에 되살아나는 땅의 수. 공사 없이 저절로 돌아오는 땅은 빼고, 이미 정한 공사는 넣고 센다. */
+/** 이 공사로 다음 턴에 되살아나는 땅의 수. 공사 없이 저절로 돌아오는 땅은 빼고, 이미 정한 공사와 저절로 이어질 통신소는 넣고 센다. */
 export function workGain(ctx, state, seat, work, base = ahead(ctx, state, seat, state.seats[seat].works)) {
   return ahead(ctx, state, seat, [...state.seats[seat].works, work]) - base
 }
@@ -285,7 +322,7 @@ export function linkTargets(ctx, state, seat, from) {
   return list.map(({ to, km }) => ({ to, km, back: workGain(ctx, state, seat, { type: 'link', from, to }, base) })).sort((a, b) => b.back - a.back || a.km - b.km)
 }
 
-/** 지금 할 만한 공사 [{ work, back }]. 많이 되살아나는 순이다. 되살아나는 땅이 없으면 빼앗은 통신소를 잇는 일만 남긴다. */
+/** 지금 할 만한 공사 [{ work, back }]. 많이 되살아나는 순이다. 되살아나는 땅이 없으면 끊긴 통신소를 잇는 일만 남기고, 저절로 이어질 통신소는 뺀다. */
 export function worksFor(ctx, state, seat) {
   if (!hasRelay(ctx) || isFree(state, seat) || state.seats[seat].capital === null || state.seats[seat].works.length >= worksCap(ctx, state, seat)) return []
   const n = netOf(ctx, state, seat), mine = holdings(state, seat).filter(i => !ctx.map.nodes[i].sea), held = covered(ctx, state, seat, n.near.union(n.far))
@@ -297,7 +334,7 @@ export function worksFor(ctx, state, seat) {
   for (const i of mine) if (state.relay.up[i] && !live.has(i) && !groups.has(i)) { const group = n.walk(i), size = [...group].reduce((sum, s) => sum + (weight.get(s) ?? 0), 0); for (const s of group) groups.set(s, size) }
   const guess = i => state.relay.up[i] ? groups.get(i) ?? 0
     : ctx.relay.around[i].filter(x => state.owner[x.to] === seat && !held.has(x.to)).length + ctx.relay.sights[i].reduce((most, x) => Math.max(most, groups.get(x.to) ?? 0), 0)
-  const works = mine.filter(i => state.relay.up[i] ? !n.near.has(i) : ctx.map.nodes[i].peak).map(i => ({ i, g: guess(i) })).filter(x => x.g || state.relay.up[x.i]).sort((a, b) => b.g - a.g).slice(0, 24).flatMap(({ i }) => {
+  const works = mine.filter(i => state.relay.up[i] ? !n.near.has(i) : ctx.map.nodes[i].peak).map(i => ({ i, g: guess(i) })).filter(x => !joining(state, x.i)).filter(x => x.g || state.relay.up[x.i]).sort((a, b) => b.g - a.g).slice(0, 24).flatMap(({ i }) => {
     if (!state.relay.up[i]) return [{ type: 'station', region: i }]
     // 어디에 이어도 되살아나는 땅은 거의 같으므로 가장 가까운 곳만 본다.
     const to = around(ctx, i).find(x => !workError(ctx, state, seat, { type: 'link', from: i, to: x.to }))

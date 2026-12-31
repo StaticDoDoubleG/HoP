@@ -2,7 +2,7 @@
   "format": "hop-rules/6",
   "id": "draft-9",
   "victory": { "share": 0.5, "maxRounds": 40 },
-  "start": { "capitalTroops": 8, "neutralTroops": 2, "lateTroops": 3 },
+  "start": { "capitalTroops": 8, "neutralTroops": 2, "lateTroops": 3, "land": 45 },
   "recruit": { "firstRound": 1, "min": 3, "perRegion": 0.3, "perGrain": 0.25, "zoneTiers": [[0.6, 0.1], [1, 0.25]] },
   "research": { "min": 1, "perIndustry": 0.25, "hub": 0.2, "hubMax": 0.5 },
   "march": { "reach": 3, "garrison": 1 },

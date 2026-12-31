@@ -1,7 +1,7 @@
 // 통신소와 회선. 대성산–화악산–용문산–수도로 이어지는 작은 맵으로 확인한다. 지도 1칸이 1km다.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { NEUTRAL, apply, baseSite, circuits, commanded, createContext, createGame, cutBy, cutByBreak, doomed, harmOf, linkTargets, missilePlan, shellPlan, stations, strikePlan, workError, workGain, worksFor } from '../src/core/game.js'
+import { NEUTRAL, apply, baseSite, circuits, commanded, createContext, createGame, cutBy, cutByBreak, doomed, harmOf, joining, linkTargets, missilePlan, shellPlan, startLand, stations, strikePlan, workError, workGain, worksFor } from '../src/core/game.js'
 import { decide } from '../src/ai/ai.js'
 import { Host } from '../src/host/host.js'
 import { loadMap, loadRules } from '../tools/load.js'
@@ -237,5 +237,65 @@ test('AI끼리 끝까지 둔다', () => {
     let n = 0
     while (h.tick()) assert.ok(++n < 20000)
     assert.equal(h.state.phase, 'over')
+  }
+})
+
+test('빼앗은 산 통신소는 다음 내 턴에 공사 없이 저절로 이어지고, 이은 곳에서 다시 이어 간다', () => {
+  // 남한이 화악산, 대성산, 오성산을 되찾은 턴이다. 회선은 용문산까지만 남아 있다.
+  const s = start(), won = ['hwaak', 'daeseong', 'oseong'].map(id)
+  s.turn = 0
+  s.owner[id('oseong')] = 0
+  s.relay.circuits = s.relay.circuits.filter(([a, b]) => !won.includes(a) && !won.includes(b))
+  s.relay.fresh = won
+  assert.deepEqual([joining(s, id('hwaak')), joining(s, id('gamak'))], [true, false])
+  assert.ok(worksFor(ctx, s, 0).every(x => !won.includes(x.work.from)), '저절로 이어질 곳은 권하지 않는다')
+  let events = [], next = apply(ctx, s, 0, { type: 'end' }).state
+  while (next.turn === 1) { const cmd = next.phase === 'deploy' ? { type: 'deploy', region: next.seats[1].capital, troops: next.seats[1].pool } : { type: 'end' }, r = apply(ctx, next, 1, cmd); events = r.events; next = r.state }
+  const joined = events.find(e => e.type === 'joined')
+  assert.deepEqual([joined.seat, joined.count, joined.back > 0, next.relay.fresh, next.seats[0].works], [0, 3, true, [], []])
+  assert.deepEqual(won.map(i => stations(ctx, next, 0).find(x => x.site === i).linked), ['capital', 'capital', 'capital'])
+  assert.equal(stations(ctx, next, 0).find(x => x.site === id('gamak')).linked, null, '빼앗겨서 끊긴 내 통신소는 저절로 돌아오지 않는다')
+})
+
+test('빼앗은 통신소는 이을 곳이 없으면 그것으로 끝이고, 직접 잇기를 정했으면 그 공사를 따른다', () => {
+  const s = start()
+  s.turn = 0
+  s.owner[id('oseong')] = 0
+  s.relay.circuits = s.relay.circuits.filter(([a, b]) => ![a, b].includes(id('oseong')))
+  s.relay.fresh = [id('oseong')]
+  const alone = structuredClone(s)
+  alone.owner[id('daeseong')] = NEUTRAL
+  const later = turn(alone)
+  assert.deepEqual([joining(later, id('oseong')), stations(ctx, later, 0).find(x => x.site === id('oseong')).linked], [false, null])
+  const chosen = turn(run(s, { type: 'work', work: { type: 'link', from: id('oseong'), to: id('daeseong') } }))
+  assert.deepEqual([chosen.relay.circuits.filter(x => x.includes(id('oseong'))).length, stations(ctx, chosen, 0).find(x => x.site === id('oseong')).linked], [1, 'capital'])
+  // 이 항목이 없던 때에 저장한 판도 이어진다.
+  delete s.relay.fresh
+  assert.equal(joining(s, id('oseong')), false)
+  assert.equal(turn(s).phase !== 'over', true)
+})
+
+test('자유 대전은 수도 둘레의 중립 땅을 나눠 가지고 시작하고, 미리 센 만큼 차지한다', () => {
+  const c = make({ scenario: false }), names = list => list.map(name).sort()
+  let s = createGame(c, { seats: 2 })
+  assert.deepEqual(names(startLand(c, s, 0, id('yongmun'))), ['close', 'hidden', 'low', 'yongin'], '45km 안의 땅이다')
+  s = apply(c, s, 0, { type: 'pick', region: id('yongmun') }).state
+  // 화악산은 용문산보다 low(30km와 20km)에서 멀고, close(35km와 15km)에서도 멀다.
+  assert.deepEqual(names(startLand(c, s, 1, id('hwaak'))), ['gapyeong', 'gukmang'])
+  const { state, events } = apply(c, s, 1, { type: 'pick', region: id('hwaak') })
+  assert.deepEqual(events.filter(e => e.type === 'claim').map(e => [e.seat, names(e.regions)]), [[0, ['close', 'hidden', 'low', 'yongin']], [1, ['gapyeong', 'gukmang']]])
+  assert.deepEqual(['low', 'gukmang', 'seoul', 'camp'].map(n => [state.owner[id(n)], state.troops[id(n)]]), [[0, 2], [1, 2], [NEUTRAL, 2], [NEUTRAL, 2]], '병력은 있던 그대로다')
+  assert.deepEqual(cut(state, 0, c), [])
+  // 거리가 같으면 먼저 고른 세력이 가진다.
+  const even = { ...field, regions: [...field.regions, place('mid', [75, 0])], links: [...field.links, ['mid', 'low']] }, e = make({ scenario: false }, even)
+  let t = createGame(e, { seats: 2 })
+  for (const n of ['yongmun', 'hwaak']) t = apply(e, t, t.turn, { type: 'pick', region: id(n) }).state
+  assert.equal(t.owner[e.map.index.get('mid')], 0)
+  // 0이거나 거리를 잴 수 없는 맵에서는 수도 한 곳으로 시작한다.
+  for (const map of [{ ...field, rules: { start: { land: 0 } } }, { ...field, geo: undefined, circuits: [], sights: undefined, regions: field.regions.map(({ station, peak, ...r }) => r) }]) {
+    const plain = make({ scenario: false }, JSON.parse(JSON.stringify(map))), first = createGame(plain, { seats: 2 })
+    assert.deepEqual(startLand(plain, first, 0, id('yongmun')), [])
+    const both = apply(plain, apply(plain, first, 0, { type: 'pick', region: id('yongmun') }).state, 1, { type: 'pick', region: id('hwaak') }).state
+    assert.equal(both.owner.filter(o => o >= 0).length, 2)
   }
 })

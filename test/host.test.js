@@ -118,7 +118,7 @@ test('샌드박스에서 상대를 멈추면 제자리만 지키고, 저장했�
   for (let k = 0; k < 5; k++) { send({ type: 'end' }); rest() }
   assert.deepEqual([host.state.owner, host.state.round], [owner, 6])
   host = new Host({ map, rules, saved: host.save() })
-  send({ type: 'take', region: host.state.seats[1].capital })
+  for (const [i, o] of owner.entries()) if (o === 1) send({ type: 'take', region: i })
   assert.equal(host.state.seats[1].alive, false)
 })
 
