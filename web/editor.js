@@ -252,7 +252,7 @@ export function createEditor({ map, rules, library, look, accent, redraw, leave,
   /** 함께 고르는 동안 지방을 한 번에 넣고 뺄지 */
   const wholeField = () => at.many && doc.map.zones?.length ? [{ id: 'whole', type: 'switch', label: '지방 통째로', value: at.whole, set: on => go({ whole: on })() }] : []
   /** 지금 병력에서 늘리고 줄이는 칩. 한 번 누를 때마다 따로 되돌릴 수 있다. */
-  const growField = run => ({ id: 'grow', type: 'chips', items: [['−10%', { rate: -0.1 }], ['−1', { add: -1 }], ['+1', { add: 1 }], ['+10%', { rate: 0.1 }]].map(([label, step]) => ({ label, run: () => run(step) })) })
+  const growField = run => ({ id: 'grow', type: 'chips', items: [['절반', { rate: -0.5 }], ['−1', { add: -1 }], ['+1', { add: 1 }], ['2배', { rate: 1 }]].map(([label, step]) => ({ label, run: () => run(step) })) })
 
   function regionPanel() {
     const { map: m } = doc
