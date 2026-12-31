@@ -451,7 +451,7 @@ const wingOn = i => view.owner[i] === NEUTRAL ? null : wingAt(view, view.owner[i
 const idle = i => wingOn(i) ? wingError(ctx, view, view.owner[i], i, held()[view.owner[i]]) : null
 const describe = i => {
   const o = view.owner[i], seat = o === NEUTRAL ? null : view.seats[o], n = node(i)
-  return [n.name, seat ? title(o) : n.sea ? '빈 바다' : '중립', n.sea && !seat ? '' : `병력 ${view.troops[i]}명`, seat?.capital === i ? '수도' : '', seat && view.phase !== 'pick' && !held()[o].has(i) ? '통제 밖' : '', idle(i) ?? (wingOn(i) ? '비행단' : '')].filter(Boolean).join(', ')
+  return [n.name, seat ? title(o) : n.sea ? '빈 바다' : '중립', n.sea && !seat ? '' : `병력 ${view.troops[i]}명`, seat?.capital === i ? '수도' : seat?.standby === i ? '임시 수도' : '', seat && view.phase !== 'pick' && !held()[o].has(i) ? '통제 밖' : '', idle(i) ?? (wingOn(i) ? '비행단' : '')].filter(Boolean).join(', ')
 }
 
 function picture(steps) {
@@ -479,7 +479,7 @@ function picture(steps) {
       troops: joint && i === joint.to ? joint.win ? joint.stay : view.troops[i] - (joint.lost?.[1] ?? 0) : sent.has(i) ? view.troops[i] - sent.get(i) : steps && role === 'from' ? view.troops[i] - ui.troops : role === 'win' ? result.stay : role === 'lose' ? view.troops[i] - result.lost[1] : result?.own ? view.troops[i] + result.stay : view.troops[i],
       quiet: !result && view.troops[i] === ctx.rules.march.garrison,
       loose: seat && role !== 'win' ? !held()[o].has(i) && view.phase !== 'pick' : false, major: !!seat && view.troops[i] > Math.max(4, large),
-      capital: seat?.capital === i && role !== 'win', standby: o === me && seat?.standby === i,
+      capital: seat?.capital === i && role !== 'win', standby: seat?.standby === i && role !== 'win',
       wings: sails ? +(i === last || i !== ui.sel && !!wingOn(i)) : wingOn(i) ? 1 : 0, bombed: bombed.has(i), flown: myTurn() && o === me && !wingOn(i)?.ready || !!idle(i), rest: !!ready && o === me && !role && !ready.has(i), cleared: myTurn() && !!view.cleared[i] && role !== 'win'
     }
   })
@@ -616,13 +616,26 @@ function drawGame(steps) {
   end()
 }
 
+/**
+ * 수도와 임시 수도의 꼬리표. 그곳에서 통제하는 땅으로 이어져 닿는 곳을 자신까지 센다.
+ * 떨어져 있어도 통제하는 땅은 수도와 통신하는 것으로 본다. 전술망이 끊기면 두 곳의 수가 갈라진다.
+ */
+function command(i) {
+  const { capital, standby } = view.seats[view.owner[i]] ?? {}
+  if (i !== capital && i !== standby) return ''
+  const all = held()[view.owner[i]], group = new Set(all.has(standby) ? [standby] : [])
+  for (const a of group) for (const b of ctx.map.near[a].keys()) if (all.has(b)) group.add(b)
+  const reach = i === standby ? [...group] : [...all].filter(x => group.has(capital) || !group.has(x)), n = reach.filter(x => !node(x).sea).length
+  return `${i === capital ? '수도' : '임시 수도'}, ${n > 1 ? `${n}곳과 통신` : '통신 고립'}`
+}
+
 function drawTags(i) {
   const n = node(i), o = view.owner[i], wing = wingOn(i), held_ = !(n.sea && o === NEUTRAL)
   const tags = [
-    o === NEUTRAL ? (n.sea ? '빈 바다' : '중립') : o === me ? '' : title(o), o !== NEUTRAL && o !== me && view.phase !== 'pick' && !held()[o].has(i) ? '통제 밖' : '', held_ ? `병력 ${view.troops[i]}` : '', wing ? o === me ? '비행단' : `비행단 ${wing.all}기` : '',
-    ...n.sea ? [n.allow.includes('carrier') ? '항모 운용 가능' : n.allow.length ? '잠수함만 운용' : '함대 운용 불가'] : [`곡창 ${n.grain}/5`, `산업 ${n.industry}/5`], n.highland ? '고지' : '', view.dug?.[i] ? '진지' : '', n.hub?.length ? `${n.hub.map(id => ctx.rules.tech[id]?.name).filter(Boolean).join('·')} 거점` : ''
+    o === NEUTRAL ? (n.sea ? '빈 바다' : '중립') : o === me ? '' : title(o), command(i), o !== NEUTRAL && o !== me && view.phase !== 'pick' && !held()[o].has(i) ? '통제 밖' : '', held_ ? `병력 ${view.troops[i]}` : '', wing ? o === me ? '비행단' : `비행단 ${wing.all}기` : '',
+    ...n.sea ? [n.allow.includes('carrier') ? '항모 운용 가능' : n.allow.length ? '잠수함만 운용' : '함대 운용 불가'] : [`곡창 ${n.grain}/5`, `산업 ${n.industry}/5`], n.highland ? '고지' : '', view.dug?.[i] ? '진지' : '', n.hub?.length ? `${n.hub.map(id => ctx.rules.tech[id]?.name).filter(Boolean).join('·')} 연구 거점` : ''
   ].filter(Boolean)
-  $('tags').innerHTML = tags.map(t => `<li>${esc(t)}</li>`).join('')
+  $('tags').innerHTML = tags.map(t => `<li${t === command(i) ? ' class="hq"' : ''}>${esc(t)}</li>`).join('')
   show('tags', true)
 }
 
