@@ -110,6 +110,7 @@ function checkLevels(levels, kinds, at) {
 function checkRules(rules, at) {
   const { kinds } = rules.air, value = path => path.split('.').reduce((o, key) => o[key], rules)
   const errors = LIMITS.flatMap(([ok, why, paths]) => paths.filter(path => !ok(value(path))).map(path => `${at}.${path}: ${why}`))
+  if (rules.start.land !== undefined && !(isNum(rules.start.land) && rules.start.land >= 0)) errors.push(`${at}.start.land: 0 이상의 수로 적어야 합니다`)
   if (!rules.recruit.zoneTiers.every(t => Array.isArray(t) && t.length === 2 && t.every(x => isNum(x) && x >= 0))) errors.push(`${at}.recruit.zoneTiers: [차지한 비율, 더 받는 비율]의 목록으로 적어야 합니다`)
   for (const [id, kind] of Object.entries(kinds)) for (const [key, [ok, why]] of Object.entries(KIND)) if ((Object.hasOwn(kind, key) || key === 'strike' || key === 'name') && !ok(kind[key])) errors.push(`${at}.air.kinds.${id}.${key}: ${why}`)
   for (const [id, { name, needs, levels }] of Object.entries(rules.tech)) {
@@ -154,8 +155,8 @@ const fitting = (levels, old = []) => levels.map((level, i) => {
   return { ...(perks ? { perks, ...(name ? { name } : {}) } : {}), ...relay, ...Object.fromEntries(kept) }
 })
 
-/** 기본 규칙에 적혀 있지 않아도 맵이 더할 수 있는 값: 편대 종류의 거리, 범위, 스텔스 */
-const spare = at => /rules\.air\.kinds\.[^.]+\.(range|spread|hidden)$/.test(at)
+/** 기본 규칙에 적혀 있지 않아도 맵이 더할 수 있는 값: 편대 종류의 거리, 범위, 스텔스와 시작할 때 함께 차지하는 땅의 거리(km. 없으면 0) */
+const spare = at => /rules\.(air\.kinds\.[^.]+\.(range|spread|hidden)|start\.land)$/.test(at)
 
 /** 기본 규칙 위에 맵이나 시나리오가 바꾼 값만 덮어쓴다. 없는 항목이나 종류가 다른 값은 거절한다. */
 export function mergeRules(base, change = {}, where = 'rules') {

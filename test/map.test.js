@@ -329,3 +329,18 @@ test('수도와 끊긴 땅을 통제하던 예전 규칙은 통신소 규칙으�
   assert.equal(merged.command, undefined)
   assert.deepEqual([one.cost, one.name, one.perks, two.cost, two.name, two.relayReach, two.free], [7, '통신소 건설', ['relay'], 9, '장거리 중계', 30, undefined])
 })
+
+test('시작할 때 함께 차지하는 땅의 거리를 받는다', () => {
+  const { land, ...start } = rules.start, old = { ...rules, start }
+  for (const base of [old, { ...old, start: { ...start, land: 45 } }]) {
+    const check = value => checkMap({ ...structuredClone(field), rules: { start: { land: value } } }, base).errors
+    for (const fine of [0, 45, 12.5]) assert.deepEqual(check(fine), [])
+    for (const wrong of [-1, '45', null]) assert.match(check(wrong).join(), /start\.land/)
+    assert.deepEqual(checkMap(field, base).errors, [])
+    assert.ok(compileMap(mini, base))
+    assert.equal(mergeRules(base, { start: { land: 30 } }).start.land, 30)
+  }
+  const war = structuredClone(field)
+  war.scenarios[0].rules = { ...war.scenarios[0].rules, start: { land: 20 } }
+  assert.deepEqual(checkMap(war, old).errors, [])
+})
