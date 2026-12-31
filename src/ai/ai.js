@@ -1,7 +1,7 @@
 // 컴퓨터 세력. 사람과 같은 상태(view)를 보고 같은 명령만 낸다. 난이도는 profiles의 숫자로만 조절한다.
 // 난이도 'idle'은 샌드박스에서 상대를 세워 둘 때 쓴다. 충원 병력만 수도에 놓고 턴을 마친다.
 import { distances } from '../core/map.js'
-import { NEUTRAL, bestStrike, bridgeError, canBase, canCapital, commandMap, cutBy, cutByBreak, doomed, entryError, fuelOf, has, hasRelay, holdings, income, joiners, jointPlan, kindsOf, level, marchPlan, marcher, movable, missilePlan, moveReach, perk, researchError, serviceArea, shellPlan, sorties, strikePlan, strikeRange, strikers, techCost, wingAt, worksFor } from '../core/game.js'
+import { NEUTRAL, bestStrike, bridgeError, canBase, canCapital, commandMap, cutBy, cutByBreak, doomed, entryError, fuelOf, harmOf, has, hasRelay, holdings, income, joiners, jointPlan, kindsOf, level, marchPlan, marcher, movable, missilePlan, moveReach, perk, researchError, serviceArea, shellPlan, sorties, strikePlan, strikeRange, strikers, techCost, wingAt, worksFor } from '../core/game.js'
 
 export const profiles = {
   // guard: 수도 수비량(1이면 가장 큰 위협을 겨우 막는 병력). noise: 판단 흔들림. act: 한 턴에 움직이는 부대와 비행단의 비율.
@@ -322,7 +322,7 @@ function connectUp(w) {
   return best ? { type: 'work', work: best.work } : null
 }
 
-/** 상대의 거점 통신소를 부순다. 한 번에 부술 수 있고 많이 끊기는 곳만 친다. */
+/** 상대의 거점 통신소를 부순다. 이번 턴 안에 부술 수 있고 많이 끊기는 곳만 친다. */
 function demolishers(w) {
   const { ctx, view, seat, held, me } = w
   if (!hasRelay(ctx) || !w.profile.plan) return null
@@ -330,16 +330,28 @@ function demolishers(w) {
   const lines = new Map()
   for (const x of view.relay.circuits) for (const s of x.slice(0, 2)) lines.set(s, (lines.get(s) ?? 0) + 1)
   const targets = view.owner.flatMap((_, to) => isEnemy(w, to) && view.relay.up[to] && lines.get(to) > 1 && held[view.owner[to]].has(to) ? [to] : [])
-  const guns = ['shell', 'rocket', 'broadside'].some(id => perk(ctx, view, seat, id)) ? [...w.mine].filter(i => (view.troops[i] - view.tired[i]) * ctx.rules.fire.shell >= ctx.rules.relay.strength && spare(w, i) <= 0) : []
+  const guns = ['shell', 'rocket', 'broadside'].some(id => perk(ctx, view, seat, id)) ? [...w.mine].filter(i => (view.troops[i] - view.tired[i]) * ctx.rules.fire.shell >= 2 && spare(w, i) <= 0) : []
   const bases = sorties(ctx, view, seat) ? me.wings.filter(x => x.ready && acts(w, x.at, 1)) : [], kinds = kindsOf(ctx, view, seat)
-  const weapon = to => {
-    const missile = me.fired || !perk(ctx, view, seat, 'missile') ? null : missilePlan(ctx, view, seat, to, held, 'station')
-    if (missile?.station?.broken) return { type: 'missile', to, target: 'station' }
-    for (const from of guns) if (ctx.map.dist[from][to] <= 2 && shellPlan(ctx, view, seat, from, to, w.mine, 'station').station?.broken) return { type: 'shell', from, to, target: 'station' }
-    for (const { at: from } of bases) for (const kind of kinds) if (ctx.map.dist[from][to] <= strikeRange(ctx, kind) && strikePlan(ctx, view, seat, kind, from, to, held, 'station').station?.broken) return { type: 'strike', kind, from, to, target: 'station' }
-    return null
+  /** 이번 턴에 to를 칠 수 있는 공격 [{ cmd, damage }]. 피해가 큰 것부터다. 비행단마다 가장 센 편대로 뜰 수 있는 만큼 센다. */
+  const attacks = to => {
+    const list = [], add = (cmd, x, times = 1) => { if (x.station) for (let k = 0; k < times; k++) list.push({ cmd: { ...cmd, target: 'station' }, damage: x.station.damage }) }
+    for (const { at: from, ready } of bases) {
+      const x = max(kinds.filter(kind => ctx.map.dist[from][to] <= strikeRange(ctx, kind)).map(kind => ({ kind, ...strikePlan(ctx, view, seat, kind, from, to, held, 'station') })), x => x.station?.damage ?? 0)
+      if (x) add({ type: 'strike', kind: x.kind, from, to }, x, Math.ceil(ready / ctx.rules.air.size))
+    }
+    list.sort((a, b) => b.damage - a.damage).splice(sorties(ctx, view, seat))
+    if (!me.fired && perk(ctx, view, seat, 'missile')) add({ type: 'missile', to }, missilePlan(ctx, view, seat, to, held, 'station'))
+    for (const from of guns) if (ctx.map.dist[from][to] <= 2) add({ type: 'shell', from, to }, shellPlan(ctx, view, seat, from, to, w.mine, 'station'))
+    return list.sort((a, b) => b.damage - a.damage)
   }
-  const best = max(targets.flatMap(to => { const cmd = weapon(to), gain = cmd ? severing(cutByBreak(ctx, view, seat, to, held)) : 0; return gain >= 1 ? [{ cmd, gain }] : [] }), x => x.gain)
+  const best = max(targets.flatMap(to => {
+    // 이번 턴 안에 부술 수 있을 때만 친다. 공격 한 번에 끊기는 땅으로 견주므로 치기 시작한 곳을 먼저 끝낸다.
+    const list = attacks(to)
+    let left = ctx.rules.relay.strength - harmOf(view, to), n = 0
+    while (left > 0 && n < list.length) left -= list[n++].damage
+    const gain = left > 0 ? 0 : severing(cutByBreak(ctx, view, seat, to, held))
+    return gain >= 1 ? [{ cmd: list[0].cmd, gain: gain / n + (harmOf(view, to) ? 100 : 0) }] : []
+  }), x => x.gain)
   return best?.cmd ?? null
 }
 

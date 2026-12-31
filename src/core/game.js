@@ -3,9 +3,9 @@
 //   state = JSON으로 저장 가능한 값                   바뀌는 것
 //   apply(ctx, state, seat, cmd) → { state, events } 또는 { error }
 import { compileMap, distances, mergeRules, modernize, relayOf, startTech } from './map.js'
-import { hasRelay, joinRegion, moveStandby, reached, renew, startLines, startRelay, workError } from './relay.js'
+import { harmOf, hasRelay, joinRegion, mend, moveStandby, reached, renew, setHarm, startLines, startRelay, workError } from './relay.js'
 
-export { baseOf, baseSite, circuits, hasRelay, lineReach, linkTargets, regionOf, serviceArea, stationLinks, stations, workError, workGain, worksCap, worksFor } from './relay.js'
+export { baseOf, baseSite, circuits, harmOf, hasRelay, lineReach, linkTargets, regionOf, serviceArea, stationLinks, stations, workError, workGain, worksCap, worksFor } from './relay.js'
 
 export const NEUTRAL = -1
 /** 저장한 판의 형식. 다르면 이어하지 않는다. */
@@ -405,8 +405,11 @@ function targetError(ctx, state, seat, to, weapon) {
   return place ? `${place}에 있는 마지막 1명은 ${weapon}${weapon === '미사일' ? '로' : '으로'} 없앨 수 없습니다` : null
 }
 
-/** 무기의 피해가 damage일 때 산 통신소가 부서지는지. 병력은 피해를 입지 않고, 피해가 need에 못 미치면 아무 일도 없다. */
-const shatter = (ctx, at, damage) => ({ at, damage, need: ctx.rules.relay.strength, broken: damage >= ctx.rules.relay.strength })
+/** 산 통신소를 친 결과. total은 이번까지 쌓인 피해이고 need에 닿으면 부서진다. 병력은 피해를 입지 않는다. */
+function shatter(ctx, state, at, damage) {
+  const total = harmOf(state, at) + damage, need = ctx.rules.relay.strength
+  return { at, damage, total, need, broken: total >= need }
+}
 
 /** 통신소를 칠 수 없는 까닭. 부대 통신소는 부술 수 없다. */
 export function stationError(ctx, state, seat, to) {
@@ -418,7 +421,7 @@ const aimError = (ctx, state, seat, to, weapon, target) => target === 'station' 
 
 /**
  * 폭격의 결과. from 비행단의 kind 편대가 to를 쳤을 때 { hits: [{ at, def, lost, left }], duel }을 돌려준다.
- * target이 'station'이면 병력 대신 산 통신소를 치고 hits는 비며 station: { at, damage, need, broken }이 붙는다. 편대가 모두 격추되면 station이 null이다.
+ * target이 'station'이면 병력 대신 산 통신소를 치고 hits는 비며 station: { at, damage, total, need, broken }이 붙는다. 편대가 모두 격추되면 station이 null이다.
  * lost와 left는 지상 병력이다. duel은 공중전이 있을 때 { seat, at, lost, killed }이고 비행기 수다. 실행도 이 결과를 그대로 쓴다.
  */
 export function strikePlan(ctx, state, seat, kind, from, to, held = commandMap(ctx, state), target = 'troops') {
@@ -436,7 +439,7 @@ export function strikePlan(ctx, state, seat, kind, from, to, held = commandMap(c
   if (!wing.ready) return { error: wing.all ? '이번 턴에 이미 모두 뜬 비행단입니다' : '아직 비행기가 없는 비행단입니다' }
   const guard = interceptor(ctx, state, seat, kind, to, held), n = Math.min(air.size, wing.ready), duel = guard && dogfight(ctx, state, seat, n, state.owner[to], guard)
   const left = n - (duel?.lost ?? 0)
-  if (target === 'station') return { hits: [], duel, station: left ? shatter(ctx, to, blow(ctx, state, seat, kind, to, left, held)) : null }
+  if (target === 'station') return { hits: [], duel, station: left ? shatter(ctx, state, to, blow(ctx, state, seat, kind, to, left, held)) : null }
   const area = !left ? [] : !spread ? [to] : [to, ...nodes.flatMap((x, i) => i !== to && !x.sea && dist[to][i] <= spread && state.owner[i] !== seat && state.troops[i] > (shelter(ctx, state, i) ? 1 : 0) ? [i] : [])]
   const hits = area.map(at => wound(ctx, state, at, blow(ctx, state, seat, kind, at, left, held)))
   return { hits, duel }
@@ -467,7 +470,7 @@ export function bestStrike(ctx, state, seat, to, held = commandMap(ctx, state)) 
 /** 이번 턴에 움직이지 않은 병력 */
 const resting = (state, i) => state.troops[i] - state.tired[i]
 
-/** 포격의 결과 { from, hit }. target이 'station'이면 hit 대신 station: { at, damage, need, broken }이다. 자주포와 다연장로켓은 땅에서, 함포는 바다에서 쏜다. */
+/** 포격의 결과 { from, hit }. target이 'station'이면 hit 대신 station: { at, damage, total, need, broken }이다. 자주포와 다연장로켓은 땅에서, 함포는 바다에서 쏜다. */
 export function shellPlan(ctx, state, seat, from, to, held = commanded(ctx, state, seat), target = 'troops') {
   const { nodes, dist } = ctx.map, gun = nodes[from]
   if (!Number.isInteger(from) || !gun || state.owner[from] !== seat) return { error: '내 부대가 있는 곳에서 쏘아야 합니다' }
@@ -481,7 +484,7 @@ export function shellPlan(ctx, state, seat, from, to, held = commanded(ctx, stat
   if (state.sent[from]) return { error: '이번 턴에 부대가 나간 곳입니다. 남은 병력은 포격하지 못합니다' }
   if (resting(state, from) < 1) return { error: '이번 턴에 이미 움직인 부대입니다' }
   const damage = Math.max(1, Math.floor(resting(state, from) * ctx.rules.fire.shell + 1e-9))
-  return target === 'station' ? { from, station: shatter(ctx, to, damage) } : { from, hit: wound(ctx, state, to, damage) }
+  return target === 'station' ? { from, station: shatter(ctx, state, to, damage) } : { from, hit: wound(ctx, state, to, damage) }
 }
 
 /** 지금 to를 포격할 수 있는 곳. 피해가 큰 것부터고, 같으면 가까운 것부터다. */
@@ -503,7 +506,7 @@ export function missilePlan(ctx, state, seat, to, held = commandMap(ctx, state),
   const from = [...held[seat]].filter(i => !nodes[i].sea).reduce((best, i) => best === undefined || dist[i][to] < dist[best][to] ? i : best, undefined)
   if (from === undefined || dist[from][to] > missileRange) return { error: `미사일은 ${missileRange}칸 안만 칠 수 있습니다` }
   const damage = Math.max(1, Math.round(missile * (1 - blockOf(ctx, state, seat, to, 'high', held)) + 1e-9))
-  return target === 'station' ? { from, station: shatter(ctx, to, damage) } : { from, hit: wound(ctx, state, to, damage) }
+  return target === 'station' ? { from, station: shatter(ctx, state, to, damage) } : { from, hit: wound(ctx, state, to, damage) }
 }
 
 // ── 지상 전투 ───────────────────────────────────────────
@@ -667,6 +670,7 @@ function beginTurn(ctx, state, events) {
   state.moved.fill(false)
   state.sent.fill(false)
   for (const x of state.seats) for (const w of x.wings) w.alert = w.all
+  mend(state, seat)
   s.flown = 0
   s.fired = false
   state.bridges.forEach((b, i) => {
@@ -806,8 +810,12 @@ export function bridgeError(ctx, state, seat, link) {
   return error ?? (state.bridges[id].by === null ? null : '이미 복구 중인 다리입니다')
 }
 
-/** 부서진 산 통신소를 상태에 적는다. */
-function demolishStation(state, station) { if (station?.broken) { state.relay.up[station.at] = false; state.relay.ruin[station.at] = true } }
+/** 산 통신소에 피해를 쌓고, 다 쌓이면 부순다. */
+function demolishStation(state, station) {
+  if (!station) return
+  setHarm(state, station.at, station.broken ? 0 : station.total)
+  if (station.broken) { state.relay.up[station.at] = false; state.relay.ruin[station.at] = true }
+}
 
 /** 다리 일을 한 부대는 이번 턴에 움직이지 못한다. */
 function busy(state, seat, i) { if (!isFree(state, seat)) state.tired[i] = state.troops[i] }

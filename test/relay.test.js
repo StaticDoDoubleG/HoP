@@ -1,7 +1,7 @@
 // 통신소와 회선. 대성산–화악산–용문산–수도로 이어지는 작은 맵으로 확인한다. 지도 1칸이 1km다.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { NEUTRAL, apply, baseSite, circuits, commanded, createContext, createGame, cutBy, cutByBreak, doomed, linkTargets, missilePlan, shellPlan, stations, strikePlan, workError, workGain, worksFor } from '../src/core/game.js'
+import { NEUTRAL, apply, baseSite, circuits, commanded, createContext, createGame, cutBy, cutByBreak, doomed, harmOf, linkTargets, missilePlan, shellPlan, stations, strikePlan, workError, workGain, worksFor } from '../src/core/game.js'
 import { decide } from '../src/ai/ai.js'
 import { Host } from '../src/host/host.js'
 import { loadMap, loadRules } from '../tools/load.js'
@@ -135,23 +135,27 @@ test('폭격, 포격, 미사일은 산 통신소를 골라 부수고, 병력은 
   s.turn = 1
   s.seats[1].tech = { signals: 1, artillery: 4, air: 1 }
   s.seats[1].wings = [{ at: id('oseong'), all: 4, ready: 4, alert: 4 }]
-  assert.deepEqual(shellPlan(ctx, s, 1, id('oseong'), at, undefined, 'station').station, { at, damage: 12, need: 5, broken: true })
-  assert.deepEqual(missilePlan(ctx, s, 1, at, undefined, 'station').station, { at, damage: 5, need: 5, broken: true })
-  assert.deepEqual(strikePlan(ctx, s, 1, 'low', id('oseong'), at, undefined, 'station').station, { at, damage: 6, need: 5, broken: true })
-  const count = cutByBreak(ctx, s, 1, at)[0].count
-  for (const cmd of [{ type: 'shell', from: id('oseong'), to: at }, { type: 'missile', to: at }, { type: 'strike', kind: 'low', from: id('oseong'), to: at }]) {
-    const { state, events, error } = apply(ctx, s, 1, { ...cmd, target: 'station' })
-    assert.deepEqual([error, state.relay.up[at], state.relay.ruin[at], state.troops[at]], [undefined, false, true, 5])
-    assert.deepEqual(events.at(-1), { type: 'severed', seat: 0, by: 1, region: at, how: 'broken', count })
-  }
-  // 방공망에 막혀 모자라면 아무 일도 없다.
-  s.seats[0].tech = { airdef: 1 }
-  const weak = apply(ctx, s, 1, { type: 'strike', kind: 'low', from: id('oseong'), to: at, target: 'station' })
-  assert.deepEqual([weak.events[0].station.broken, weak.state.relay.up[at], weak.events.length], [false, true, 1])
+  assert.deepEqual(shellPlan(ctx, s, 1, id('oseong'), at, undefined, 'station').station, { at, damage: 12, total: 12, need: 10, broken: true })
+  assert.deepEqual(missilePlan(ctx, s, 1, at, undefined, 'station').station, { at, damage: 5, total: 5, need: 10, broken: false })
+  const missile = { type: 'missile', to: at, target: 'station' }, raid = { type: 'strike', kind: 'low', from: id('oseong'), to: at, target: 'station' }
+  const once = run(s, missile), count = cutByBreak(ctx, s, 1, at)[0].count
+  assert.deepEqual([once.relay.up[at], harmOf(once, at)], [true, 5], '모자라면 피해가 쌓인다')
+  assert.deepEqual(strikePlan(ctx, once, 1, 'low', id('oseong'), at, undefined, 'station').station, { at, damage: 6, total: 11, need: 10, broken: true })
+  const { state: broken, events } = apply(ctx, once, 1, raid)
+  assert.deepEqual([broken.relay.up[at], broken.relay.ruin[at], harmOf(broken, at), broken.troops[at]], [false, true, 0, 5])
+  assert.deepEqual(events.at(-1), { type: 'severed', seat: 0, by: 1, region: at, how: 'broken', count })
+  assert.equal(apply(ctx, s, 1, { type: 'shell', from: id('oseong'), to: at, target: 'station' }).state.relay.up[at], false)
+  // 주인의 턴이 시작되거나 빼앗기면 쌓인 피해가 없어진다.
+  assert.equal(harmOf(run(once, { type: 'end' }), at), 0)
+  assert.equal(harmOf(run(once, { type: 'march', path: [id('oseong'), at], troops: 39 }), at), 0)
+  // 이 항목이 없던 때에 저장한 판도 이어진다.
+  const old = structuredClone(s)
+  delete old.relay.harm
+  assert.equal(apply(ctx, run(old, missile), 1, raid).state.relay.up[at], false)
   assert.match(strikePlan(ctx, s, 1, 'low', id('oseong'), id('seoul'), undefined, 'station').error, /칸 안만|통신소가 없습니다/)
   assert.match(missilePlan(ctx, s, 1, id('cheorwon'), undefined, 'station').error, /산 통신소가 없습니다/)
   // 부서진 것은 연구가 없어도 다시 세운다.
-  const broken = run(s, { type: 'missile', to: at, target: 'station' })
+  broken.seats[0].tech = { signals: 1 }
   assert.equal(workError(ctx, { ...broken, turn: 0 }, 0, { type: 'station', region: at }), null)
 })
 
@@ -206,7 +210,13 @@ test('AI는 땅이 가장 많이 돌아오는 공사를 하고, 많이 끊기는
   const foe = start()
   foe.turn = 1
   foe.seats[1].tech = { signals: 1, artillery: 4 }
-  assert.deepEqual(decide(ctx, foe, 1, 'hard', () => 0.5, 1), { type: 'missile', to: id('yongmun'), target: 'station' })
+  const first = decide(ctx, foe, 1, 'hard', () => 0.5, 1)
+  assert.notEqual(first.target, 'station', '미사일만으로는 이번 턴에 부수지 못하므로 치지 않는다')
+  foe.seats[1].tech.air = 1
+  foe.seats[1].wings = [{ at: id('oseong'), all: 4, ready: 4, alert: 4 }]
+  const one = decide(ctx, foe, 1, 'hard', () => 0.5, 1), next = run(foe, one), two = decide(ctx, next, 1, 'hard', () => 0.5, 1)
+  assert.deepEqual([one.target, two.target, two.to], ['station', 'station', one.to], '치기 시작한 곳을 끝낸다')
+  assert.equal(run(next, two).relay.up[one.to], false)
 })
 
 test('한반도는 모든 땅이 통신되는 채로 시작하고, 화악산을 잃으면 대성산은 끊기고 용문산은 이어진다', () => {

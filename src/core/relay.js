@@ -4,6 +4,7 @@
 //     up[i]     그 지역의 산 통신소가 서 있는지      ruin[i]  부서진 통신소가 있는지
 //     serve[i]  그 지역을 맡은 통신소의 자리. 없으면 -1     circuits  [자리, 자리, km]들. 한계보다 긴 해저 회선은 끝에 true가 붙는다
 //   ctx.relay = { sights, around }는 자리마다 보이는 자리와 맡을 수 있는 지역이다. 통신소가 없는 맵에서는 null이다.
+//     harm[i]   산 통신소에 쌓인 피해. 주인의 턴이 시작되면 0이 된다
 //   누구의 통신소인지는 땅의 주인을 따른다. 그래서 땅을 빼앗기면 그곳을 지나는 회선이 바로 끊긴다.
 import { added, allowed, commanded, holdings, isFree, perk, wingAt } from './game.js'
 import { siteGap } from './map.js'
@@ -137,6 +138,13 @@ export function sweep(ctx, state) {
   if (hasRelay(ctx)) state.relay.circuits = state.relay.circuits.filter(([a, b]) => { const seat = state.owner[regionOf(ctx, a)]; return seat >= 0 && stands(ctx, state, seat, a) && stands(ctx, state, seat, b) })
 }
 
+/** 산 통신소에 쌓인 피해. 이 항목이 없던 때에 저장한 판에서는 0으로 본다. */
+export const harmOf = (state, i) => state.relay.harm?.[i] ?? 0
+export function setHarm(state, i, n) { (state.relay.harm ??= state.owner.map(() => 0))[i] = n }
+
+/** 턴이 시작되면 제 통신소에 쌓인 피해를 지운다. 주인이 없는 통신소는 누구의 턴에나 지운다. */
+export function mend(state, seat) { state.owner.forEach((o, i) => { if ((o === seat || o < 0) && harmOf(state, i)) setHarm(state, i, 0) }) }
+
 /** 턴이 시작될 때 저절로 되는 일: 부대 통신소가 다시 붙고, 끊긴 지역이 둘레의 이어진 통신소로 옮겨 간다. */
 function settle(ctx, state, seat) {
   const { capital, standby, corps, wings } = state.seats[seat]
@@ -150,6 +158,7 @@ function settle(ctx, state, seat) {
 /** 새로 차지한 땅은 바로 둘레의 이어진 통신소에 붙는다. */
 export function joinRegion(ctx, state, seat, b) {
   if (!hasRelay(ctx)) return
+  setHarm(state, b, 0)
   state.relay.serve[b] = -1
   sweep(ctx, state)
   if (!ctx.map.nodes[b].sea) attachRegion(ctx, state, seat, b, netOf(ctx, state, seat))
@@ -225,6 +234,7 @@ function complete(ctx, state, seat, work) {
   const { region } = work, links = stationLinks(ctx, state, seat, region)
   state.relay.up[region] = true
   state.relay.ruin[region] = false
+  setHarm(state, region, 0)
   for (const { to, km } of links) connect(ctx, state, region, to, km)
   return true
 }
@@ -255,7 +265,7 @@ export function renew(ctx, state, seat, events) {
 /** 상태를 바꾸지 않고 다음 턴이 시작된 뒤를 내다본다. */
 function ahead(ctx, state, seat, works) {
   const { relay } = state
-  const next = { ...state, relay: { up: [...relay.up], ruin: [...relay.ruin], serve: [...relay.serve], circuits: [...relay.circuits] }, seats: state.seats.with(seat, { ...state.seats[seat], works }) }
+  const next = { ...state, relay: { up: [...relay.up], ruin: [...relay.ruin], serve: [...relay.serve], harm: [...relay.harm ?? []], circuits: [...relay.circuits] }, seats: state.seats.with(seat, { ...state.seats[seat], works }) }
   renew(ctx, next, seat, [])
   return landOf(ctx, commanded(ctx, next, seat)).length
 }
@@ -339,7 +349,7 @@ export function circuits(ctx, state, seat) {
 /** 처음 상태. 처음 회선은 맵이 정하고, 없으면 수도에서부터 보이는 가장 가까운 통신소로 이어 간다. */
 export function startRelay(ctx) {
   const { nodes } = ctx.map
-  return { up: nodes.map(n => !!n.station), ruin: nodes.map(() => false), serve: nodes.map(() => -1), circuits: [] }
+  return { up: nodes.map(n => !!n.station), ruin: nodes.map(() => false), serve: nodes.map(() => -1), harm: nodes.map(() => 0), circuits: [] }
 }
 export function startLines(ctx, state) {
   if (!hasRelay(ctx)) return

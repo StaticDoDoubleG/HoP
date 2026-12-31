@@ -17,7 +17,7 @@
       "stealth": { "name": "스텔스",      "strike": 2,    "range": 2, "hidden": 1 }
     }
   },
-  "relay": { "serve": 45, "reach": 80, "spacing": 25, "works": 2, "strength": 5 },
+  "relay": { "serve": 45, "reach": 80, "spacing": 25, "works": 2, "strength": 10 },
   "tech": {
     "signals":   { "name": "통신", "needs": [], "levels": [
       { "cost": 6,  "name": "고지 점령", "perks": ["highland"] },
