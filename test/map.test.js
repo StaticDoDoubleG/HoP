@@ -306,7 +306,7 @@ test('통신소와 회선, 보이는 곳을 읽는다', () => {
   map.sights = { peaks: { home: ['valley'] }, seats: { plain: ['home'] } }
   const shut = compileMap(map, rules)
   assert.deepEqual([[valley, home], [home, low(plain)], [low(plain), home], [low(plain), valley], [low(plain), low(home)]].map(x => sees(shut, ...x)), [true, true, true, false, false])
-  const table = relayOf(shut, { ...rules, relay: { serve: 45, reach: 20 } })
+  const table = relayOf(shut, { ...rules, tech: {}, relay: { serve: 45, reach: 20 } })
   assert.equal(relayOf(compileMap(field, rules), rules), null)
   assert.deepEqual([table.sights[home], relayOf(shut, { ...rules, relay: { serve: 45, reach: 80 } }).sights[home].map(x => x.to)], [[], [valley, low(plain)]])
   assert.ok(table.around[home].some(x => x.to === plain && x.km === 25) && table.around[valley].every(x => x.to === valley))

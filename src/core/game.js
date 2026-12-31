@@ -2,11 +2,14 @@
 //   ctx   = createContext({ map, rules, options })   바뀌지 않는 것
 //   state = JSON으로 저장 가능한 값                   바뀌는 것
 //   apply(ctx, state, seat, cmd) → { state, events } 또는 { error }
-import { compileMap, distances, mergeRules, modernize, startTech } from './map.js'
+import { compileMap, distances, mergeRules, modernize, relayOf, startTech } from './map.js'
+import { hasRelay, joinRegion, moveStandby, reached, renew, startLines, startRelay, workError } from './relay.js'
+
+export { baseOf, baseSite, circuits, hasRelay, lineReach, linkTargets, regionOf, serviceArea, stationLinks, stations, workError, workGain, worksCap, worksFor } from './relay.js'
 
 export const NEUTRAL = -1
 /** 저장한 판의 형식. 다르면 이어하지 않는다. */
-export const FORMAT = 'hop-state/6'
+export const FORMAT = 'hop-state/7'
 const sum = list => list.reduce((a, b) => a + b, 0)
 
 /**
@@ -21,9 +24,10 @@ export function createContext({ map, rules, options }) {
   const scenario = opt.scenario === false ? null
     : compiled.scenarios.find(s => opt.scenario === true || s.id === opt.scenario)
   if (scenario === undefined) throw new Error('맵에 없는 시나리오입니다')
+  const all = mergeRules(mergeRules(rules, modernize(map, rules).rules), scenario?.rules)
   return {
-    map: compiled, scenario, options: { tech: opt.tech, air: opt.air, scenario: scenario?.id ?? false, first: opt.first, sandbox: opt.sandbox },
-    rules: mergeRules(mergeRules(rules, modernize(map, rules).rules), scenario?.rules)
+    map: compiled, scenario, relay: relayOf(compiled, all), options: { tech: opt.tech, air: opt.air, scenario: scenario?.id ?? false, first: opt.first, sandbox: opt.sandbox },
+    rules: all
   }
 }
 
@@ -39,7 +43,7 @@ export function createGame(ctx, { seats } = {}) {
     owner: map.nodes.map(() => NEUTRAL),
     troops: map.nodes.map(n => n.sea ? 0 : n.garrison ?? rules.start.neutralTroops),
     tired: map.nodes.map(() => 0),     // 이번 턴에 이미 움직인 병력
-    loose: map.nodes.map(() => false), // 수도를 잃어 통제가 끊긴 잔류 세력
+    relay: startRelay(ctx),            // 통신소와 회선. relay.js에 적었다
     moved: map.nodes.map(() => false), // 이번 턴에 병력이 나가거나 들어온 곳
     sent: map.nodes.map(() => false),  // 이번 턴에 부대가 나간 곳. 남은 병력은 포격하지 못한다
     dug: map.nodes.map(() => false),   // 방어 진지가 된 곳
@@ -50,6 +54,9 @@ export function createGame(ctx, { seats } = {}) {
       pool: 0, carry: 0, points: 0, tech: {}, ban: options.sandbox === i ? [] : [...map.ban],
       // 비행단마다 { at, all, ready, alert }. 가진 비행기, 이번 턴에 더 뜰 비행기, 지금 차례에 더 요격할 비행기의 수다.
       wings: [],
+      corps: [],   // 군단이 있는 곳
+      works: [],   // 이번 턴에 정한 통신 공사. 다음 자기 턴이 시작될 때 끝난다
+      refuge: null, // 수도를 잃을 때 통신이 되던 땅. 새 수도는 여기서만 고른다
       unbuilt: 0,  // 아직 짓지 않은 비행단
       flown: 0,    // 이번 턴에 띄운 편대
       fired: false, // 이번 턴에 미사일을 쐈는지
@@ -61,13 +68,14 @@ export function createGame(ctx, { seats } = {}) {
   scenario.factions.forEach((f, seat) => {
     Object.assign(state.seats[seat], {
       fuel: options.sandbox === seat ? null : f.fuel ?? null, limit: options.sandbox === seat ? {} : { ...f.limit },
-      capital: at(f.capital), standby: f.standby ? at(f.standby) : null, points: f.points ?? 0,
+      capital: at(f.capital), standby: f.standby ? at(f.standby) : null, points: f.points ?? 0, corps: (f.corps ?? []).map(at),
       tech: options.tech ? startTech(f) : {}, ban: options.sandbox === seat ? [] : [...map.ban, ...(f.ban ?? [])]
     })
     for (const [id, troops] of Object.entries(f.holds)) { state.owner[at(id)] = seat; state.troops[at(id)] = troops }
     if (options.air && (options.sandbox === seat || can(state, seat, 'air'))) state.seats[seat].wings = (f.wings ?? []).map(id => fullWing(ctx, state, seat, at(id)))
   })
   for (const ends of scenario.bridgesDown ?? []) state.bridges[map.near[at(ends[0])].get(at(ends[1])).bridge].up = false
+  startLines(ctx, state)
   beginTurn(ctx, state, [])
   return state
 }
@@ -126,7 +134,7 @@ const effects = (ctx, state, seat, item) => Object.keys(ctx.rules.tech).flatMap(
   const value = tech === 'air' || tech === 'airdef' ? undefined : effect(ctx, state, seat, tech, item)
   return value === undefined ? [] : [[tech, value]]
 })
-const added = (ctx, state, seat, item) => sum(effects(ctx, state, seat, item).map(([, v]) => v))
+export const added = (ctx, state, seat, item) => sum(effects(ctx, state, seat, item).map(([, v]) => v))
 const times = (ctx, state, seat, item, use = () => true) => effects(ctx, state, seat, item).reduce((n, [tech, v]) => use(tech) ? n * v : n, 1)
 
 /** 점수나 순서와 상관없이 이 판에서 아예 연구할 수 없는 까닭 */
@@ -168,94 +176,48 @@ const highlandsHeld = (ctx, state, seat) => [...commanded(ctx, state, seat)].fil
 
 // ── 조회 ────────────────────────────────────────────────
 
-/** 수도를 잃거나 길이 끊겨도 모두 통제하는지 */
-export const isUnbound = (ctx, state, seat) => isFree(state, seat) || added(ctx, state, seat, 'free') > 0
-
 export const holdings = (state, seat) => state.owner.flatMap((o, i) => o === seat ? [i] : [])
 
 /**
- * 중앙의 통제를 받는 곳. 수도나 준비한 임시 수도에서 내 땅과 내 바다로 이어져 있고 잔류 세력이 아니어야 한다.
- * 그래서 수도가 포위되어도 임시 수도를 준비했으면 나머지 땅은 계속 싸운다.
- * 통제 밖의 병력은 제자리 방어만 하고, 충원·연구·영토 계산에서 빠진다.
- * 지휘 통신망을 free가 있는 단계까지 연구하면 떨어져 있어도 모두 통제한다. 다만 전술망을 교란하는 상대가 둘러싸면 끊긴다.
+ * 통신이 되어 움직일 수 있는 곳. 맡은 통신소가 회선을 따라 수도나 임시 수도까지 이어져야 한다(relay.js).
+ * 통신소가 하나도 없는 맵에서는 수도나 임시 수도와 내 땅, 내 바다로 이어진 곳이다.
+ * 통신이 끊긴 병력은 제자리 방어만 하고, 충원·연구·영토 계산에서 빠진다.
  */
 export function commanded(ctx, state, seat) {
-  const held = linked(ctx, state, seat)
-  for (const i of severed(ctx, state, seat, held).keys()) held.delete(i)
-  return held
-}
-
-/** 교란을 따지지 않고 통제하는 곳 */
-function linked(ctx, state, seat) {
-  const mine = holdings(state, seat), { capital, standby } = state.seats[seat]
-  if (isFree(state, seat)) return new Set(mine)
-  if (isUnbound(ctx, state, seat)) return new Set(mine.filter(i => !state.loose[i]))
+  if (isFree(state, seat)) return new Set(holdings(state, seat))
+  if (hasRelay(ctx)) return reached(ctx, state, seat)
+  const { capital, standby } = state.seats[seat]
   if (capital === null) return new Set()
-  const reach = [capital, standby].filter(i => i !== null).map(from => distances(ctx.map, from, i => state.owner[i] === seat && !state.loose[i]))
-  return new Set(mine.filter(i => reach.some(dist => dist[i] < Infinity)))
+  const paths = [capital, standby].filter(i => i !== null).map(from => distances(ctx.map, from, i => state.owner[i] === seat))
+  return new Set(holdings(state, seat).filter(i => paths.some(dist => dist[i] < Infinity)))
 }
 
-/**
- * 전술망 교란(sever)으로 통제가 끊긴 곳 → 끊은 세력. 상태에 적어 두지 않고 그때그때 따지므로 포위를 풀면 바로 돌아온다.
- * 수도에서 이어진 묶음과 나머지 묶음 가운데 하나라도 맞닿은 남의 땅이 모두 한 상대의 것이면 그 나머지 묶음이 끊긴다.
- * 임시 수도가 있는 묶음은 그 둘레만 남는다. whole이면 그 둘레까지 넣는다. 땅이 없는 묶음은 끊기지 않는다.
- */
-function severed(ctx, state, seat, held = linked(ctx, state, seat), whole = false) {
-  const cut = new Map(), { capital, standby } = state.seats[seat], { near, nodes } = ctx.map
-  if (capital === null || isFree(state, seat)) return cut
-  const jammers = state.seats.flatMap((s, i) => i !== seat && s.alive && perk(ctx, state, i, 'sever') ? [i] : [])
-  if (!jammers.length) return cut
-  const own = i => state.owner[i] === seat && !state.loose[i], seen = new Set()
-  const group = from => {
-    const list = [from]
-    seen.add(from)
-    for (const i of list) for (const j of near[i].keys()) if (!seen.has(j) && own(j)) { seen.add(j); list.push(j) }
-    return list
-  }
-  /** 이 묶음을 혼자 둘러싼 상대. 없으면 undefined다. */
-  const encloser = list => {
-    const around = new Set(list.flatMap(i => [...near[i].keys()].filter(j => !nodes[j].sea && state.owner[j] !== seat).map(j => state.owner[j])))
-    return around.size === 1 ? jammers.find(x => around.has(x)) : undefined
-  }
-  const by = encloser(group(capital))
-  for (const start of holdings(state, seat)) {
-    if (seen.has(start) || state.loose[start]) continue
-    const list = group(start), who = by ?? encloser(list)
-    if (who === undefined || list.every(i => nodes[i].sea)) continue
-    const reach = ctx.rules.command.afterFall + added(ctx, state, seat, 'afterFall'), dist = !whole && standby !== null && list.includes(standby) ? distances(ctx.map, standby, own) : null
-    for (const i of list) if (held.has(i) && !(dist?.[i] <= reach)) cut.set(i, who)
-  }
-  return cut
-}
+/** 수도와 통신이 되는 땅의 목록. 통신소가 있는 맵에서는 임시 수도까지만 이어진 곳을 뺀다. */
+export const homeland = (ctx, state, seat) => landOf(ctx, hasRelay(ctx) && !isFree(state, seat) ? reached(ctx, state, seat, false) : commanded(ctx, state, seat))
 
-/** 수도와 통신이 끊긴 땅과 닿는 땅의 수. 임시 수도 둘레처럼 아직 움직여도 수도와 끊겼으면 끊긴 땅이다. */
-function reachOf(ctx, state, seat) {
-  const held = linked(ctx, state, seat), cut = severed(ctx, state, seat, held, true), land = landOf(ctx, holdings(state, seat))
-  const near = land.filter(i => held.has(i) && !cut.has(i)).length
-  return { near, cut: land.length - near }
-}
-/** 수도를 빼앗기면 지는지. 끊긴 땅이 더 많거나 수도 말고는 통신이 닿는 땅이 없으면 진다. */
-const falls = ({ near, cut }) => cut > near || near <= 1
+/** 수도를 빼앗기면 지는지. home은 수도와 통신이 되는 땅이다. 끊긴 땅이 더 많거나 수도 말고는 통신이 되는 땅이 없으면 진다. */
+const falls = (ctx, state, seat, home) => home.length <= 1 || landOf(ctx, holdings(state, seat)).length > home.length * 2
 
-/** 지금 수도를 빼앗기면 바로 지는지. 임시 수도나 독립 지휘가 있어도 같다. */
-export const doomed = (ctx, state, seat) => state.seats[seat].alive && state.seats[seat].capital !== null && falls(reachOf(ctx, state, seat))
+/** 지금 수도를 빼앗기면 바로 지는지. 임시 수도가 있어도 같다. */
+export const doomed = (ctx, state, seat) => state.seats[seat].alive && state.seats[seat].capital !== null && falls(ctx, state, seat, homeland(ctx, state, seat))
 
-/** 새 수도로 정할 수 있는 곳인지. 잔류 세력이 아닌 땅이 있으면 그 가운데서만 고른다. */
-export const canCapital = (ctx, state, seat, i) => ctx.map.land.includes(i) && state.owner[i] === seat && (!state.loose[i] || landOf(ctx, holdings(state, seat)).every(j => state.loose[j]))
+/** 새 수도로 정할 수 있는 곳인지. 수도를 잃을 때 통신이 되던 땅이어야 한다. */
+export const canCapital = (ctx, state, seat, i) => ctx.map.land.includes(i) && state.owner[i] === seat && (state.seats[seat].refuge?.includes(i) ?? true)
 
-/**
- * seat가 b를 차지하면 전술망 교란으로 새로 끊기는 세력마다 [{ seat, count }]. count는 새로 통제를 잃을 땅의 수고 b는 뺀다.
- * 끊기는 쪽이 b의 주인이 아닐 수도 있다. 수도 둘레의 마지막 한 곳이 다른 세력이나 중립의 땅일 때가 그렇다.
- */
-export function cutBy(ctx, state, seat, b) {
-  if (state.owner[b] === seat || !perk(ctx, state, seat, 'sever')) return []
-  const next = { ...state, owner: state.owner.with(b, seat), loose: state.loose.with(b, false) }
-  return state.seats.flatMap((s, i) => {
-    if (i === seat || !s.alive || s.capital === b) return []
-    const before = severed(ctx, state, i), count = [...severed(ctx, next, i).keys()].filter(j => !before.has(j) && !ctx.map.nodes[j].sea).length
+/** after에서 새로 통신이 끊긴 땅의 수를 세력마다 센다 [{ seat, count }]. 수도를 잃는 세력은 뺀다. */
+function lostLinks(ctx, before, after, skip, held) {
+  return before.seats.flatMap((s, i) => {
+    if (i === skip || !s.alive || !after.seats[i].alive || s.capital === null || after.owner[s.capital] !== i) return []
+    const now = commanded(ctx, after, i), count = landOf(ctx, held?.[i] ?? commanded(ctx, before, i)).filter(j => after.owner[j] === i && !now.has(j)).length
     return count ? [{ seat: i, count }] : []
   })
 }
+
+/** seat가 b를 차지하면 통신이 끊기는 세력마다 [{ seat, count }]. count는 b를 뺀, 새로 끊길 땅의 수다. */
+export const cutBy = (ctx, state, seat, b, held) => state.owner[b] === seat ? [] : lostLinks(ctx, state, { ...state, owner: state.owner.with(b, seat) }, seat, held)
+
+/** seat가 b의 산 통신소를 부수면 통신이 끊기는 세력마다 [{ seat, count }] */
+export const cutByBreak = (ctx, state, seat, b, held) => state.owner[b] === seat || !state.relay.up[b] ? [] : lostLinks(ctx, state, { ...state, relay: { ...state.relay, up: state.relay.up.with(b, false) } }, seat, held)
 
 const landOf = (ctx, set) => [...set].filter(i => !ctx.map.nodes[i].sea)
 
@@ -321,7 +283,7 @@ export function sorties(ctx, state, seat) {
 export function wingError(ctx, state, seat, i, held = commanded(ctx, state, seat)) {
   if (!wingAt(state, seat, i)) return '비행단이 없는 곳입니다'
   if (!state.troops[i]) return '지키는 병력이 없어 비행단이 쉽니다'
-  return held.has(i) ? null : '수도와 끊겨 비행단이 쉽니다'
+  return held.has(i) ? null : '수도와 통신이 끊겨 비행단이 쉽니다'
 }
 
 /** 비행단을 둘 수 있는 곳: 병력이 있고 통제하는 지역, 또는 항모를 띄울 수 있는 내 바다. 이미 비행단이 있는지는 보지 않는다. */
@@ -443,16 +405,28 @@ function targetError(ctx, state, seat, to, weapon) {
   return place ? `${place}에 있는 마지막 1명은 ${weapon}${weapon === '미사일' ? '로' : '으로'} 없앨 수 없습니다` : null
 }
 
+/** 무기의 피해가 damage일 때 산 통신소가 부서지는지. 병력은 피해를 입지 않고, 피해가 need에 못 미치면 아무 일도 없다. */
+const shatter = (ctx, at, damage) => ({ at, damage, need: ctx.rules.relay.strength, broken: damage >= ctx.rules.relay.strength })
+
+/** 통신소를 칠 수 없는 까닭. 부대 통신소는 부술 수 없다. */
+export function stationError(ctx, state, seat, to) {
+  if (!Number.isInteger(to) || !ctx.map.nodes[to]) return '맵에 없는 지역입니다'
+  if (state.owner[to] === seat) return '내 통신소는 부술 수 없습니다'
+  return state.relay.up[to] ? null : '부술 산 통신소가 없습니다'
+}
+const aimError = (ctx, state, seat, to, weapon, target) => target === 'station' ? stationError(ctx, state, seat, to) : targetError(ctx, state, seat, to, weapon)
+
 /**
  * 폭격의 결과. from 비행단의 kind 편대가 to를 쳤을 때 { hits: [{ at, def, lost, left }], duel }을 돌려준다.
+ * target이 'station'이면 병력 대신 산 통신소를 치고 hits는 비며 station: { at, damage, need, broken }이 붙는다. 편대가 모두 격추되면 station이 null이다.
  * lost와 left는 지상 병력이다. duel은 공중전이 있을 때 { seat, at, lost, killed }이고 비행기 수다. 실행도 이 결과를 그대로 쓴다.
  */
-export function strikePlan(ctx, state, seat, kind, from, to, held = commandMap(ctx, state)) {
+export function strikePlan(ctx, state, seat, kind, from, to, held = commandMap(ctx, state), target = 'troops') {
   const wing = wingAt(state, seat, from), { air } = ctx.rules, { nodes, dist } = ctx.map, fuel = fuelOf(ctx, state, seat), { flown } = state.seats[seat]
   if (!kindsOf(ctx, state, seat).includes(kind)) return { error: '아직 띄울 수 없는 편대입니다' }
   if (!wing) return { error: '비행단이 없는 곳입니다' }
   const { name, spread = 0 } = air.kinds[kind], range = strikeRange(ctx, kind)
-  const wrong = targetError(ctx, state, seat, to, '폭격')
+  const wrong = aimError(ctx, state, seat, to, '폭격', target)
   if (nodes[to] && state.owner[to] !== seat && dist[from][to] > range) return { error: `${name} 편대는 ${range}칸 안만 칠 수 있습니다` }
   if (wrong) return { error: wrong }
   if (fuel === 0) return { error: '항공유가 없어 편대를 띄울 수 없습니다' }
@@ -461,14 +435,16 @@ export function strikePlan(ctx, state, seat, kind, from, to, held = commandMap(c
   if (idle) return { error: idle }
   if (!wing.ready) return { error: wing.all ? '이번 턴에 이미 모두 뜬 비행단입니다' : '아직 비행기가 없는 비행단입니다' }
   const guard = interceptor(ctx, state, seat, kind, to, held), n = Math.min(air.size, wing.ready), duel = guard && dogfight(ctx, state, seat, n, state.owner[to], guard)
-  const left = n - (duel?.lost ?? 0), area = !left ? [] : !spread ? [to] : [to, ...nodes.flatMap((x, i) => i !== to && !x.sea && dist[to][i] <= spread && state.owner[i] !== seat && state.troops[i] > (shelter(ctx, state, i) ? 1 : 0) ? [i] : [])]
+  const left = n - (duel?.lost ?? 0)
+  if (target === 'station') return { hits: [], duel, station: left ? shatter(ctx, to, blow(ctx, state, seat, kind, to, left, held)) : null }
+  const area = !left ? [] : !spread ? [to] : [to, ...nodes.flatMap((x, i) => i !== to && !x.sea && dist[to][i] <= spread && state.owner[i] !== seat && state.troops[i] > (shelter(ctx, state, i) ? 1 : 0) ? [i] : [])]
   const hits = area.map(at => wound(ctx, state, at, blow(ctx, state, seat, kind, at, left, held)))
   return { hits, duel }
 }
 
 /** 지금 kind 편대로 to를 칠 수 있는 비행단. 가까운 것부터다. */
-export function strikers(ctx, state, seat, kind, to, held = commandMap(ctx, state)) {
-  return state.seats[seat].wings.filter(w => !strikePlan(ctx, state, seat, kind, w.at, to, held).error).map(w => w.at).sort((a, b) => ctx.map.dist[a][to] - ctx.map.dist[b][to])
+export function strikers(ctx, state, seat, kind, to, held = commandMap(ctx, state), target = 'troops') {
+  return state.seats[seat].wings.filter(w => !strikePlan(ctx, state, seat, kind, w.at, to, held, target).error).map(w => w.at).sort((a, b) => ctx.map.dist[a][to] - ctx.map.dist[b][to])
 }
 
 /**
@@ -491,41 +467,43 @@ export function bestStrike(ctx, state, seat, to, held = commandMap(ctx, state)) 
 /** 이번 턴에 움직이지 않은 병력 */
 const resting = (state, i) => state.troops[i] - state.tired[i]
 
-/** 포격의 결과 { from, hit }. 자주포와 다연장로켓은 땅에서, 함포는 바다에서 쏜다. */
-export function shellPlan(ctx, state, seat, from, to, held = commanded(ctx, state, seat)) {
+/** 포격의 결과 { from, hit }. target이 'station'이면 hit 대신 station: { at, damage, need, broken }이다. 자주포와 다연장로켓은 땅에서, 함포는 바다에서 쏜다. */
+export function shellPlan(ctx, state, seat, from, to, held = commanded(ctx, state, seat), target = 'troops') {
   const { nodes, dist } = ctx.map, gun = nodes[from]
   if (!Number.isInteger(from) || !gun || state.owner[from] !== seat) return { error: '내 부대가 있는 곳에서 쏘아야 합니다' }
   const rocket = perk(ctx, state, seat, 'rocket'), range = !gun.sea && rocket ? 2 : 1
   if (gun.sea ? !perk(ctx, state, seat, 'broadside') : !rocket && !perk(ctx, state, seat, 'shell')) return { error: `아직 ${gun.sea ? '함포' : '자주포'} 기술이 없습니다` }
-  const wrong = targetError(ctx, state, seat, to, '포격')
+  const wrong = aimError(ctx, state, seat, to, '포격', target)
   if (wrong) return { error: wrong }
   if (nodes[to].sea) return { error: '바다는 포격할 수 없습니다' }
   if (dist[from][to] > range) return { error: `포격은 ${range}칸 안만 칠 수 있습니다` }
-  if (!held.has(from)) return { error: '수도와 끊긴 부대는 방어만 합니다' }
+  if (!held.has(from)) return { error: '수도와 통신이 끊긴 부대는 방어만 합니다' }
   if (state.sent[from]) return { error: '이번 턴에 부대가 나간 곳입니다. 남은 병력은 포격하지 못합니다' }
   if (resting(state, from) < 1) return { error: '이번 턴에 이미 움직인 부대입니다' }
-  return { from, hit: wound(ctx, state, to, Math.max(1, Math.floor(resting(state, from) * ctx.rules.fire.shell + 1e-9))) }
+  const damage = Math.max(1, Math.floor(resting(state, from) * ctx.rules.fire.shell + 1e-9))
+  return target === 'station' ? { from, station: shatter(ctx, to, damage) } : { from, hit: wound(ctx, state, to, damage) }
 }
 
 /** 지금 to를 포격할 수 있는 곳. 피해가 큰 것부터고, 같으면 가까운 것부터다. */
-export function shellers(ctx, state, seat, to, held = commanded(ctx, state, seat)) {
+export function shellers(ctx, state, seat, to, held = commanded(ctx, state, seat), target = 'troops') {
   const { dist } = ctx.map
   if (!['shell', 'rocket', 'broadside'].some(id => perk(ctx, state, seat, id)) || !dist[to]) return []
-  return [...held].filter(i => dist[i][to] <= 2).map(i => shellPlan(ctx, state, seat, i, to, held)).filter(x => !x.error)
-    .sort((a, b) => b.hit.lost - a.hit.lost || dist[a.from][to] - dist[b.from][to]).map(x => x.from)
+  return [...held].filter(i => dist[i][to] <= 2).map(i => shellPlan(ctx, state, seat, i, to, held, target)).filter(x => !x.error)
+    .sort((a, b) => (target === 'station' ? b.station.damage - a.station.damage : b.hit.lost - a.hit.lost) || dist[a.from][to] - dist[b.from][to]).map(x => x.from)
 }
 
-/** 전술 미사일의 결과 { from, hit }. 가장 가까운 내 땅에서 쏜다. 방공망은 고고도 폭격과 같은 비율로 막는다. */
-export function missilePlan(ctx, state, seat, to, held = commandMap(ctx, state)) {
+/** 전술 미사일의 결과 { from, hit }. target이 'station'이면 hit 대신 station이다. 가장 가까운 내 땅에서 쏜다. 방공망은 고고도 폭격과 같은 비율로 막는다. */
+export function missilePlan(ctx, state, seat, to, held = commandMap(ctx, state), target = 'troops') {
   const { missile, missileRange } = ctx.rules.fire, { nodes, dist } = ctx.map
   if (!perk(ctx, state, seat, 'missile')) return { error: '아직 미사일 기술이 없습니다' }
   if (state.seats[seat].fired) return { error: '미사일은 한 턴에 한 번만 쏩니다' }
-  const wrong = targetError(ctx, state, seat, to, '미사일')
+  const wrong = aimError(ctx, state, seat, to, '미사일', target)
   if (wrong) return { error: wrong }
   if (nodes[to].sea) return { error: '바다에는 미사일을 쏠 수 없습니다' }
   const from = [...held[seat]].filter(i => !nodes[i].sea).reduce((best, i) => best === undefined || dist[i][to] < dist[best][to] ? i : best, undefined)
   if (from === undefined || dist[from][to] > missileRange) return { error: `미사일은 ${missileRange}칸 안만 칠 수 있습니다` }
-  return { from, hit: wound(ctx, state, to, Math.max(1, Math.round(missile * (1 - blockOf(ctx, state, seat, to, 'high', held)) + 1e-9))) }
+  const damage = Math.max(1, Math.round(missile * (1 - blockOf(ctx, state, seat, to, 'high', held)) + 1e-9))
+  return target === 'station' ? { from, station: shatter(ctx, to, damage) } : { from, hit: wound(ctx, state, to, damage) }
 }
 
 // ── 지상 전투 ───────────────────────────────────────────
@@ -550,7 +528,7 @@ function defensePower(ctx, state, seat, b, held, joint = false) {
   const def = state.owner[b], { combat } = ctx.rules, trapped = perk(ctx, state, seat, 'encircle') && encircled(ctx, state, seat, b)
   const base = (joint || trapped ? 1 : combat.defense) * (state.dug[b] ? combat.entrench : 1)
   if (def === NEUTRAL) return base
-  // 잔류 세력과 고립된 병력은 기갑과 포병의 지원을 받지 못한다.
+  // 통신이 끊긴 병력은 기갑과 포병의 지원을 받지 못한다.
   const support = held[def].has(b) ? strength(ctx, state, def, b, b, true) : 1
   return base * support * (state.seats[def].capital === b && !trapped ? combat.capital : 1)
 }
@@ -613,7 +591,7 @@ export function marchPlan(ctx, state, seat, path, troops, held = commandMap(ctx,
   if (!Array.isArray(path) || path.length < 2 || new Set(path).size !== path.length) return { error: '갈 수 없는 길입니다' }
   if (!path.every(i => Number.isInteger(i) && i >= 0 && i < map.nodes.length)) return { error: '맵에 없는 지역입니다' }
   if (state.owner[path[0]] !== seat) return { error: '내 지역에서 출발해야 합니다' }
-  if (!held[seat].has(path[0])) return { error: '수도와 끊긴 병력은 방어만 합니다' }
+  if (!held[seat].has(path[0])) return { error: '수도와 통신이 끊긴 병력은 방어만 합니다' }
   if (!Number.isInteger(troops) || troops < 1 || troops > movable(ctx, state, path[0])) return { error: '보낼 수 없는 병력입니다' }
   const steps = [], advance = marcher(ctx, state, seat, held)
   let run = { n: troops, heavy: true }, halted = false
@@ -703,6 +681,7 @@ function beginTurn(ctx, state, events) {
 
 /** 충원과 연구 점수를 받고 배치를 시작한다. */
 function muster(ctx, state, events) {
+  renew(ctx, state, state.turn, events)
   const s = state.seats[state.turn], gain = income(ctx, state, state.turn)
   const troops = gain.troops * (state.round === 1 ? ctx.rules.recruit.firstRound : 1) + s.carry
   // 배치를 미루고 쓰지 않은 병력은 이번 충원에 더한다.
@@ -771,10 +750,10 @@ function endTurn(ctx, state, events) {
 
 /** 세력을 탈락시킨다. 남은 땅은 중립이 되고 병력은 그 자리에 남는다. 바다는 비운다. */
 function eliminate(ctx, state, def, events, why = {}) {
-  Object.assign(state.seats[def], { alive: false, capital: null, standby: null, pool: 0, carry: 0, wings: [], unbuilt: 0 })
+  Object.assign(state.seats[def], { alive: false, capital: null, standby: null, pool: 0, carry: 0, wings: [], corps: [], works: [], refuge: null, unbuilt: 0 })
   for (const i of holdings(state, def)) {
     state.owner[i] = NEUTRAL
-    state.loose[i] = state.dug[i] = false
+    state.dug[i] = false
     if (ctx.map.nodes[i].sea) state.troops[i] = 0
   }
   for (const x of state.bridges) if (x.by === def) Object.assign(x, { by: null, left: 0 })
@@ -782,25 +761,28 @@ function eliminate(ctx, state, def, events, why = {}) {
 }
 
 function capture(ctx, state, seat, b, events) {
-  const def = state.owner[b], fall = def !== NEUTRAL && state.seats[def].capital === b, reach = fall && reachOf(ctx, state, def)
-  // 교란으로 끊겨 있던 곳은 수도가 넘어가도 돌아오지 않고 잔류 세력으로 남는다. 그래서 새 수도도 되지 못한다.
-  if (fall) for (const i of severed(ctx, state, def, undefined, true).keys()) state.loose[i] = true
+  const def = state.owner[b], fall = def !== NEUTRAL && state.seats[def].capital === b, home = fall && homeland(ctx, state, def), lost = fall && falls(ctx, state, def, home)
+  const cut = fall ? landOf(ctx, holdings(state, def)).length - home.length : 0
   state.owner[b] = seat
-  state.loose[b] = state.cleared[b] = state.dug[b] = false
-  if (def === NEUTRAL) return
-  const d = state.seats[def]
-  loseWing(state, def, b)
-  if (d.standby === b || fall && state.loose[d.standby]) d.standby = null
-  if (!landOf(ctx, holdings(state, def)).length) eliminate(ctx, state, def, events)
-  else if (fall && falls(reach)) eliminate(ctx, state, def, events, { region: b, cut: reach.cut })
-  else if (fall) {
-    d.capital = d.standby
-    d.standby = null
-    if (d.capital !== null) return events.push({ type: 'relocated', seat: def, region: d.capital })
-    // 준비한 임시 수도가 없으면 남은 병력은 모두 잔류 세력이 된다. 지휘 통신망의 단계가 높으면 흩어지지 않는다.
-    if (!isUnbound(ctx, state, def)) for (const i of holdings(state, def)) state.loose[i] = true
-    events.push({ type: 'capital-lost', seat: def })
+  state.cleared[b] = state.dug[b] = false
+  if (def !== NEUTRAL) {
+    const d = state.seats[def]
+    loseWing(state, def, b)
+    d.corps = d.corps.filter(i => i !== b)
+    if (d.standby === b || fall && !home.includes(d.standby)) d.standby = null
+    const left = landOf(ctx, holdings(state, def))
+    if (!left.length) eliminate(ctx, state, def, events)
+    else if (lost) eliminate(ctx, state, def, events, { region: b, cut })
+    // 새 수도를 고르기 전에 통신이 되던 땅을 모두 빼앗겨도 진다.
+    else if (d.capital === null && !d.refuge.some(i => state.owner[i] === def)) eliminate(ctx, state, def, events, { region: b, cut: left.length })
+    else if (fall) {
+      d.capital = d.standby
+      d.standby = null
+      if (d.capital === null) d.refuge = home.filter(i => i !== b)
+      events.push(d.capital === null ? { type: 'capital-lost', seat: def } : { type: 'relocated', seat: def, region: d.capital })
+    }
   }
+  joinRegion(ctx, state, seat, b)
 }
 
 const turnPhases = ['deploy', 'ops']
@@ -823,6 +805,9 @@ export function bridgeError(ctx, state, seat, link) {
   const { error, id } = bridgeWork(ctx, state, seat, link)
   return error ?? (state.bridges[id].by === null ? null : '이미 복구 중인 다리입니다')
 }
+
+/** 부서진 산 통신소를 상태에 적는다. */
+function demolishStation(state, station) { if (station?.broken) { state.relay.up[station.at] = false; state.relay.ruin[station.at] = true } }
 
 /** 다리 일을 한 부대는 이번 턴에 움직이지 못한다. */
 function busy(state, seat, i) { if (!isFree(state, seat)) state.tired[i] = state.troops[i] }
@@ -850,10 +835,7 @@ const commands = {
     if (state.phase !== 'capital') return '지금은 수도를 정할 수 없습니다'
     if (!ctx.map.land.includes(region) || state.owner[region] !== seat) return '내 지역이 아닙니다'
     if (!canCapital(ctx, state, seat, region)) return '통신이 끊긴 곳은 수도로 정할 수 없습니다'
-    state.seats[seat].capital = region
-    // 새 수도와 가까운 내 땅만 다시 통제한다. 나머지는 병력을 보내 되찾아야 한다.
-    const reach = ctx.rules.command.afterFall + added(ctx, state, seat, 'afterFall')
-    for (const i of holdings(state, seat)) if (ctx.map.dist[region][i] <= reach) state.loose[i] = false
+    Object.assign(state.seats[seat], { capital: region, refuge: null })
     events.push({ type: 'capital', seat, region })
     muster(ctx, state, events)
   },
@@ -861,7 +843,7 @@ const commands = {
     const s = state.seats[seat]
     const late = state.phase === 'ops' && perk(ctx, state, seat, 'forward')
     if (state.phase !== 'deploy' && !late) return '지금은 배치할 수 없습니다'
-    if (!Number.isInteger(region) || !commanded(ctx, state, seat).has(region)) return '수도와 이어진 곳에만 배치할 수 있습니다'
+    if (!Number.isInteger(region) || !commanded(ctx, state, seat).has(region)) return '수도와 통신이 되는 곳에만 배치할 수 있습니다'
     if (!Number.isInteger(troops) || troops < 1 || troops > s.pool) return '배치할 수 없는 병력입니다'
     state.troops[region] += troops
     s.pool -= troops
@@ -883,13 +865,11 @@ const commands = {
     if (to !== undefined && !isFree(state, seat)) return '샌드박스에서만 단계를 바로 정할 수 있습니다'
     const error = to === undefined ? researchError(ctx, state, seat, tech) : closedError(ctx, state, seat, tech)
     if (error) return error
-    const s = state.seats[seat], { levels } = ctx.rules.tech[tech], now = level(state, seat, tech), next = to === undefined ? now + 1 : to, unbound = isUnbound(ctx, state, seat)
+    const s = state.seats[seat], { levels } = ctx.rules.tech[tech], now = level(state, seat, tech), next = to === undefined ? now + 1 : to
     if (!Number.isInteger(next) || next < 0 || next > levels.length) return `0단계부터 ${levels.length}단계까지 정할 수 있습니다`
     if (!isFree(state, seat)) s.points -= techCost(ctx, state, seat, tech)
     if (next) s.tech[tech] = next
     else delete s.tech[tech]
-    // 모두 통제하는 단계에 막 닿았을 때만 잔류 세력이 돌아온다.
-    if (!unbound && isUnbound(ctx, state, seat)) for (const i of holdings(state, seat)) state.loose[i] = false
     countUnbuilt(ctx, state, seat)
     events.push({ type: 'research', seat, tech, level: next })
   },
@@ -905,9 +885,19 @@ const commands = {
     s.wings.push({ at: region, all: 0, ready: 0, alert: 0 })
     events.push({ type: 'base', seat, region })
   },
-  strike(ctx, state, seat, { kind, from, to }, events) {
+  // 통신 공사를 정한다. work는 { type: 'link', from, to } 또는 { type: 'station', region }이다. 다음 내 턴이 시작될 때 끝난다.
+  work(ctx, state, seat, { work }, events) {
+    if (!turnPhases.includes(state.phase)) return '지금은 통신 공사를 할 수 없습니다'
+    if (!['link', 'station'].includes(work?.type)) return '알 수 없는 공사입니다'
+    const plan = work.type === 'link' ? { type: 'link', from: work.from, to: work.to } : { type: 'station', region: work.region }, error = workError(ctx, state, seat, plan)
+    if (error) return error
+    state.seats[seat].works.push(plan)
+    events.push({ type: 'work', seat, work: plan })
+  },
+  // target이 'station'이면 병력 대신 산 통신소를 친다. 포격과 미사일도 같다.
+  strike(ctx, state, seat, { kind, from, to, target }, events) {
     if (state.phase !== 'ops') return '지금은 폭격할 수 없습니다'
-    const { error, hits, duel } = strikePlan(ctx, state, seat, kind, from, to)
+    const { error, hits, duel, station } = strikePlan(ctx, state, seat, kind, from, to, undefined, target)
     if (error) return error
     const wing = wingAt(state, seat, from), { size } = ctx.rules.air
     state.seats[seat].flown++
@@ -926,26 +916,28 @@ const commands = {
       if (!ctx.map.nodes[at].sea) continue
       if (def !== NEUTRAL) loseWing(state, def, at)
       state.owner[at] = NEUTRAL
-      state.loose[at] = false
     }
-    events.push({ type: 'strike', seat, kind, from, to, hits, duel })
+    demolishStation(state, station)
+    events.push({ type: 'strike', seat, kind, from, to, hits, duel, ...(target === 'station' ? { station } : {}) })
   },
   // 포격과 미사일로 비운 곳은 공군이 비운 곳(cleared)이 아니다. 그래서 진격할 때 1칸으로 센다.
-  shell(ctx, state, seat, { from, to }, events) {
+  shell(ctx, state, seat, { from, to, target }, events) {
     if (state.phase !== 'ops') return '지금은 포격할 수 없습니다'
-    const { error, hit } = shellPlan(ctx, state, seat, from, to)
+    const { error, hit, station } = shellPlan(ctx, state, seat, from, to, undefined, target)
     if (error) return error
-    state.troops[to] = hit.left
+    if (hit) state.troops[to] = hit.left
+    demolishStation(state, station)
     busy(state, seat, from)
-    events.push({ type: 'shell', seat, from, to, hit })
+    events.push({ type: 'shell', seat, from, to, ...(station ? { station } : { hit }) })
   },
-  missile(ctx, state, seat, { to }, events) {
+  missile(ctx, state, seat, { to, target }, events) {
     if (state.phase !== 'ops') return '지금은 미사일을 쏠 수 없습니다'
-    const { error, from, hit } = missilePlan(ctx, state, seat, to)
+    const { error, from, hit, station } = missilePlan(ctx, state, seat, to, undefined, target)
     if (error) return error
-    state.troops[to] = hit.left
+    if (hit) state.troops[to] = hit.left
+    demolishStation(state, station)
     state.seats[seat].fired = !isFree(state, seat)
-    events.push({ type: 'missile', seat, from, to, hit })
+    events.push({ type: 'missile', seat, from, to, ...(station ? { station } : { hit }) })
   },
   joint(ctx, state, seat, { to, from }, events) {
     if (state.phase !== 'ops') return '지금은 부대를 움직일 수 없습니다'
@@ -970,7 +962,7 @@ const commands = {
     depart(state, seat, path[0])
     for (const step of steps) {
       const { to, own, win, stay, lost } = step
-      if (own) { state.loose[to] = false; state.troops[to] += stay }
+      if (own) state.troops[to] += stay
       else {
         events.push({ type: 'battle', seat, ...step })
         // 이 진격으로 상대가 탈락해 비운 바다에서는 줄일 병력이 없다.
@@ -1009,9 +1001,11 @@ const commands = {
   standby(ctx, state, seat, { region }, events) {
     const s = state.seats[seat]
     if (state.phase !== 'ops') return '지금은 임시 수도를 정할 수 없습니다'
-    if (!ctx.map.land.includes(region) || !commanded(ctx, state, seat).has(region)) return '수도와 이어진 지역이어야 합니다'
+    if (!ctx.map.land.includes(region) || !commanded(ctx, state, seat).has(region)) return '수도와 통신이 되는 지역이어야 합니다'
     if (region === s.capital || region === s.standby) return '이미 수도나 임시 수도입니다'
+    const old = s.standby
     s.standby = region
+    moveStandby(ctx, state, seat, old)
     events.push({ type: 'standby', seat, region })
   },
   // 아래 셋은 샌드박스에서만 쓴다.
@@ -1050,16 +1044,17 @@ const commands = {
   }
 }
 
-/** 상대의 통제를 끊을 수 있는 명령 */
-const CUTTING = new Set(['march', 'joint', 'take', 'strike', 'research'])
-
-/** 이 명령으로 전술망이 새로 끊긴 세력을 알린다. 수도를 빼앗긴 세력은 그 사건으로 알리므로 뺀다. */
-function cutEvents(ctx, before, after) {
-  if (!after.seats.some((s, i) => s.alive && perk(ctx, after, i, 'sever'))) return []
-  return after.seats.flatMap((s, seat) => {
-    if (!s.alive || s.capital === null || s.capital !== before.seats[seat].capital) return []
-    const old = severed(ctx, before, seat), fresh = [...severed(ctx, after, seat)].filter(([i]) => !old.has(i) && !ctx.map.nodes[i].sea)
-    return fresh.length ? [{ type: 'severed', seat, by: fresh[0][1], region: s.capital, count: fresh.length }] : []
+/**
+ * 이 명령으로 통신이 끊긴 세력을 알린다. region은 까닭이 된 곳이고 how는 taken(빼앗김), broken(통신소 파괴), jam(전자전)이다.
+ * 수도를 빼앗긴 세력은 그 사건으로 알리므로 뺀다.
+ */
+function cutEvents(ctx, before, after, seat, events) {
+  const taken = events.flatMap(e => e.type === 'battle' && e.win ? [e.to] : e.type === 'take' ? [e.region] : []), broken = events.flatMap(e => e.station?.broken ? [e.to] : [])
+  const sunk = events.some(e => e.type === 'strike' && e.hits.some(h => !h.left && ctx.map.nodes[h.at].sea)), learned = events.some(e => e.type === 'research') && perk(ctx, after, seat, 'sever') !== perk(ctx, before, seat, 'sever')
+  if (!taken.length && !broken.length && !sunk && !learned) return []
+  return lostLinks(ctx, before, after, seat).map(x => {
+    const lost = taken.filter(i => before.owner[i] === x.seat), [region = null] = [...broken, ...lost.filter(i => before.relay.up[i]), ...lost, ...taken]
+    return { type: 'severed', seat: x.seat, by: seat, region, how: broken.length ? 'broken' : lost.length ? 'taken' : 'jam', count: x.count }
   })
 }
 
@@ -1070,6 +1065,6 @@ export function apply(ctx, state, seat, cmd) {
   const draft = structuredClone(state), events = []
   const error = commands[cmd.type](ctx, draft, seat, cmd, events)
   if (error) return { error }
-  if (CUTTING.has(cmd.type) && draft.phase !== 'over') events.push(...cutEvents(ctx, state, draft))
+  if (draft.phase !== 'over') events.push(...cutEvents(ctx, state, draft, seat, events))
   return { state: draft, events }
 }

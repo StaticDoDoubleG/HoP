@@ -1296,7 +1296,7 @@
       },
       "factions": [
         {
-          "name": "북한", "color": "red", "capital": "pyongyang", "standby": "kanggye", "tech": { "signals": 1, "artillery": 4, "armor": 1, "air": 1, "airdef": 1, "fleet": 1, "network": 3, "engineer": 3, "logistics": 1 }, "limit": { "fleet": 2, "logistics": 2 }, "fuel": 0,
+          "name": "북한", "color": "red", "capital": "pyongyang", "standby": "kanggye", "tech": { "signals": 1, "artillery": 4, "armor": 1, "air": 1, "airdef": 1, "fleet": 1, "network": 1, "engineer": 3, "logistics": 1 }, "limit": { "fleet": 2, "logistics": 2 }, "fuel": 0,
           "corps": ["haeju", "phyongsan", "sepho", "kumgang", "nampo", "tokchon", "yomju", "hamhung", "chongjin"],
           "wings": ["sunchon", "pukchang", "hwangju"],
           "holds": {

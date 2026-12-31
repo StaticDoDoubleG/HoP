@@ -73,17 +73,27 @@ test('AI는 밀리지 않거나 끊어도 소용없는 다리는 끊지 않는�
   assert.deepEqual(bridgeOrders(infantry, 'normal'), [], '보병은 다리가 없어도 건넌다')
 })
 
-test('AI끼리 두면 다리를 끊고 연구로 얻은 기능을 쓰며, 라운드 제한으로만 끝나지 않는다', () => {
-  let cut = 0
+test('AI끼리 두면 연구로 얻은 기능을 쓰고 통신 공사를 하며, 라운드 제한으로만 끝나지 않는다', () => {
   const used = new Set()
   const reasons = Array.from({ length: 12 }, (_, k) => {
     const host = new Host({ map, rules, seats: ['normal', 'normal'], seed: k + 1, options: { scenario: k < 2, first: k % 2 } })
-    host.join(0, ({ events = [] }) => { for (const e of events) used.add(e.type === 'battle' && e.from ? 'joint' : e.type); cut += events.filter(e => e.type === 'bridge' && !e.up).length })
+    host.join(0, ({ events = [] }) => { for (const e of events) used.add(e.type === 'battle' && e.from ? 'joint' : e.type) })
     return finish(host).reason
   })
   assert.ok(reasons.filter(r => r !== 'rounds').length >= 2, reasons.join(' '))
+  assert.deepEqual(['strike', 'base', 'joint', 'shell', 'missile', 'hold', 'work', 'work-end', 'severed'].filter(x => !used.has(x)), [])
+})
+
+// 통신이 끊긴 기갑은 건너오지 못하므로 통신소가 있는 맵에서는 다리를 끊을 일이 드물다. 그래서 통신소를 뺀 맵으로 확인한다.
+test('AI끼리 두면 기갑에 밀리는 쪽이 다리를 끊는다', () => {
+  const plain = { ...map, regions: map.regions.map(({ station, ...r }) => r), circuits: [] }
+  let cut = 0
+  for (let seed = 1; seed <= 12; seed++) {
+    const host = new Host({ map: plain, rules, seats: ['normal', 'normal'], seed, options: { first: seed % 2 } })
+    host.join(0, ({ events = [] }) => { cut += events.filter(e => e.type === 'bridge' && !e.up).length })
+    finish(host)
+  }
   assert.ok(cut >= 3, `열두 판에서 ${cut}번 끊었다`)
-  assert.deepEqual(['strike', 'base', 'joint', 'shell', 'missile', 'hold'].filter(x => !used.has(x)), [])
 })
 
 test('한반도 시나리오는 아무것도 하지 않아도 여덟 라운드는 이어진다', () => {

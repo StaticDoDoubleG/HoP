@@ -14,8 +14,8 @@ const items = {
   wings: [0, (was, now) => `비행단 ${now ? from(was || null, now, '개') : was ? `${was}개${ARROW}산업만큼` : '산업만큼'}`],
   flights: [0, (was, now) => `비행단당 ${from(was, now, '편대')}`],
   score: [0, (was, now) => `공중전 ${from(was, now, '점')}`],
-  afterFall: [0, (was, now) => `수도를 옮긴 뒤 통제 ${plus(was, now, '칸')}`],
-  free: [0, () => '수도를 잃어도 모두 통제']
+  relayReach: [0, (was, now) => `회선 거리 ${plus(was, now, 'km')}`],
+  relayWorks: [0, (was, now) => `통신 공사 ${plus(was, now, '곳')}`]
 }
 /** 0이 '제한 없음'인 항목 */
 const LIMITS = ['wings']
@@ -33,8 +33,6 @@ export function gains(id, { levels }, was, now, kinds = {}) {
   const old = levels[was - 1] ?? {}, next = levels[now - 1] ?? {}, list = []
   for (const [key, [none, say]] of Object.entries(items)) {
     const a = old[key] ?? none, b = next[key] ?? none
-    // 모두 통제하게 되면 통제하는 칸 수는 뜻이 없다.
-    if (key === 'afterFall' && next.free) continue
     if (!was ? key in next && (b !== none || LIMITS.includes(key)) : a !== b) list.push(say(was && (a !== none || LIMITS.includes(key)) ? a : null, b))
   }
   const fresh = (next.kinds ?? []).filter(k => !old.kinds?.includes(k)).map(k => kinds[k]?.name ?? k).filter(name => name !== stepName(next))

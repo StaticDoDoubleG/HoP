@@ -226,31 +226,31 @@ const beforeFall = (extra = {}, tech = []) => {
 }
 const fall = (s, c = joined) => run(s, march(['home', 'town'], 30), 0, c)
 
-test('준비 없이 수도를 잃으면 멸망하지 않고 잔류 세력이 되어 방어만 한다', () => {
-  const s = fall(beforeFall())
-  assert.equal(s.seats[1].alive, true)
-  assert.equal(s.seats[1].capital, null)
-  assert.equal(commanded(joined, s, 1).size, 0)
-  assert.equal(s.owner[id('cape')], 1, '땅과 병력은 그 자리에 남는다')
-  assert.equal(s.troops[id('cape')], 5)
-})
-
-test('다음 자기 턴에 새 수도를 정하면 인접한 곳까지만 다시 통제한다', () => {
-  let s = run(fall(beforeFall()), { type: 'end' }, 0, joined)
+test('준비 없이 수도를 잃으면 남은 부대는 방어만 하고, 통신이 되던 땅에서 새 수도를 고른다', () => {
+  let s = fall(beforeFall())
+  assert.deepEqual([s.seats[1].alive, s.seats[1].capital, commanded(joined, s, 1).size], [true, null, 0])
+  assert.deepEqual([s.owner[id('cape')], s.troops[id('cape')]], [1, 5], '땅과 병력은 그 자리에 남는다')
+  s = run(s, { type: 'end' }, 0, joined)
   assert.equal(s.phase, 'capital')
   assert.ok(apply(joined, s, 1, { type: 'end' }).error, '수도부터 정해야 한다')
   assert.ok(apply(joined, s, 1, { type: 'capital', region: id('home') }).error)
+  assert.match(apply(joined, s, 1, { type: 'capital', region: id('cape') }).error, /끊긴 곳/)
   s = run(s, { type: 'capital', region: id('base') }, 1, joined)
-  assert.deepEqual([...commanded(joined, s, 1)].map(name).sort(), ['base', 'camp'])
-  assert.equal(s.loose[id('outpost')], true, '한 칸 더 떨어진 곳은 잔류 세력')
-  const all = { ...s, loose: s.loose.map(() => false), owner: s.owner }
-  assert.ok(income(joined, s, 1).troops <= income(joined, all, 1).troops)
+  assert.deepEqual([[...commanded(joined, s, 1)].map(name).sort(), s.seats[1].refuge], [['base', 'camp', 'outpost'], null], '새 수도와 이어진 곳은 모두 움직인다')
   s = run(s, { type: 'deploy', region: id('base'), troops: s.seats[1].pool }, 1, joined)
-  assert.match(plan(s, ['outpost', 'fort'], 2, joined).error, /방어만/)
-  assert.equal(plan(s, ['base', 'depot'], 5, joined).error, undefined, '통제하는 곳에서는 공격한다')
-  s = run(s, march(['camp', 'outpost'], 2), 1, joined)
-  assert.equal(s.loose[id('outpost')], false, '병력을 보내면 다시 통제한다')
-  assert.equal(s.loose[id('cape')], true)
+  assert.match(plan(s, ['cape', 'deep'], 2, joined).error, /방어만/)
+  assert.equal(plan(s, ['base', 'depot'], 5, joined).error, undefined)
+})
+
+test('새 수도를 고르기 전에 통신이 되던 땅을 모두 빼앗기면 진다', () => {
+  // town이 함락된 뒤 cape만 남기고 나머지를 모두 빼앗는다.
+  let s = fall(beforeFall())
+  for (const n of ['port', 'camp', 'outpost']) s.owner[id(n)] = 0
+  Object.assign(s.troops, { [id('town')]: 40 })
+  s.tired[id('town')] = 0
+  const { state, events } = apply(joined, s, 0, march(['town', 'base'], 30))
+  assert.deepEqual([state.seats[1].alive, state.phase, state.reason], [false, 'over', 'capital'])
+  assert.deepEqual(events.find(e => e.type === 'eliminated'), { type: 'eliminated', seat: 1, region: id('base'), cut: 1 })
 })
 
 test('임시 수도를 준비했으면 바로 옮겨 가고 흩어지지 않는다', () => {
@@ -259,7 +259,6 @@ test('임시 수도를 준비했으면 바로 옮겨 가고 흩어지지 않는�
   const after = fall(s)
   assert.equal(after.seats[1].capital, id('base'))
   assert.equal(after.seats[1].standby, null)
-  assert.ok(!after.loose.some(Boolean))
   assert.deepEqual([...commanded(joined, after, 1)].map(name).sort(), ['base', 'camp', 'outpost'], '이어지지 않은 곳은 통제 밖')
 })
 
@@ -271,39 +270,28 @@ test('수도가 포위되어도 임시 수도를 준비했으면 나머지 땅�
   assert.deepEqual([...commanded(ctx, s, 1)].map(name).sort(), ['base', 'camp', 'town'])
 })
 
-test('지휘 통신망은 1단계에서 새 수도 둘레를 더 넓게, 2단계에서 모두 통제한다', () => {
-  const near = run(run(fall(beforeFall({}, ['signals', 'network'])), { type: 'end' }, 0, joined), { type: 'capital', region: id('base') }, 1, joined)
-  assert.deepEqual([...commanded(joined, near, 1)].map(name).sort(), ['base', 'camp', 'outpost'])
-  const s = beforeFall()
-  s.seats[1].tech = { signals: 1, network: 2 }
-  const after = fall(s)
-  assert.ok(!after.loose.some(Boolean))
-  assert.ok(commanded(joined, after, 1).has(id('cape')))
-})
-
 test('통신이 끊긴 땅이 더 많거나 수도 말고 닿는 땅이 없으면, 수도를 빼앗기는 순간 진다', () => {
   // 땅이 이어져 있지 않은 맵에서는 town과 port만 닿고 base·camp·outpost·cape는 끊겨 있다.
   const s = beforeFall({ deep: [1, 4] })
-  s.dug[id('camp')] = s.loose[id('cape')] = true
+  s.dug[id('camp')] = true
   s.seats[1].wings = [{ at: id('base'), all: 4, ready: 4, alert: 4 }]
   assert.deepEqual([doomed(ctx, s, 1), doomed(joined, s, 1), doomed(ctx, s, 0)], [true, false, true], '수도 한 곳뿐이면 잃는 순간 진다')
   const { state, events } = apply(ctx, s, 0, march(['home', 'town'], 30))
   assert.deepEqual(events.slice(-2), [{ type: 'eliminated', seat: 1, region: id('town'), cut: 4 }, { type: 'over', winner: 0, reason: 'capital' }])
   assert.deepEqual([state.phase, state.winner, state.reason, state.seats[1].alive, state.seats[1].wings], ['over', 0, 'capital', false, []])
   assert.deepEqual(['base', 'camp', 'cape', 'deep'].map(n => [state.owner[id(n)], state.troops[id(n)]]), [[NEUTRAL, 6], [NEUTRAL, 6], [NEUTRAL, 5], [NEUTRAL, 0]], '남은 땅은 중립이 되고 병력은 그대로다')
-  assert.ok(![...state.loose, ...state.dug].some(Boolean))
+  assert.ok(!state.dug.some(Boolean))
   // 끊긴 땅이 적어도 수도 말고 닿는 땅이 없으면 진다.
   assert.equal(doomed(ctx, beforeFall({ port: [NEUTRAL, 1], camp: [NEUTRAL, 1], outpost: [NEUTRAL, 1], cape: [NEUTRAL, 1] }), 1), true)
   // 닿는 땅과 끊긴 땅이 같으면 지지 않는다.
   assert.equal(doomed(ctx, beforeFall({ outpost: [NEUTRAL, 1], cape: [NEUTRAL, 1] }), 1), false)
 })
 
-test('임시 수도로 이어지거나 독립 지휘가 있으면 떨어진 땅도 끊긴 것이 아니다', () => {
-  const free = beforeFall(), ready = beforeFall({ cape: [NEUTRAL, 1] })
-  free.seats[1].tech = { network: 2 }
+test('임시 수도로 이어지면 떨어진 땅도 끊긴 것이 아니다', () => {
+  const ready = beforeFall({ cape: [NEUTRAL, 1] })
   ready.seats[1].standby = id('base')
-  assert.deepEqual([doomed(ctx, free, 1), doomed(ctx, ready, 1)], [false, false])
-  assert.deepEqual([fall(ready, ctx).seats[1].capital, fall(free, ctx).seats[1].alive], [id('base'), true])
+  assert.equal(doomed(ctx, ready, 1), false)
+  assert.equal(fall(ready, ctx).seats[1].capital, id('base'))
 })
 
 test('여럿이 겨루면 진 세력만 빠지고 나머지는 이어서 싸운다', () => {
@@ -317,18 +305,14 @@ test('여럿이 겨루면 진 세력만 빠지고 나머지는 이어서 싸운�
   assert.equal(run(after, { type: 'end' }).turn, 2)
 })
 
-test('지휘 통신망은 고지를 가져야 연구하고, 끝까지 연구하면 잔류 세력이 돌아온다', () => {
-  let s = scene({ cape: [0, 3] }, { tech: [['signals'], []] })
+test('지휘 통신망은 고지를 가져야 연구하고, 2단계부터는 고지를 보지 않는다', () => {
+  let s = scene({}, { tech: [['signals'], []] })
   s.seats[0].points = 50
-  s.loose[id('cape')] = true
   assert.match(apply(ctx, s, 0, { type: 'research', tech: 'network' }).error, /고지/)
   s.owner[id('hill')] = 0
   s = run(s, { type: 'research', tech: 'network' })
-  assert.equal(s.loose[id('cape')], true)
-  s.owner[id('hill')] = NEUTRAL // 2단계부터는 고지를 보지 않는다
-  s = run(s, { type: 'research', tech: 'network' })
-  assert.ok(commanded(ctx, s, 0).has(id('cape')))
-  assert.equal(s.loose[id('cape')], false)
+  s.owner[id('hill')] = NEUTRAL
+  assert.equal(level(run(s, { type: 'research', tech: 'network' }), 0, 'network'), 2)
 })
 
 // ── 기술 단계와 비행단 ──────────────────────────────────
@@ -503,7 +487,7 @@ test('지키는 병력이 없으면 비행단은 쉬고, 비행기는 그대로 
   Object.assign(cut.seats[0], { wings: [wing('valley')] })
   Object.assign(cut.owner, { [id('valley')]: 0 })
   cut.troops[id('valley')] = 3
-  assert.match(wingError(ctx, cut, 0, id('valley')), /수도와 끊겨/)
+  assert.match(wingError(ctx, cut, 0, id('valley')), /통신이 끊겨/)
 })
 
 test('상대 기지를 폭격, 포격, 미사일로 비우면 그 순간부터 요격하지 못한다', () => {
@@ -778,150 +762,23 @@ test('갱도와 지하 지휘소는 마지막 1명을 폭격, 포격, 미사일�
   assert.equal(plan(s, ['home', 'hill'], 9).steps[0].win, true, '지상군은 들어갈 수 있다')
 })
 
-// 1번의 땅은 base(수도)·camp·outpost·fort(임시 수도)로 이어지고, 0번이 depot을 가졌다. camp를 빼앗으면 base가 둘러싸인다.
-const siege = (mine = { signals: 4 }, theirs = { network: 2 }, land = {}) => {
-  const s = skilled({ home: [0, 20], depot: [0, 30], base: [1, 5], camp: [1, 3], outpost: [1, 4], fort: [1, 4], ...land }, mine, theirs)
-  Object.assign(s.seats[0], { capital: id('depot') })
-  Object.assign(s.seats[1], { standby: id('fort') })
-  return s
-}
-const under = (state, seat = 1, c = ctx) => [...commanded(c, state, seat)].map(name).sort()
-
-test('수도를 둘러싸면 지휘 통신망이 있어도 나머지가 끊기고, 포위를 풀면 바로 돌아온다', () => {
-  const s = siege(), calm = state => ({ ...state, seats: state.seats.with(0, { ...state.seats[0], tech: { signals: 3 } }) })
-  s.seats[1].standby = null
-  assert.deepEqual(under(s), ['base', 'camp', 'fort', 'outpost'], '이어져 있으면 끊길 묶음이 없다')
-  s.owner[id('camp')] = 0
-  assert.deepEqual([under(s), under(calm(s))], [['base'], ['base', 'fort', 'outpost']], '교란을 연구하지 않았으면 끊기지 않는다')
-  assert.ok(income(ctx, s, 1).points <= income(ctx, calm(s), 1).points)
-  const islands = siege({ signals: 4 }, { network: 2 }, { cape: [1, 3] })
-  assert.equal(under(islands).includes('cape'), false, '본토가 한 상대에게 둘러싸이면 떨어진 섬도 끊긴다')
-  islands.owner[id('depot')] = NEUTRAL
-  assert.equal(under(islands).includes('cape'), true)
-  assert.match(marchPlan(ctx, s, 1, [id('outpost'), id('camp')], 1).error, /방어만/)
-  s.owner[id('camp')] = 1
-  assert.equal(under(s).length, 4)
-  s.owner[id('camp')] = NEUTRAL
-  assert.equal(under(s).includes('fort'), true, '둘레에 다른 세력이나 중립이 있으면 포위가 아니다')
-})
-
-test('끊긴 묶음의 임시 수도는 둘레만 통제하고, 함대만 있는 바다는 끊기지 않는다', () => {
-  const land = { camp: [0, 5], deep: [1, 3] }, s = siege({ signals: 4 }, { network: 2 }, land)
-  assert.deepEqual(under(s), ['base', 'deep', 'fort', 'outpost'])
-  const short = make({}, { ...field, rules: { command: { afterFall: 0 }, tech: { network: { levels: [{ cost: 1, free: 1 }] } } } })
-  assert.deepEqual(under({ ...s, seats: s.seats.with(1, { ...s.seats[1], tech: { network: 1 } }) }, 1, short), ['base', 'deep', 'fort'])
-  s.loose[id('outpost')] = true
-  assert.deepEqual(under(s), ['base', 'deep', 'fort'], '잔류 세력은 통제하지 못한다')
-})
-
-test('샌드박스인 세력은 끊기지 않는다', () => {
-  const c = make({ sandbox: 1 }), s = { ...siege({ signals: 4 }, {}, { camp: [0, 5] }), options: c.options }
-  assert.equal(under(s, 1, c).length, 3)
-})
-
-test('전술망이 새로 끊기면 미리 센 만큼 알리고, 한 번만 알린다', () => {
-  const s = siege({ signals: 4 }, { network: 2 }), at = n => id(n)
-  s.seats[1].standby = null
-  assert.deepEqual([cutBy(ctx, s, 0, at('camp')), cutBy(ctx, s, 0, at('fort')), cutBy(ctx, s, 0, at('base')), cutBy(ctx, siege({ signals: 3 }), 0, at('camp'))], [[{ seat: 1, count: 2 }], [], [], []])
-  // 수도를 지나지 않고 camp로 가는 길을 하나 낸다.
-  const c = make({}, { ...field, links: [...field.links, ['depot', 'camp']] }), r = apply(c, s, 0, { type: 'march', path: [at('depot'), at('camp')], troops: 20 })
-  assert.deepEqual(r.events.at(-1), { type: 'severed', seat: 1, by: 0, region: at('base'), count: 2 })
-  const next = apply(c, r.state, 0, march(['depot', 'far'], 5))
-  assert.deepEqual(next.events.map(e => e.type), ['battle'])
-  const late = siege({ signals: 3 }, { network: 2 }, { camp: [0, 5] })
-  late.seats[0].points = 99
-  late.seats[1].standby = null
-  const learned = apply(ctx, late, 0, { type: 'research', tech: 'signals' })
-  assert.deepEqual(learned.events.map(e => e.type), ['research', 'severed'], '이미 둘러싸고 있었으면 연구를 마치는 순간 끊긴다')
-})
-
-test('수도 둘레의 마지막 한 곳이 다른 세력이나 중립의 땅이어도 둘러싸인 세력이 끊긴다', () => {
-  const c = make({}, { ...field, links: [...field.links, ['base', 'far'], ['depot', 'camp']] }), at = id
-  for (const owner of [2, NEUTRAL]) {
-    // 1번의 수도 base는 depot, camp, far에 둘러싸이고 outpost와 fort는 떨어져 있다. 남은 한 곳은 camp다.
-    const s = createGame(c, { seats: 3 })
-    for (const [n, seat, troops] of [['home', 0, 5], ['depot', 0, 30], ['far', 0, 5], ['base', 1, 5], ['camp', owner, 2], ['outpost', 1, 3], ['fort', 1, 3], ['cape', 2, 5]]) { s.owner[at(n)] = seat; s.troops[at(n)] = troops }
-    Object.assign(s, { phase: 'ops', turn: 0 })
-    for (const [k, n] of [[0, 'depot'], [1, 'base'], [2, 'cape']]) s.seats[k].capital = at(n)
-    s.seats[0].tech = { signals: 4 }
-    s.seats[1].tech = { network: 2 }
-    assert.deepEqual(cutBy(c, s, 0, at('camp')), [{ seat: 1, count: 2 }])
-    const r = apply(c, s, 0, march(['depot', 'camp'], 20))
-    assert.deepEqual(r.events.filter(e => e.type === 'severed'), [{ type: 'severed', seat: 1, by: 0, region: at('base'), count: 2 }])
-  }
-})
-
-test('교란으로 끊긴 채 수도를 빼앗기면 임시 수도나 독립 지휘가 있어도 진다', () => {
-  const land = { camp: [0, 5], cape: [1, 3] }, take = s => apply(ctx, s, 0, march(['depot', 'base'], 29))
-  const s = siege({ signals: 4 }, { network: 2 }, land), r = take(s)
-  assert.deepEqual(under(s), ['base', 'fort', 'outpost'], '임시 수도 둘레는 아직 움직인다')
-  assert.deepEqual([doomed(ctx, s, 1), r.events.at(-2), r.state.reason], [true, { type: 'eliminated', seat: 1, region: id('base'), cut: 3 }, 'capital'])
-  const calm = siege({ signals: 3 }, { network: 2 }, land), moved = take(calm)
-  assert.deepEqual([doomed(ctx, calm, 1), moved.state.seats[1].capital, moved.state.loose.some(Boolean)], [false, id('fort'), false], '교란이 없으면 임시 수도로 옮긴다')
-})
-
-test('본토가 남으면 섬이 끊겨 있어도 지지 않고, 끊긴 곳은 잔류 세력이 되어 수도가 되지 못한다', () => {
-  const s = siege({ signals: 4 }, { network: 2 }, { cape: [1, 3], isle: [1, 3] })
-  s.seats[1].standby = id('cape')
-  assert.equal(doomed(ctx, s, 1), false)
-  const fallen = run(s, march(['depot', 'base'], 29))
-  assert.deepEqual([fallen.seats[1].capital, fallen.seats[1].standby, fallen.seats[1].alive], [null, null, true], '끊긴 임시 수도는 쓰지 못한다')
-  assert.deepEqual([under(fallen), ['cape', 'isle'].map(n => fallen.loose[id(n)])], [['camp', 'fort', 'outpost'], [true, true]])
-  let mine = run(fallen, { type: 'end' })
-  assert.deepEqual(['cape', 'camp', 'base'].map(n => canCapital(ctx, mine, 1, id(n))), [false, true, false])
-  assert.match(apply(ctx, mine, 1, { type: 'capital', region: id('cape') }).error, /끊긴 곳/)
-  mine = run(mine, { type: 'capital', region: id('camp') })
-  assert.equal(mine.loose[id('cape')], true)
-  mine.seats[1].points = 99
-  mine = run(mine, { type: 'research', tech: 'armor' }, 1)
-  assert.equal(mine.loose[id('cape')], true, '이미 모두 통제하던 세력은 다른 연구로 되찾지 못한다')
-  mine.seats[1].tech.network = 1
-  assert.equal(run(mine, { type: 'research', tech: 'network' }, 1).loose[id('cape')], false, '모두 통제하는 단계에 막 닿으면 돌아온다')
-})
-
 test('샌드박스에서 수도를 바로 차지해도 끊긴 상대는 지고, 샌드박스인 세력은 끊기지 않는다', () => {
-  const c = make({ sandbox: 0 }), s = { ...siege({ signals: 4 }, { network: 2 }, { camp: [0, 5] }), options: c.options }
-  const r = apply(c, s, 0, { type: 'take', region: id('base') })
+  const land = { town: [1, 3], base: [1, 5], camp: [1, 5] }, c = make({ sandbox: 0 }), s = { ...scene(land), options: c.options }
+  s.seats[1].capital = id('town')
+  const r = apply(c, s, 0, { type: 'take', region: id('town') })
   assert.deepEqual([r.error, r.state.seats[1].alive, r.state.reason], [undefined, false, 'capital'])
-  const free = make({ sandbox: 1 })
-  assert.equal(doomed(free, { ...s, options: free.options }, 1), false)
+  assert.equal(doomed(make({ sandbox: 1 }), { ...s, options: { ...s.options, sandbox: 1 } }, 1), false)
 })
 
-test('저장한 판에서 임시 수도로 옮긴 뒤 나머지가 잔류 세력이면, 그 수도를 빼앗는 순간 끝난다', () => {
-  const c = make({ scenario: 'modern' }, loadMap()), s = createGame(c), at = n => c.map.index.get(n), old = at('pyongyang'), now = at('kanggye')
-  // 평양을 빼앗겨 강계로 옮기고, 강계 둘레 3칸 밖은 모두 잔류 세력으로 남은 판
-  s.owner[old] = 1
-  Object.assign(s.seats[0], { capital: now, standby: null })
-  for (const i of holdings(s, 0)) s.loose[i] = c.map.dist[now][i] > 3
-  const from = [...c.map.near[now].keys()].find(i => !c.map.nodes[i].sea)
-  Object.assign(s, { phase: 'ops', turn: 1 })
-  s.owner[from] = 1
-  s.troops[from] = 500
-  for (const level of [3, 4]) {
-    s.seats[1].tech.signals = level
-    const saved = JSON.parse(JSON.stringify(s))
-    assert.equal(doomed(c, saved, 0), true)
-    const { state } = apply(c, saved, 1, { type: 'march', path: [from, now], troops: 400 })
-    assert.deepEqual([state.phase, state.winner, state.reason], ['over', 1, 'capital'])
-  }
-})
-
-test('AI는 빼앗으면 이기는 수도부터 치고, 제 수도가 그런 처지면 수도를 지키며 포위를 푼다', () => {
+test('AI는 빼앗으면 이기는 수도부터 치고, 제 수도가 그런 처지면 충원을 수도에 놓는다', () => {
   for (const skill of ['easy', 'normal', 'hard']) for (let salt = 1; salt <= 8; salt++) {
-    const s = siege({ signals: 4 }, { network: 2 }, { camp: [0, 5], plain: [NEUTRAL, 1] })
-    s.seats[0].wings = [{ at: id('depot'), all: 4, ready: 4, alert: 4 }]
+    // 1번의 수도 base는 outpost·fort와 끊겨 있다.
+    const s = scene({ depot: [0, 30], camp: [0, 5], base: [1, 5], outpost: [1, 4], fort: [1, 4], plain: [NEUTRAL, 1] })
+    s.seats[0].capital = id('depot')
     assert.deepEqual(decide(ctx, s, 0, skill, () => 0.5, salt), { type: 'march', path: [id('depot'), id('base')], troops: 29 })
     Object.assign(s, { turn: 1, phase: 'deploy' })
     s.seats[1].pool = 6
     assert.deepEqual(decide(ctx, s, 1, skill, () => 0.5, salt), { type: 'deploy', region: id('base'), troops: 6 })
-    Object.assign(s, { phase: 'ops' })
-    Object.assign(s.troops, { [id('base')]: 60, [id('camp')]: 2, [id('depot')]: 9, [id('home')]: 1 })
-    s.seats[1].pool = 0
-    // 상대 수도는 끊기지 않게 멀리 둔다. 그래야 포위를 푸는 일만 남는다.
-    s.owner[id('port')] = 0
-    s.seats[0].capital = id('home')
-    const relief = decide(ctx, s, 1, 'hard', () => 0.5, salt)
-    assert.deepEqual([relief.type, relief.path?.at(-1)], ['march', id('camp')])
   }
 })
 
@@ -1186,13 +1043,13 @@ test('한반도 시나리오는 두 세력이 모든 땅을 나눠 갖고, 떨�
 test('한반도 시나리오의 충원은 가진 병력에 비해 적고, 땅과 곡창이 많을수록 늘어난다', () => {
   const c = make({ scenario: 'modern' }, loadMap()), s = createGame(c), { nodes, land } = c.map
   // 도를 모두 차지한 보너스를 빼고 땅과 곡창만 본다.
-  const flat = { ...c, rules: { ...c.rules, recruit: { ...c.rules.recruit, zoneTiers: [] } } }
+  const flat = { ...c, relay: null, rules: { ...c.rules, recruit: { ...c.rules.recruit, zoneTiers: [] } } }
   for (const seat of [0, 1]) {
     const troops = holdings(s, seat).reduce((n, i) => n + s.troops[i], 0), before = income(c, s, seat).troops
     assert.ok(before > c.rules.recruit.min && before < troops * 0.12, `${seat}번: 병력 ${troops}, 충원 ${before}`)
     const rest = land.filter(i => s.owner[i] !== seat && i !== s.seats[1 - seat].capital).sort((a, b) => nodes[a].grain - nodes[b].grain)
-    const taking = list => { const t = structuredClone(s); for (const i of list) { t.owner[i] = seat; t.loose[i] = false } return income(flat, t, seat).troops }
-    // 떨어진 땅은 충원에 들지 않는다. 길이 이어지게, 상대 땅에서 스무 곳만 빼고 모두 차지한 경우끼리 견준다.
+    const taking = list => { const t = structuredClone(s); for (const i of list) { t.owner[i] = seat } return income(flat, t, seat).troops }
+    // 통신이 끊긴 땅은 충원에 들지 않으므로 통신소를 빼고 견준다. 길이 이어지게, 상대 땅에서 스무 곳만 빼고 모두 차지한 경우끼리 견준다.
     const poor = taking(rest.slice(0, -20)), rich = taking(rest.slice(20)) // 곡창이 많은 스무 곳을 뺀 쪽, 적은 스무 곳을 뺀 쪽
     assert.ok(before < poor && poor + 1 < rich, `${seat}번: ${before} < ${poor} < ${rich}`)
   }

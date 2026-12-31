@@ -105,8 +105,8 @@ test('연구 화면은 다음 단계에서 달라지는 점만 적는다', () =>
   const airdef = { levels: [{ cost: 1, block: { low: 0.5 } }, { cost: 1, block: { low: 0.75, mid: 0.5 } }, { cost: 1, block: { low: 0.75, mid: 0.75 } }] }
   assert.equal(gains('airdef', airdef, 1, 2, kinds), '저고도 75%, 중고도 50% 막음')
   assert.equal(gains('airdef', airdef, 2, 3, kinds), '중고도 75% 막음')
-  const network = { levels: [{ cost: 1, afterFall: 3 }, { cost: 1, free: 1 }] }
-  assert.equal(gains('network', network, 1, 2), '수도를 잃어도 모두 통제')
+  const network = { levels: [{ cost: 1, relayReach: 30 }, { cost: 1, relayReach: 40, relayWorks: 1 }] }
+  assert.equal(gains('network', network, 1, 2), '회선 거리 +10km, 통신 공사 +1곳')
   // 단계에 이름과 기능이 있으면 '이름: 설명'으로 적고, 그대로인 숫자는 적지 않는다.
   const armor = { levels: [{ cost: 1, name: '전차', power: 1.25 }, { cost: 1, name: '도하', power: 1.25, perks: ['ford'] }] }
   assert.equal(gains('armor', armor, 0, 1), '전차: 지상 전투력 1.25배')

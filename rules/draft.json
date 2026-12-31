@@ -1,6 +1,6 @@
 {
   "format": "hop-rules/6",
-  "id": "draft-8",
+  "id": "draft-9",
   "victory": { "share": 0.5, "maxRounds": 40 },
   "start": { "capitalTroops": 8, "neutralTroops": 2, "lateTroops": 3 },
   "recruit": { "firstRound": 1, "min": 3, "perRegion": 0.3, "perGrain": 0.25, "zoneTiers": [[0.6, 0.1], [1, 0.25]] },
@@ -17,7 +17,7 @@
       "stealth": { "name": "스텔스",      "strike": 2,    "range": 2, "hidden": 1 }
     }
   },
-  "command": { "afterFall": 1 },
+  "relay": { "serve": 45, "reach": 80, "spacing": 25, "works": 2, "strength": 5 },
   "tech": {
     "signals":   { "name": "통신", "needs": [], "levels": [
       { "cost": 6,  "name": "고지 점령", "perks": ["highland"] },
@@ -56,9 +56,9 @@
       { "cost": 26, "name": "항모", "sea": 1.5, "perks": ["carrier"] }
     ] },
     "network":   { "name": "지휘 통신망", "needs": ["signals"], "holdHighland": 1, "levels": [
-      { "cost": 10, "name": "예비 지휘", "afterFall": 3 },
-      { "cost": 14, "name": "독립 지휘", "afterFall": 3, "free": 1 },
-      { "cost": 20, "name": "지하 지휘소", "afterFall": 3, "free": 1, "perks": ["bunker"] }
+      { "cost": 10, "name": "통신소 건설", "perks": ["relay"] },
+      { "cost": 14, "name": "장거리 중계", "relayReach": 30, "relayWorks": 1 },
+      { "cost": 20, "name": "지하 지휘소", "relayReach": 30, "relayWorks": 1, "perks": ["bunker"] }
     ] },
     "engineer":  { "name": "공병", "needs": [], "levels": [
       { "cost": 6,  "name": "빠른 복구", "perks": ["repair"] },

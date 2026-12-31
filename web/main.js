@@ -1,6 +1,6 @@
 // 단독 모드 화면. 이 브라우저 안의 Host에게 명령을 보내고, 받은 상태만 그린다. 맵 고르기와 편집 화면으로 오가는 일도 맡는다.
 import { Host } from '../src/host/host.js'
-import { FORMAT, MAX_FILL, NEUTRAL, bestStrike, blockOf, bridgeError, canBase, canCapital, canFill, canTake, canWing, commandMap, createContext, createGame, cutBy, doomed, effect, entryError, flightCap, income, isFree, joiners, jointPlan, kindsOf, level, marchPlan, missilePlan, movable, moveReach, perk, researchError, shellPlan, shellers, sorties, strikePlan, strikeRange, strikers, techCost, wingAt, wingError } from '../src/core/game.js'
+import { bestStrike, blockOf, bridgeError, canBase, canCapital, canFill, canTake, canWing, commandMap, createContext, createGame, cutBy, doomed, entryError, flightCap, FORMAT, income, isFree, joiners, jointPlan, kindsOf, level, linkTargets, marchPlan, MAX_FILL, missilePlan, movable, moveReach, NEUTRAL, perk, regionOf, researchError, shellers, shellPlan, sorties, strikePlan, strikeRange, strikers, techCost, wingAt, wingError, workError, workGain } from '../src/core/game.js'
 import { COLORS, checkMap, pickScenario, sketchMap } from '../src/core/map.js'
 import { digits } from './digits.js'
 import { createEditor } from './editor.js'
@@ -169,6 +169,9 @@ function send(cmd) {
   loop()
 }
 
+/** 통신소를 친 결과 */
+const smash = e => `${node(e.to).name} 통신소를 ${e.station.broken ? '부쉈습니다' : '부수지 못했습니다'}`
+
 /** 사건을 한 줄 소식과 지도 효과로 바꾼다. */
 function happen(e) {
   const who = e.seat === undefined ? '' : josa(title(e.seat), '이', '가').replace(/^나가$/, '내가'), place = i => node(i).name
@@ -194,17 +197,18 @@ function happen(e) {
   } else if (e.type === 'strike') {
     if (!ui.hurry) for (const { at } of e.hits) map.bump(at)
     const [hit] = e.hits
-    tell(hit ? `${who} ${josa(place(e.to), '을', '를')} 폭격했습니다. ${damage(hit)}` : `${josa(title(e.duel.seat), '이', '가').replace(/^나가$/, '내가')} ${place(e.to)}에서 상대 편대를 모두 격추했습니다`, 450)
+    tell(e.station ? smash(e) : hit ? `${who} ${josa(place(e.to), '을', '를')} 폭격했습니다. ${damage(hit)}` : `${josa(title(e.duel.seat), '이', '가').replace(/^나가$/, '내가')} ${place(e.to)}에서 상대 편대를 모두 격추했습니다`, 450)
   } else if (e.type === 'shell' || e.type === 'missile') {
     if (!ui.hurry) map.bump(e.to)
-    tell(`${who} ${josa(place(e.to), '을', '를')} ${e.type === 'shell' ? '포격했습니다' : '미사일로 쳤습니다'}. ${damage(e.hit)}`, 450)
+    tell(`${who} ${josa(place(e.to), '을', '를')} ${e.type === 'shell' ? '포격했습니다' : '미사일로 쳤습니다'}. ${e.station ? smash(e) : damage(e.hit)}`, 450)
   } else if (e.type === 'capital-lost') tell(`${who} 수도를 잃었습니다. 남은 부대는 제자리만 지킵니다`, 1500)
   else if (e.type === 'severed') {
-    // 둘러싼 곳이 수도가 아닐 수도 있으므로 무엇을 포위했는지는 적지 않는다.
-    const text = e.seat === me ? `${e.count}곳이 수도와 통신이 끊겼습니다` : `${title(e.seat)} ${e.count}곳이 수도 ${josa(place(e.region), '과', '와')} 통신이 끊겼습니다`
+    const text = e.seat === me ? `${e.count}곳이 수도와 통신이 끊겼습니다` : `${title(e.seat)} ${e.count}곳의 통신이 끊겼습니다`
     if (e.by === me) ui.done = text
     tell(text, 1500)
   } else if (e.type === 'relocated') tell(`${who} 임시 수도 ${josa(place(e.region), '으로', '로')} 옮겼습니다`, 1200)
+  else if (e.type === 'work') tell(`${who} 통신 공사를 시작했습니다`, 450)
+  else if (e.type === 'work-end' && e.seat === me) ui.note = [ui.note, e.done ? `통신 공사가 끝났습니다${e.back ? `. ${e.back}곳의 통신이 돌아왔습니다` : ''}` : '통신 공사가 헛일이 되었습니다'].filter(Boolean).join('. ')
   else if (e.type === 'capital') tell(`${who} ${josa(place(e.region), '을', '를')} 새 수도로 정했습니다`, 900)
   else if (e.type === 'eliminated') {
     ui.fall = e.region === undefined ? '' : `${e.cut ? '통신이 끊긴' : '마지막 남은'} ${josa(place(e.region), '이', '가')}`
@@ -250,7 +254,7 @@ function tap(i) {
   else if (ui.act && i === (ui.target ?? from)) back()
   // 친 곳을 보다가 내 부대를 누르면 그 부대로 들어가는 길을 바로 보여 준다.
   else if (own && FIRES.includes(ui.act) && routes(ctx, view, me, i).has(from)) { ui.sel = i; ui.act = null; aim(from) }
-  else if (ui.act !== 'march' && myTurn() && view.phase === 'ops' && from !== null && i !== from && held()[me].has(from) && (!own || ui.moving || view.loose[i])) aim(i)
+  else if (ui.act !== 'march' && myTurn() && view.phase === 'ops' && from !== null && i !== from && held()[me].has(from) && (!own || ui.moving)) aim(i)
   else {
     ui.sel = i === from ? null : i
     prepare()
@@ -422,6 +426,11 @@ function actions() {
   }
   if (canFill(ctx, view, me, i)) list.push({ icon: 'add', label: '병력 바꾸기', filling: true, at: i })
   if (canTake(ctx, view, me, i)) { const label = `내 ${node(i).sea ? '바다' : '땅'}${node(i).sea ? '로' : '으로'} 바꾸기`; list.push({ icon: 'capital', label, verb: label, tell: '싸우지 않고 바로 차지합니다', cmd: { type: 'take', region: i }, at: i }) }
+  // 통신 공사. 지금은 끊긴 통신소를 가장 많이 되살아나는 곳에 잇는다.
+  const [line] = view.owner[i] === me && !free() ? linkTargets(ctx, view, me, i) : [], build = { type: 'station', region: i }
+  const revives = n => `다음 턴에 끝납니다${n ? `. 끊긴 ${n}곳의 통신이 돌아옵니다` : ''}`
+  if (line) list.push({ icon: 'build', label: '통신소 잇기', verb: '통신소 잇기', tell: `${node(regionOf(ctx, line.to)).name}까지 ${Math.round(line.km)}km. ${revives(line.back)}`, cmd: { type: 'work', work: { type: 'link', from: i, to: line.to } } })
+  if (!free() && !workError(ctx, view, me, build)) { const label = view.relay.ruin[i] ? '통신소 다시 세우기' : '통신소 짓기'; list.push({ icon: 'build', label, verb: label, tell: revives(workGain(ctx, view, me, build)), cmd: { type: 'work', work: build } }) }
   const mine = held()[me].has(i)
   const here = wingAt(view, me, i)
   if (free()) { if (here || canWing(ctx, view, me, i)) list.push({ icon: 'wing', label: here ? '비행단 빼기' : '비행단 두기', now: { type: 'wings', region: i, count: here ? 0 : 1 } }) }
@@ -500,7 +509,7 @@ function picture(steps) {
       : raid ? [{ nodes: [raid.cmd.from, ui.sel], lose: false }] : lead ? [{ nodes: [lead.from, ui.sel], lose: false }] : []
   const nodes = view.owner.map((o, i) => {
     const result = results.get(i), seat = o === NEUTRAL ? null : s[o]
-    const role = joint && i === joint.to ? joint.win ? 'win' : 'lose' : i === ui.sel ? 'from' : placing && node(i).sea && vacant(i) ? 'open' : result && !result.own ? (result.win ? 'win' : 'lose') : open?.has(i) && (view.owner[i] !== me || view.loose[i] || ui.moving) ? 'open' : result ? 'via' : starts?.has(i) ? 'open' : ''
+    const role = joint && i === joint.to ? joint.win ? 'win' : 'lose' : i === ui.sel ? 'from' : placing && node(i).sea && vacant(i) ? 'open' : result && !result.own ? (result.win ? 'win' : 'lose') : open?.has(i) && (view.owner[i] !== me || ui.moving) ? 'open' : result ? 'via' : starts?.has(i) ? 'open' : ''
     return {
       // 미리 볼 때는 결과를 그대로 그린다. 이기는 칸은 이미 내 땅이고 숫자는 남을 병력이다.
       color: role === 'win' ? color(me) : seat && color(o), role, far: away(i) || !!open && !role && o !== me && !node(i).sea,
@@ -589,8 +598,7 @@ function drawGame(steps) {
   if (ui.panel) return drawTechs()
   if (view.phase === 'pick' || view.phase === 'capital') {
     const first = view.phase === 'pick', ok = i !== null && (first ? !node(i).sea && view.owner[i] === NEUTRAL : canCapital(ctx, view, me, i))
-    const near = ctx.rules.command.afterFall + (first ? 0 : effect(ctx, view, me, 'network', 'afterFall', 0)), all = !first && !!effect(ctx, view, me, 'network', 'free', 0)
-    head(i === null ? (first ? '시작할 곳을 고르세요' : '새 수도를 고르세요') : node(i).name, ...note(ok || i === null ? (first ? '곡창은 충원을, 산업은 연구를 빠르게 합니다' : all ? '수도를 옮겨도 모든 부대를 움직일 수 있습니다' : `새 수도${near > 1 ? `에서 ${near}칸 안` : '와 맞닿은 지역'}의 부대만 움직일 수 있습니다`) : first ? '비어 있는 지역만 고를 수 있습니다' : view.owner[i] === me && !node(i).sea ? '통신이 끊긴 곳은 수도로 정할 수 없습니다' : '내 지역만 고를 수 있습니다', !ok && i !== null))
+    head(i === null ? (first ? '시작할 곳을 고르세요' : '새 수도를 고르세요') : node(i).name, ...note(ok || i === null ? (first ? '곡창은 충원을, 산업은 연구를 빠르게 합니다' : '새 수도와 통신이 되는 부대만 움직일 수 있습니다') : first ? '비어 있는 지역만 고를 수 있습니다' : view.owner[i] === me && !node(i).sea ? '통신이 끊긴 곳은 수도로 정할 수 없습니다' : '내 지역만 고를 수 있습니다', !ok && i !== null))
     if (i !== null) drawTags(i)
     return main({ label: first ? '여기서 시작' : '수도로 정하기', off: !ok, run: () => send({ type: view.phase, region: i }) })
   }
@@ -662,7 +670,7 @@ function drawGame(steps) {
   const wing = mine ? wingAt(view, me, i) : null
   drawRows(wing ? [[`비행기 ${wing.all}/${flightCap(ctx, view, me) * ctx.rules.air.size}기`, why ?? kindsOf(ctx, view, me).map(k => short(kindOf(k).name)).join(', ')]] : why && view.owner[i] !== me ? [['비행단', why]] : [])
   head(node(i).name, ...note(mine ? peril(i) ?? (movable(ctx, view, i) ? '진격할 곳을 고르세요' : free() ? '움직일 병력이 없습니다' : '이번 턴에 더 움직일 병력이 없습니다')
-    : view.owner[i] === me ? view.loose[i] ? '통제가 끊긴 부대입니다. 병력을 보내면 다시 이어집니다' : '수도와 통신이 끊겨 제자리만 지킵니다' : fatal(i) ? `빼앗으면 ${ending(i)}` : ''))
+    : view.owner[i] === me ? '수도와 통신이 끊겨 제자리만 지킵니다' : fatal(i) ? `빼앗으면 ${ending(i)}` : ''))
   end()
 }
 
