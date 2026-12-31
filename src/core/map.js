@@ -19,6 +19,7 @@ export const PERKS = {
   joint: { name: '합동 공격', text: '맞닿은 부대가 함께 칩니다' },
   follow: { name: '이동 뒤 진격', text: '1칸 옮긴 부대도 진격합니다' },
   jamming: { name: '전자전', text: '상대 방공망을 한 단계 낮춥니다' },
+  sever: { name: '전술망 교란', text: '포위한 상대의 통신을 끊습니다' },
   shell: { name: '자주포 포격', text: '맞닿은 땅을 포격합니다' },
   rocket: { name: '다연장로켓', text: '포격이 2칸까지 닿습니다' },
   missile: { name: '전술 미사일', text: '한 턴에 한 번 먼 곳을 칩니다' },
