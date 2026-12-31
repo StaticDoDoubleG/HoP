@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { MAX_FILL, NEUTRAL, apply, bestStrike, blockOf, bridgeError, canWing, clash, commanded, createGame, effect, entryError, flightCap, fuelOf, holdings, income, joiners, jointPlan, kindsOf, level, marchPlan, missilePlan, movable, moveReach, perk, researchError, shellPlan, shellers, sorties, strength, strikePlan, strikers, techCost, wingAt, wingCap } from '../src/core/game.js'
+import { MAX_FILL, NEUTRAL, apply, bestStrike, blockOf, bridgeError, canWing, clash, commanded, createGame, effect, entryError, flightCap, fuelOf, holdings, income, joiners, jointPlan, kindsOf, level, marchPlan, missilePlan, movable, moveReach, perk, researchError, shellPlan, shellers, sorties, strength, strikePlan, strikers, techCost, wingAt, wingCap, wingError } from '../src/core/game.js'
 import { startTech } from '../src/core/map.js'
 import { loadMap } from '../tools/load.js'
 import { field, make } from './fixture.js'
@@ -26,6 +26,8 @@ const run = (state, cmd, seat = state.turn, c = ctx) => {
 const march = (path, troops) => ({ type: 'march', path: path.map(id), troops })
 const plan = (state, path, troops, c = ctx) => marchPlan(c, state, state.turn, path.map(id), troops)
 const deployAll = state => run(state, { type: 'deploy', region: state.seats[state.turn].capital, troops: state.seats[state.turn].pool })
+/** 상대 차례를 넘기고 다음 내 차례가 시작된 때로 온다 */
+const nextTurnStart = state => run(deployAll(run(state, { type: 'end' })), { type: 'end' })
 /** 상대 차례를 넘기고 다음 내 차례의 작전 단계로 온다 */
 const nextTurn = state => deployAll(run(deployAll(run(state, { type: 'end' })), { type: 'end' }))
 
@@ -444,6 +446,52 @@ test('병력이 0이 되어도 비행단은 남고, 지역을 빼앗기면 비�
   assert.deepEqual(s.seats[1].wings, [])
   s = run(s, { type: 'end' })
   assert.equal(s.seats[1].unbuilt, 1, '잃은 만큼 다시 지을 수 있다')
+})
+
+test('지키는 병력이 없으면 비행단은 쉬고, 비행기는 그대로 있다가 병력을 두면 바로 뜬다', () => {
+  let s = flying({ home: [0, 20], town: [1, 30] }, [[1, 0], [1, 0]])
+  s.seats[0].wings = [wing('port', 2), wing('home')]
+  s.troops[id('port')] = 0
+  assert.deepEqual([wingError(ctx, s, 0, id('home')), wingError(ctx, s, 0, id('port')), wingError(ctx, s, 0, id('plain'))], [null, '지키는 병력이 없어 비행단이 쉽니다', '비행단이 없는 곳입니다'])
+  assert.equal(bomb(s, 'low', 'port').error, wingError(ctx, s, 0, id('port')))
+  assert.deepEqual([sorties(ctx, s, 0), strikers(ctx, s, 0, 'low', id('town')), bestStrike(ctx, s, 0, id('town')).from], [1, [id('home')], id('home')])
+  s = nextTurnStart(s)
+  assert.deepEqual([wingAt(s, 0, id('port')), wingAt(s, 0, id('home')).all], [wing('port', 2), 4], '비행기는 남지만 채워지지 않는다')
+  s = run(s, { type: 'deploy', region: id('port'), troops: s.seats[0].pool })
+  assert.equal(bomb(s, 'low', 'port').error, undefined, '배치한 그 턴에 바로 뜬다')
+  assert.equal(wingAt(nextTurn(s), 0, id('port')).all, 4)
+  const cut = flying()
+  cut.owner[id('port')] = NEUTRAL
+  Object.assign(cut.seats[0], { wings: [wing('valley')] })
+  Object.assign(cut.owner, { [id('valley')]: 0 })
+  cut.troops[id('valley')] = 3
+  assert.match(wingError(ctx, cut, 0, id('valley')), /수도와 끊겨/)
+})
+
+test('상대 기지를 폭격, 포격, 미사일로 비우면 그 순간부터 요격하지 못한다', () => {
+  const s = flying({ home: [0, 20], town: [1, 5], plain: [0, 1] }, [[1, 0], [1, 0]])
+  s.seats[0].tech.artillery = 4
+  s.seats[1].wings = [wing('town')]
+  s.seats[0].wings = [wing('home'), wing('port')]
+  s.owner[id('ford')] = 1
+  s.troops[id('ford')] = 9
+  s.seats[1].standby = id('ford')
+  assert.ok(bomb(s, 'low', 'home', 'town').duel)
+  for (const cmd of [{ type: 'shell', from: id('home'), to: id('town') }, { type: 'missile', to: id('town') }]) {
+    const after = run(s, cmd)
+    assert.deepEqual([after.troops[id('town')], wingAt(after, 1, id('town')).all], [0, 4])
+    after.seats[1].wings.push(wing('ford'))
+    assert.equal(bomb(after, 'low', 'home', 'ford').duel.at, id('ford'), '빈 기지는 요격에 끼지 않는다')
+  }
+})
+
+test('병력이 없는 곳에는 샌드박스에서도 비행단을 두지 못한다', () => {
+  const s = flying({ plain: [0, 0] })
+  s.seats[0].unbuilt = 1
+  assert.match(apply(ctx, s, 0, { type: 'base', region: id('plain') }).error, /병력이 있는 곳에만/)
+  const c = make({ sandbox: 0 }), free = { ...s, options: c.options }
+  assert.equal(canWing(c, free, 0, id('plain')), false)
+  assert.match(apply(c, free, 0, { type: 'wings', region: id('plain'), count: 1 }).error, /병력이 있는 곳에만/)
 })
 
 test('함대를 없애면 빈 바다가 되고, 항모의 비행단도 잃는다', () => {

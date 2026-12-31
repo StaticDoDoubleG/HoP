@@ -89,6 +89,12 @@ function settle(w) {
   return region === undefined ? null : { type: 'base', region }
 }
 
+/** 비우면 쉬게 되는 상대 비행기의 값. 지키는 병력이 없는 비행단은 뜨지도, 요격하지도 못한다. */
+function grounding(w, to) {
+  const owner = w.view.owner[to], wing = owner === NEUTRAL ? null : wingAt(w.view, owner, to)
+  return wing && fuelOf(w.ctx, w.view, owner) !== 0 ? wing.all * 0.4 : 0
+}
+
 /**
  * 폭격 한 번을 정한다. 지상군이 바로 들어갈 수 있는 곳 가운데, 혼자서는 못 이기거나 많이 잃을 곳과 비우면 더 나아갈 곳을 먼저 친다.
  * 그런 곳이 없으면 전선의 큰 적을 줄인다.
@@ -114,8 +120,13 @@ function bombard(w) {
     if (power > left) add(x, Math.max((beyond + left * unit.ratio * 0.15) / clear, damage * unit.ratio * 0.15))
     else {
       const need = Math.max(1, Math.min(clear, Math.floor((left - power) / damage) + 1))
-      if (need <= can && unit.n > ctx.rules.march.garrison) add(x, (targetValue(w, to) + sway(w, to) + (need === clear ? beyond : 0)) / need)
+      if (need <= can && unit.n > ctx.rules.march.garrison) add(x, (targetValue(w, to) + sway(w, to) + (need === clear ? beyond + grounding(w, to) : 0)) / need)
     }
+  }
+  // 지상군이 닿지 않아도 상대 기지를 비워 비행단을 쉬게 할 수 있다.
+  if (w.profile.plan) for (const [owner, s] of view.seats.entries()) if (owner !== seat) for (const { at: to } of s.wings) {
+    const worthy = !front.has(to) && grounding(w, to), x = worthy ? best(to) : null
+    if (x && Math.ceil(view.troops[to] / x.hits[0].lost) <= most) add(x, worthy / Math.ceil(view.troops[to] / x.hits[0].lost))
   }
   // 광역 폭격은 여러 곳을 한꺼번에 비워 지상군이 길게 나아갈 길을 연다.
   const wide = w.profile.plan ? kindsOf(ctx, view, seat).filter(k => air.kinds[k].spread) : []
@@ -226,7 +237,12 @@ function bestMarch(w, from, troops) {
 const isFront = (w, i) => neighbors(w, i).some(j => isTarget(w, j) && (isEnemy(w, j) || !entryError(w.ctx, w.view, w.seat, i, j)))
 
 /** 병력을 더해 진격의 값이 가장 많이 오르는 전선에 놓는다. 먼저 셋으로 나눈 만큼 놓아 보고, 그걸로 모자라면 한곳에 모은다. */
+/** 병력이 없어 쉬는 내 비행단이 있는 곳 */
+const emptyBase = w => w.me.wings.find(x => !w.view.troops[x.at] && w.mine.has(x.at))?.at
+
 function deploy(w) {
+  const base = emptyBase(w)
+  if (base !== undefined) return { type: 'deploy', region: base, troops: Math.min(w.me.pool, w.ctx.rules.march.garrison) }
   const { capital, pool } = w.me, lack = guardNeed(w) - w.view.troops[capital]
   if (lack > 0) return { type: 'deploy', region: capital, troops: Math.min(lack, pool) }
   // 마지막 몫은 남겨 두었다가 이번 턴에 점령한 곳을 지킨다.
@@ -258,7 +274,7 @@ function launch(w) {
   const { ctx, view, seat, held } = w
   if (view.seats[seat].fired || !perk(ctx, view, seat, 'missile')) return null
   const front = fronts(w), plans = view.owner.flatMap((_, to) => isEnemy(w, to) && !node(w, to).sea && view.troops[to] > 1 ? [{ to, ...missilePlan(ctx, view, seat, to, held) }] : [])
-  const best = max(plans.filter(x => !x.error), x => x.hit.lost * 2 + view.troops[x.to] * 0.1 + (front.has(x.to) ? 3 + targetValue(w, x.to) * 0.3 : 0))
+  const best = max(plans.filter(x => !x.error), x => x.hit.lost * 2 + view.troops[x.to] * 0.1 + (front.has(x.to) ? 3 + targetValue(w, x.to) * 0.3 : 0) + (x.hit.left ? 0 : grounding(w, x.to)))
   return best ? { type: 'missile', to: best.to } : null
 }
 
@@ -273,7 +289,7 @@ function barrage(w, idle = false) {
     const near = neighbors(w, from), reach = perk(ctx, view, seat, 'rocket') && !node(w, from).sea ? new Set(near.flatMap(i => [i, ...neighbors(w, i)])) : near
     return [...reach].filter(to => isEnemy(w, to) && view.troops[to]).map(to => ({ to, ...shellPlan(ctx, view, seat, from, to, mine) })).filter(x => !x.error && (x.hit.lost > 1 || !x.hit.left))
   })
-  const best = max(plans, x => x.hit.lost + (x.hit.left ? 0 : 1) + targetValue(w, x.to) * 0.1)
+  const best = max(plans, x => x.hit.lost + (x.hit.left ? 0 : 1 + grounding(w, x.to)) + targetValue(w, x.to) * 0.1)
   return best ? { type: 'shell', from: best.from, to: best.to } : null
 }
 
@@ -281,6 +297,8 @@ function barrage(w, idle = false) {
 function reinforce(w) {
   const { me, view, mine } = w
   if (!me.pool) return null
+  const base = emptyBase(w)
+  if (base !== undefined) return { type: 'deploy', region: base, troops: Math.min(me.pool, w.ctx.rules.march.garrison) }
   const land = [...mine].filter(i => !node(w, i).sea), region = max(land.filter(i => isFront(w, i)), i => threat(w, i) - view.troops[i] + (view.moved[i] ? 1 : 0)) ?? me.capital ?? land[0]
   return region === undefined || region === null ? null : { type: 'deploy', region, troops: me.pool }
 }

@@ -243,14 +243,21 @@ export function fuelOf(ctx, state, seat) {
 
 /** 이번 턴에 더 띄울 수 있는 편대 수. 비행기가 모자란 편대도 하나로 센다. */
 export function sorties(ctx, state, seat) {
-  const { wings, flown } = state.seats[seat], fuel = fuelOf(ctx, state, seat), flights = sum(wings.map(w => Math.ceil(w.ready / ctx.rules.air.size)))
+  const { wings, flown } = state.seats[seat], fuel = fuelOf(ctx, state, seat), flights = sum(wings.map(w => state.troops[w.at] ? Math.ceil(w.ready / ctx.rules.air.size) : 0))
   return fuel === null ? flights : Math.min(flights, Math.max(0, fuel - flown))
 }
 
-/** 비행단을 둘 수 있는 곳: 통제하는 지역, 또는 항모를 띄울 수 있는 내 바다. 이미 비행단이 있는지는 보지 않는다. */
+/** i의 비행단을 지금 운용할 수 없는 까닭. 없으면 null이다. 지키는 병력이 없으면 비행기는 남아도 뜨지도, 요격하지도 못한다. */
+export function wingError(ctx, state, seat, i, held = commanded(ctx, state, seat)) {
+  if (!wingAt(state, seat, i)) return '비행단이 없는 곳입니다'
+  if (!state.troops[i]) return '지키는 병력이 없어 비행단이 쉽니다'
+  return held.has(i) ? null : '수도와 끊겨 비행단이 쉽니다'
+}
+
+/** 비행단을 둘 수 있는 곳: 병력이 있고 통제하는 지역, 또는 항모를 띄울 수 있는 내 바다. 이미 비행단이 있는지는 보지 않는다. */
 export function canBase(ctx, state, seat, i, held = commanded(ctx, state, seat)) {
   const n = ctx.map.nodes[i]
-  return held.has(i) && (!n.sea || (n.allow.includes('carrier') && (isFree(state, seat) || allowed(ctx, state, seat, 'carrier'))))
+  return held.has(i) && state.troops[i] > 0 && (!n.sea || (n.allow.includes('carrier') && (isFree(state, seat) || allowed(ctx, state, seat, 'carrier'))))
 }
 
 /** 이번 턴에 움직인 병력을 뺀, 지금 출발할 수 있는 최대 병력 */
@@ -264,7 +271,7 @@ export const MAX_FILL = 99999
 /** 샌드박스에서 비행단을 놓거나 뺄 수 있는 곳: 내 지역과, 맵이 항모를 허용한 내 바다 */
 export function canWing(ctx, state, seat, i) {
   const n = Number.isInteger(i) && ctx.map.nodes[i]
-  return isFree(state, seat) && state.options.air && !!n && state.owner[i] === seat && (!n.sea || n.allow.includes('carrier'))
+  return isFree(state, seat) && state.options.air && !!n && state.owner[i] === seat && state.troops[i] > 0 && (!n.sea || n.allow.includes('carrier'))
 }
 
 /** 샌드박스에서 병력을 바꿀 수 있는 곳: 모든 지역과 함대가 있는 바다 */
@@ -300,7 +307,7 @@ function interceptor(ctx, state, seat, kind, to, held) {
   const def = state.owner[to], { air } = ctx.rules, { dist } = ctx.map
   if (def === NEUTRAL || fuelOf(ctx, state, def) === 0 || !held[def].has(to)) return null
   if (air.kinds[kind].hidden && !kindsOf(ctx, state, def).some(k => air.kinds[k].hidden)) return null
-  return state.seats[def].wings.filter(w => w.alert > 0 && held[def].has(w.at) && dist[w.at][to] <= air.range).sort((a, b) => dist[a.at][to] - dist[b.at][to])[0] ?? null
+  return state.seats[def].wings.filter(w => w.alert > 0 && !wingError(ctx, state, def, w.at, held[def]) && dist[w.at][to] <= air.range).sort((a, b) => dist[a.at][to] - dist[b.at][to])[0] ?? null
 }
 
 /**
@@ -380,7 +387,8 @@ export function strikePlan(ctx, state, seat, kind, from, to, held = commandMap(c
   if (wrong) return { error: wrong }
   if (fuel === 0) return { error: '항공유가 없어 편대를 띄울 수 없습니다' }
   if (fuel !== null && flown >= fuel) return { error: '이번 턴에 쓸 항공유를 다 썼습니다' }
-  if (!held[seat].has(from)) return { error: '수도와 끊긴 비행단은 뜨지 못합니다' }
+  const idle = wingError(ctx, state, seat, from, held[seat])
+  if (idle) return { error: idle }
   if (!wing.ready) return { error: wing.all ? '이번 턴에 이미 모두 뜬 비행단입니다' : '아직 비행기가 없는 비행단입니다' }
   const guard = interceptor(ctx, state, seat, kind, to, held), n = Math.min(air.size, wing.ready), duel = guard && dogfight(ctx, state, seat, n, state.owner[to], guard)
   const left = n - (duel?.lost ?? 0), area = !left ? [] : !spread ? [to] : [to, ...nodes.flatMap((x, i) => i !== to && !x.sea && dist[to][i] <= spread && state.owner[i] !== seat && state.troops[i] > (shelter(ctx, state, i) ? 1 : 0) ? [i] : [])]
@@ -651,12 +659,12 @@ function countUnbuilt(ctx, state, seat) {
   s.unbuilt = isFree(state, seat) ? 0 : Math.max(0, wingCap(ctx, state, seat) - s.wings.length)
 }
 
-/** 턴을 시작할 때 비행기를 채우고 다시 띄울 수 있게 한다. 통제가 끊긴 비행단은 쉰다. */
+/** 턴을 시작할 때 비행기를 채우고 다시 띄울 수 있게 한다. 통제가 끊긴 비행단은 쉰다. 병력이 없으면 채우지 못하지만, 이번 턴에 병력을 두면 있는 비행기는 바로 뜬다. */
 function refreshWings(ctx, state, seat) {
   const s = state.seats[seat], held = commanded(ctx, state, seat), cap = planeCap(ctx, state, seat), refill = ctx.rules.air.refill + (perk(ctx, state, seat, 'reserve') ? ctx.rules.air.reserve : 0)
   for (const w of s.wings) {
     const linked = held.has(w.at)
-    if (linked) w.all = Math.min(cap, isFree(state, seat) ? cap : w.all + refill)
+    if (linked && state.troops[w.at]) w.all = Math.min(cap, isFree(state, seat) ? cap : w.all + refill)
     w.ready = linked ? w.all : 0
     w.alert = w.all
   }
@@ -805,6 +813,7 @@ const commands = {
     const s = state.seats[seat]
     if (!turnPhases.includes(state.phase)) return '지금은 비행단을 지을 수 없습니다'
     if (!s.unbuilt) return '더 지을 수 있는 비행단이 없습니다'
+    if (state.owner[region] === seat && !state.troops[region]) return '병력이 있는 곳에만 비행단을 지을 수 있습니다'
     if (!Number.isInteger(region) || !canBase(ctx, state, seat, region)) return '비행단을 지을 수 없는 곳입니다'
     if (wingAt(state, seat, region)) return '비행단은 한 지역에 하나만 지을 수 있습니다'
     s.unbuilt--
@@ -922,6 +931,7 @@ const commands = {
   // 아래 셋은 샌드박스에서만 쓴다.
   wings(ctx, state, seat, { region, count }, events) {
     if (state.phase !== 'ops') return '지금은 비행단을 바꿀 수 없습니다'
+    if (state.owner[region] === seat && !state.troops[region]) return '병력이 있는 곳에만 비행단을 지을 수 있습니다'
     if (!canWing(ctx, state, seat, region)) return '비행단을 둘 수 없는 곳입니다'
     if (count !== 0 && count !== 1) return '비행단은 한 지역에 하나만 둘 수 있습니다'
     const s = state.seats[seat]
