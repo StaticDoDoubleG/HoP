@@ -417,3 +417,54 @@ test('통신소와 회선을 놓고, 지역을 합치거나 빼면 함께 정리
   edit.removeRegions(map, null, ['home'])
   assert.deepEqual([map.circuits, f.corps, map.sights], [undefined, undefined, { peaks: {}, seats: {} }])
 })
+
+test('여러 곳의 병력과 세력을 한꺼번에 바꾼다', () => {
+  const start = () => { const map = structuredClone(field); return { map, s: map.scenarios[0], south: map.scenarios[0].factions[0], north: map.scenarios[0].factions[1] } }
+  const mixed = ['home', 'isle', 'bay', 'camp', 'ford', 'home']
+  {
+    const { map, s, south, north } = start()
+    assert.deepEqual(edit.tally(s, mixed), { seats: [{ k: 0, count: 3, troops: 12 }, { k: 1, count: 1, troops: 3 }], neutral: 1, troops: 15 })
+    assert.deepEqual(edit.tally(s, ['ford']), { seats: [], neutral: 1, troops: 0 })
+    edit.setTroops(s, mixed, 7)
+    assert.deepEqual([south.holds, north.holds], [{ home: 7, plain: 3, valley: 4, bay: 7, isle: 7 }, { base: 9, camp: 7, depot: 2 }])
+    fine(map)
+  }
+  {
+    // 바다의 함대도 늘고, 작은 수의 10%도 1은 바뀌고, 1보다 줄지 않는다. 같은 곳을 두 번 적어도 한 번만 바뀐다.
+    const { map, s, south, north } = start()
+    edit.growTroops(s, mixed, { add: 2 })
+    assert.deepEqual([south.holds.home, south.holds.bay, north.holds.camp, south.holds.ford], [11, 3, 5, undefined])
+    edit.growTroops(s, mixed, { rate: 0.1 })
+    assert.deepEqual([south.holds.home, south.holds.bay, north.holds.camp], [12, 4, 6])
+    edit.setTroops(s, ['home'], 100); edit.setTroops(s, ['isle', 'bay'], 1)
+    edit.growTroops(s, mixed, { rate: -0.1 })
+    assert.deepEqual([south.holds.home, south.holds.isle, south.holds.bay, north.holds.camp], [90, 1, 1, 5])
+    edit.growTroops(s, mixed, { add: -10 })
+    assert.deepEqual([south.holds.home, south.holds.isle, north.holds.camp], [80, 1, 1])
+    fine(map)
+  }
+  {
+    // 수도와 군단이 넘어가면 잃은 쪽에서 지우고, 병력은 그대로 둔다.
+    const { map, s, south, north } = start()
+    edit.setCorps(north, 'camp', true)
+    edit.assign(map, s, 0, ['base', 'camp', 'ford', 'home'], 5)
+    assert.deepEqual([south.holds.base, south.holds.camp, south.holds.ford, south.holds.home, south.capital], [9, 3, 5, 9, 'home'])
+    assert.deepEqual([north.holds, north.capital, north.corps], [{ depot: 2 }, undefined, undefined])
+    edit.assign(map, s, 1, ['fort'], 6)
+    assert.deepEqual([north.holds.fort, north.capital], [6, 'fort'])
+    fine(map)
+    edit.assign(map, s, null, ['valley', 'camp', 'fort', 'hill'], 5)
+    assert.deepEqual([south.standby, south.holds.valley, south.holds.camp, north.holds, north.capital], [undefined, undefined, undefined, { depot: 2 }, undefined])
+  }
+  {
+    const { map } = start(), at = id => map.regions.find(r => r.id === id).garrison
+    edit.setGarrison(map, ['ford', 'far'], 10)
+    edit.growGarrison(map, ['ford', 'edge'], { rate: 0.1 }, 2)
+    assert.deepEqual([at('ford'), at('far'), at('edge')], [11, 10, 3])
+    edit.growGarrison(map, ['ford', 'edge', 'hill'], { add: -5 }, 2)
+    assert.deepEqual([at('ford'), at('edge'), at('hill')], [6, 0, 0])
+    fine(map)
+    edit.setGarrison(map, ['ford', 'far', 'edge', 'hill'], null)
+    assert.deepEqual(map, field)
+  }
+})

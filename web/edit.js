@@ -242,6 +242,40 @@ export function give(map, s, k, ids, troops) {
 }
 /** 가진 땅을 내놓는다. 수도였으면 수도도 비운다. */
 export const release = drop
+
+/** 지금 병력을 step만큼 바꾼 값. step은 { add: 1 }이나 { rate: 0.1 }이고 음수면 줄인다. 비율은 반올림하되 적어도 1은 바뀐다. */
+const stepped = (n, { add = 0, rate = 0 }, least) => Math.max(least, n + (rate ? Math.sign(rate) * Math.max(1, Math.round(n * Math.abs(rate))) : add))
+/** 고른 곳 가운데 세력이 가진 곳마다 병력을 바꾼다. 중립은 건너뛴다. */
+const eachHeld = (s, ids, change) => { for (const { holds } of s.factions) for (const id of new Set(ids)) if (Object.hasOwn(holds, id)) holds[id] = change(holds[id]) }
+/** 세력이 가진 곳의 병력을 모두 같은 수로 맞춘다. 중립은 건너뛴다. */
+export function setTroops(s, ids, troops) { eachHeld(s, ids, () => troops) }
+/** 세력이 가진 곳의 병력을 저마다 늘리거나 줄인다. 1보다 작아지지 않고, 중립은 건너뛴다. */
+export function growTroops(s, ids, step) { eachHeld(s, ids, n => stepped(n, step, 1)) }
+
+/** 여러 곳을 k번째 세력에게 준다. 이미 누가 가진 곳은 병력을 그대로 두고 중립이던 곳에만 troops를 놓는다. k가 null이면 모두 중립으로 돌린다. */
+export function assign(map, s, k, ids, troops) {
+  for (const id of new Set(ids)) {
+    if (k === null) s.factions.forEach(f => release(f, id))
+    else give(map, s, k, [id], s.factions.find(f => Object.hasOwn(f.holds, id))?.holds[id] ?? troops)
+  }
+}
+
+/** 중립일 때 지키는 병력을 정한다. null이면 지워서 규칙의 기본값을 쓴다. */
+export function setGarrison(map, ids, troops) {
+  for (const r of map.regions) if (ids.includes(r.id)) { if (troops === null) delete r.garrison; else r.garrison = troops }
+}
+/** 중립 병력을 저마다 늘리거나 줄인다. 적어 둔 값이 없으면 base에서 센다. 0보다 작아지지 않는다. */
+export function growGarrison(map, ids, step, base) {
+  for (const r of map.regions) if (ids.includes(r.id)) r.garrison = stepped(r.garrison ?? base, step, 0)
+}
+
+/** 고른 곳을 세력마다 센다. → { seats: [{ k, count, troops }], neutral, troops }. seats에는 고른 곳이 있는 세력만 넣는다. */
+export function tally(s, ids) {
+  const picked = [...new Set(ids)]
+  const seats = s.factions.map(({ holds }, k) => { const own = picked.filter(id => Object.hasOwn(holds, id)); return { k, count: own.length, troops: own.reduce((sum, id) => sum + holds[id], 0) } }).filter(x => x.count)
+  return { seats, neutral: picked.length - seats.reduce((sum, x) => sum + x.count, 0), troops: seats.reduce((sum, x) => sum + x.troops, 0) }
+}
+
 export function setCapital(f, id) { f.capital = id; if (f.standby === id) delete f.standby }
 
 /** 공군 단계가 허락하는 비행단 수. 시나리오에서는 이보다 많이 둘 수 있지만, 그러면 게임에서 새로 짓지 못한다. */
