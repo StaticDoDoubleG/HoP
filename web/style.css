@@ -219,8 +219,8 @@ input[type=range]:disabled { opacity: .38 }
   #content > * { flex-shrink: 0 }
   #steps, #amount { order: 1 }
   body[data-screen=game]:has(#form:not([hidden])) #seats { display: none }
-  /* 연구 화면은 길고 병력을 정할 때는 고를 것이 많아서 세력 목록 자리까지 쓴다. */
-  body:is([data-panel], [data-counting]) #seats, body[data-news] #tags { display: none }
+  /* 연구 화면은 길고, 병력을 정하거나 세력이 많을 때는 자리가 모자라서 세력 목록 자리까지 쓴다. */
+  body:is([data-panel], [data-tight]) #seats, body[data-news] #tags { display: none }
   #zoom { flex-direction: row }
   #side { height: calc(100dvh - var(--keyboard, 0px)) }
 }
