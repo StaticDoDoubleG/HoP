@@ -400,3 +400,20 @@ test('이름 자리는 고리 안쪽 한가운데다', () => {
   const [x, y] = middle([[[0, 0], [10, 0], [10, 10], [0, 10]], [[4, 4], [6, 4], [6, 6], [4, 6]]])
   assert.ok(inside([x, y], [[[0, 0], [10, 0], [10, 10], [0, 10]]]) && !(x > 4 && x < 6 && y > 4 && y < 6))
 })
+
+test('통신소와 회선을 놓고, 지역을 합치거나 빼면 함께 정리한다', () => {
+  const map = structuredClone(field), at = id => map.regions.find(r => r.id === id), f = map.scenarios[0].factions[0]
+  edit.setStation(map, ['home', 'valley', 'edge'], true)
+  Object.assign(at('home').peak, { height: 300 }); Object.assign(at('valley').peak, { height: 900, name: '큰산' })
+  edit.setCircuit(map, 'home', 'edge', true); edit.setCircuit(map, 'valley', 'edge', true); edit.setCircuit(map, 'home', 'valley', true); edit.setCorps(f, 'valley', true)
+  map.sights = { peaks: { home: ['valley', 'edge'], valley: ['edge'] }, seats: { plain: ['home', 'valley'], valley: ['edge'] } }
+  assert.deepEqual([map.geo, checkMap(map, rules).errors], [{ km: 10 }, []])
+  edit.mergeRegions(map, null, ['home', 'valley'], 'home')
+  assert.deepEqual([at('home').peak.name, at('home').station, map.circuits, f.corps, map.sights], ['큰산', true, [['home', 'edge']], ['home'], { peaks: { home: ['edge'] }, seats: { plain: ['home'] } }])
+  assert.deepEqual(checkMap(map, rules).errors, [])
+  edit.setStation(map, ['edge'], false)
+  assert.deepEqual([map.circuits, at('edge').station], [undefined, undefined])
+  edit.setCircuit(map, 'home', 'base', true)
+  edit.removeRegions(map, null, ['home'])
+  assert.deepEqual([map.circuits, f.corps, map.sights], [undefined, undefined, { peaks: {}, seats: {} }])
+})

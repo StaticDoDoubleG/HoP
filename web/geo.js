@@ -43,7 +43,7 @@ export function fromGeo(geo, { id, name, source, label, zone }) {
     return { id: `r${n + 1}`, name: text(list[i], label) || `지역 ${n + 1}`, ...(part ? { zone: zones.get(part).id } : { grain: 2, industry: 2 }), at: middle(shapes[i]).map(v => Math.round(v * 100) / 100) }
   })
   const rings = kept.map(i => shapes[i]), links = [...seams(topology(rings)).keys()].map(k => k.split(',').map(i => regions[i].id)), touching = links.length
-  const map = { format: 'hop-map/2', id, rev: 1, name, ...(zones.size ? { zones: [...zones.values()] } : {}), regions, links }
+  const map = { format: 'hop-map/2', id, rev: 1, name, ...(degrees ? { geo: { west: x0, north: y1, scale, wide } } : {}), ...(zones.size ? { zones: [...zones.values()] } : {}), regions, links }
   for (;;) {
     const parts = islands(sketchMap(map))
     if (parts.length < 2) break

@@ -17,6 +17,7 @@ export function unpack(file) {
 export function write(file) {
   const line = value => JSON.stringify(value)
   const block = (value, pad) => Array.isArray(value) && value.some(x => typeof x === 'object') ? `[\n${value.map(x => pad + '  ' + line(x)).join(',\n')}\n${pad}]` : line(value)
-  const body = (object, pad) => `{\n${Object.entries(object).filter(([, v]) => v !== undefined).map(([k, v]) => `${pad}  ${line(k)}: ${k === 'shape' ? body(v, pad + '  ') : k === 'shapes' ? body(v, pad + '  ') : pad ? line(v) : block(v, pad + '  ')}`).join(',\n')}\n${pad}}`
+  const isLists = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+  const body = (object, pad) => `{\n${Object.entries(object).filter(([, v]) => v !== undefined).map(([k, v]) => `${pad}  ${line(k)}: ${['shape', 'shapes', 'sights', 'peaks', 'seats'].includes(k) && isLists(v) ? body(v, pad + '  ') : pad ? line(v) : block(v, pad + '  ')}`).join(',\n')}\n${pad}}`
   return body(file, '') + '\n'
 }

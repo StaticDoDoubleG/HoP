@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createContext, createGame } from '../src/core/game.js'
-import { PERKS, checkMap, compileMap, hasCarrier, mergeRules, modernize, perksOf, startTech } from '../src/core/map.js'
+import { PERKS, checkMap, compileMap, distanceKm, hasCarrier, hasRelay, mergeRules, modernize, perksOf, relayOf, sees, siteGap, startTech } from '../src/core/map.js'
 import { gridMap, loadMap, loadRules } from '../tools/load.js'
 import { checkShape, clearance, outlines, seams, topology } from '../web/geometry.js'
 import { field, wars } from './fixture.js'
@@ -221,7 +221,7 @@ test('비행 편대, 방공망, 연구 거점, 항공유를 받고 틀린 곳을
 })
 
 test('단계의 기능과 이름을 받고, 틀린 곳을 알려 준다', () => {
-  assert.equal(Object.keys(PERKS).length, 21)
+  assert.equal(Object.keys(PERKS).length, 22)
   for (const { name, text } of Object.values(PERKS)) assert.ok(name && /니다$/.test(text) && `${name}: ${text}`.length <= 26, name)
   const look = change => { const map = structuredClone(field); map.rules = change; return checkMap(map, rules) }, levels = level => ({ tech: { armor: { levels: [{ cost: 5, ...level }] } } })
   assert.deepEqual(look(levels({ name: '전차', perks: ['carrier', 'mech'], reach: 1 })).errors, [])
@@ -288,4 +288,36 @@ test('경계 파일이 없으면 칸으로 그리고, 이웃한 칸은 같은 �
     const straight = map.near.flatMap((links, a) => [...links.keys()].filter(b => a < b && (b - a === 1 || map.nodes[a].id.split(',')[0] === map.nodes[b].id.split(',')[0])).map(b => `${a},${b}`))
     assert.deepEqual(straight.filter(pair => !shared.has(pair)), [])
   }
+})
+
+test('통신소와 회선, 보이는 곳을 읽는다', () => {
+  const map = structuredClone(field), at = (id, more) => Object.assign(map.regions.find(r => r.id === id), more)
+  at('home', { peak: { name: '앞산', height: 800, at: [3, 4] }, station: true })
+  at('valley', { peak: { at: [6, 8] }, station: true })
+  Object.assign(map, { geo: { km: 5 }, circuits: [['home', 'valley'], ['valley', 'base']] })
+  map.scenarios[0].factions[0].corps = ['plain']
+  assert.deepEqual(checkMap(map, rules).errors, [])
+  const open = compileMap(map, rules), [home, valley, plain] = ['home', 'valley', 'plain'].map(id => open.index.get(id))
+  assert.deepEqual([hasRelay(open), hasRelay(compileMap(field, rules)), open.circuits[0]], [true, false, [home, valley]])
+  const low = i => open.nodes.length + i, base = open.index.get('base')
+  assert.deepEqual(open.circuits[1], [valley, low(base)])
+  assert.deepEqual([siteGap(open, home, valley), siteGap(open, low(home), valley)], [25, 50])
+  assert.ok(sees(open, low(home), low(plain)))
+  map.sights = { peaks: { home: ['valley'] }, seats: { plain: ['home'] } }
+  const shut = compileMap(map, rules)
+  assert.deepEqual([[valley, home], [home, low(plain)], [low(plain), home], [low(plain), valley], [low(plain), low(home)]].map(x => sees(shut, ...x)), [true, true, true, false, false])
+  const table = relayOf(shut, { ...rules, relay: { serve: 45, reach: 20 } })
+  assert.equal(relayOf(compileMap(field, rules), rules), null)
+  assert.deepEqual([table.sights[home], relayOf(shut, { ...rules, relay: { serve: 45, reach: 80 } }).sights[home].map(x => x.to)], [[], [valley, low(plain)]])
+  assert.ok(table.around[home].some(x => x.to === plain && x.km === 25) && table.around[valley].every(x => x.to === valley))
+  assert.ok(Math.abs(distanceKm({ geo: { west: 124, north: 43.2, scale: 10, wide: 0.788 } }, [0, 0], [0, 10]) - 111.19) < 0.01)
+
+  const wrong = [
+    [m => { delete m.geo }, /geo를/], [m => { m.geo = { west: 1 } }, /geo는/], [m => { delete m.regions.find(r => r.id === 'valley').peak }, /산\(peak\)을/], [m => { m.regions[1].peak = { name: 'x' } }, /hill: peak/],
+    [m => { m.circuits.push(['valley', 'home']) }, /회선 valley-home: 중복/], [m => { m.circuits.push(['home', 'bay']) }, /서로 다른 두 지역/], [m => { m.sights.seats.plain.push('town') }, /"town"에 산/],
+    [m => { m.scenarios[0].factions[0].corps = ['base'] }, /군단을 둔 "base"/], [m => { m.scenarios[0].factions[0].corps = ['plain', 'plain'] }, /두 번/]
+  ]
+  for (const [change, why] of wrong) { const m = structuredClone(map); change(m); assert.match(checkMap(m, rules).errors.join('\n'), why) }
+  map.circuits.push(['home', 'fort'])
+  assert.match(checkMap(map, rules).warnings.join(), /"fort"에 통신소가 없어/)
 })

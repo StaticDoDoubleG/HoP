@@ -31,6 +31,7 @@ export const PERKS = {
   aegis: { name: '이지스 방공', text: '함대 둘레의 방공망을 높입니다' },
   carrier: { name: '항모', text: '깊은 바다에 비행단을 둡니다' },
   bunker: { name: '지하 지휘소', text: '수도의 마지막 1명을 지킵니다' },
+  relay: { name: '통신소 건설', text: '산에 통신소를 새로 짓습니다' },
   repair: { name: '빠른 복구', text: '다리를 1턴 만에 잇습니다' },
   entrench: { name: '방어 진지', text: '머무른 부대의 방어력을 높입니다' },
   tunnel: { name: '갱도', text: '고지의 마지막 1명을 지킵니다' },
@@ -40,21 +41,22 @@ export const PERKS = {
 
 /** 적을 수 있는 항목. note는 어디에나 적을 수 있다. */
 const KEYS = {
-  map: ['format', 'id', 'rev', 'name', 'rules', 'zones', 'seas', 'regions', 'links', 'bridges', 'scenarios', 'ban', 'shape'],
+  map: ['format', 'id', 'rev', 'name', 'rules', 'zones', 'seas', 'regions', 'links', 'bridges', 'scenarios', 'ban', 'geo', 'circuits', 'sights', 'shape'],
   zones: ['id', 'name', 'grain', 'industry'],
-  regions: ['id', 'name', 'zone', 'at', 'grain', 'industry', 'highland', 'garrison', 'hub'],
+  regions: ['id', 'name', 'zone', 'at', 'grain', 'industry', 'highland', 'garrison', 'hub', 'peak', 'station'],
+  peak: ['name', 'height', 'at'],
   seas: ['id', 'name', 'at', 'allow'],
   bridges: ['name', 'between'],
   scenarios: ['id', 'name', 'rules', 'bridgesDown', 'factions'],
-  factions: ['name', 'color', 'capital', 'standby', 'tech', 'points', 'ban', 'holds', 'wings', 'fuel', 'limit']
+  factions: ['name', 'color', 'capital', 'standby', 'tech', 'points', 'ban', 'holds', 'wings', 'corps', 'fuel', 'limit']
 }
 
 /** 0 이상이라는 조건만으로는 모자란 규칙. 여기 없는 값은 0 이상이면 된다. */
 const LIMITS = [
-  [x => Number.isInteger(x) && x >= 1, '1 이상의 정수로 적어야 합니다', ['victory.maxRounds', 'start.capitalTroops', 'march.reach', 'march.garrison', 'bridge.rebuildTurns', 'air.size', 'fire.missileRange']],
-  [x => Number.isInteger(x), '0 이상의 정수로 적어야 합니다', ['start.neutralTroops', 'start.lateTroops', 'air.maxWings', 'air.refill', 'air.reserve']],
+  [x => Number.isInteger(x) && x >= 1, '1 이상의 정수로 적어야 합니다', ['victory.maxRounds', 'start.capitalTroops', 'march.reach', 'march.garrison', 'bridge.rebuildTurns', 'air.size', 'fire.missileRange', 'relay.strength']],
+  [x => Number.isInteger(x), '0 이상의 정수로 적어야 합니다', ['start.neutralTroops', 'start.lateTroops', 'air.maxWings', 'air.refill', 'air.reserve', 'relay.works']],
   [x => x >= 1, '1 이상으로 적어야 합니다', ['recruit.min']],
-  [x => x > 0, '0보다 크게 적어야 합니다', ['air.industryPerWing', 'air.strike', 'combat.defense', 'combat.capital', 'combat.entrench', 'fire.missile']],
+  [x => x > 0, '0보다 크게 적어야 합니다', ['air.industryPerWing', 'air.strike', 'combat.defense', 'combat.capital', 'combat.entrench', 'fire.missile', 'relay.serve', 'relay.reach']],
   [x => x > 0 && x <= 1, '0보다 크고 1 이하로 적어야 합니다', ['victory.share', 'fire.shell']],
   [x => x <= 1, '0~1 사이의 수로 적어야 합니다', ['research.hub', 'research.hubMax', 'air.survive']]
 ]
@@ -64,7 +66,7 @@ const FLAG = [x => x === 0 || x === 1, '0이나 1로 적어야 합니다']
 const POSITIVE = [x => isNum(x) && x > 0, '0보다 큰 수로 적어야 합니다'], COUNT = [x => Number.isInteger(x) && x >= 0, '0 이상의 정수로 적어야 합니다']
 const EFFECTS = {
   cost: [x => isNum(x) && x >= 0, '0 이상의 수로 적어야 합니다'], power: POSITIVE, highland: POSITIVE, sea: POSITIVE, score: POSITIVE,
-  reach: COUNT, wings: COUNT, afterFall: COUNT, free: FLAG,
+  reach: COUNT, wings: COUNT, afterFall: COUNT, free: FLAG, relayReach: COUNT, relayWorks: COUNT,
   name: [isText, '단계의 이름을 적어야 합니다'],
   flights: [x => Number.isInteger(x) && x >= 1, '1 이상의 정수로 적어야 합니다']
 }
@@ -106,8 +108,8 @@ function checkLevels(levels, kinds, at) {
 
 /** 덮어쓴 규칙으로 게임이 끝까지 돌아가는지 본다. */
 function checkRules(rules, at) {
-  const { kinds } = rules.air, value = path => path.split('.').reduce((o, key) => o[key], rules)
-  const errors = LIMITS.flatMap(([ok, why, paths]) => paths.filter(path => !ok(value(path))).map(path => `${at}.${path}: ${why}`))
+  const { kinds } = rules.air, value = path => path.split('.').reduce((o, key) => o?.[key], rules)
+  const errors = LIMITS.flatMap(([ok, why, paths]) => paths.filter(path => value(path) !== undefined && !ok(value(path))).map(path => `${at}.${path}: ${why}`))
   if (!rules.recruit.zoneTiers.every(t => Array.isArray(t) && t.length === 2 && t.every(x => isNum(x) && x >= 0))) errors.push(`${at}.recruit.zoneTiers: [차지한 비율, 더 받는 비율]의 목록으로 적어야 합니다`)
   for (const [id, kind] of Object.entries(kinds)) for (const [key, [ok, why]] of Object.entries(KIND)) if ((Object.hasOwn(kind, key) || key === 'strike' || key === 'name') && !ok(kind[key])) errors.push(`${at}.air.kinds.${id}.${key}: ${why}`)
   for (const [id, { name, needs, levels }] of Object.entries(rules.tech)) {
@@ -270,6 +272,7 @@ export function checkMap(map, rules) {
     if (r.highland !== undefined && typeof r.highland !== 'boolean') errors.push(`${r.id}: highland는 true나 false로 적어야 합니다`)
     if (r.garrison !== undefined && !(Number.isInteger(r.garrison) && r.garrison >= 0)) errors.push(`${r.id}: garrison은 0 이상의 정수로 적어야 합니다`)
   }
+  checkRelay(map, { land, errors, warnings, lost, spell })
   for (const s of seas) if (!Array.isArray(s.allow) || !s.allow.every(x => NAVY.includes(x))) lost(`${s.id}: allow에는 ${NAVY.join(', ')}만 쓸 수 있습니다`)
 
   const kinds = new Map(), near = new Map([...ids].map(id => [id, []]))
@@ -316,6 +319,54 @@ export function checkMap(map, rules) {
   return { errors, warnings, broken }
 }
 
+/** 통신소가 있을 수 있는 지역. 부대 통신소는 시나리오마다 다르므로 어느 시나리오에든 있으면 넣는다. */
+export const postsOf = ({ regions, scenarios = [] }) => new Set([
+  ...regions.flatMap(r => r.station === true ? [r.id] : []),
+  ...scenarios.flatMap(s => Array.isArray(s.factions) ? s.factions.filter(isObj).flatMap(f => [f.capital, f.standby, f.corps, f.wings].flat()) : [])
+])
+
+/** 통신소, 회선, 서로 보이는 곳. 통신소가 하나도 없는 맵은 수도와 땅이 이어지면 통신된다. */
+function checkRelay({ regions, geo, circuits = [], sights, scenarios }, { land, errors, warnings, lost, spell }) {
+  const peaks = new Set(regions.flatMap(r => r.peak === undefined ? [] : [r.id])), stations = new Set(regions.flatMap(r => r.station === true ? [r.id] : []))
+  for (const r of regions) {
+    if (r.peak !== undefined) {
+      if (!isObj(r.peak) || !Array.isArray(r.peak.at) || r.peak.at.length !== 2 || !r.peak.at.every(isNum)) { lost(`${r.id}: peak은 { "name": 이름, "height": 높이, "at": [x, y] }로 적어야 합니다`); continue }
+      spell(r.peak, 'peak', `${r.id} peak`)
+      if (r.peak.name !== undefined && !isText(r.peak.name)) errors.push(`${r.id}: 산의 이름은 글로 적어야 합니다. 모르면 적지 않습니다`)
+      if (r.peak.height !== undefined && !isNum(r.peak.height)) errors.push(`${r.id}: 산의 높이는 수(m)로 적어야 합니다`)
+    }
+    if (r.station !== undefined && typeof r.station !== 'boolean') errors.push(`${r.id}: station은 true나 false로 적어야 합니다`)
+    else if (r.station && !peaks.has(r.id)) errors.push(`${r.id}: 산 통신소를 두려면 산(peak)을 적어야 합니다`)
+  }
+  if (geo !== undefined) {
+    const flat = isObj(geo) && Object.hasOwn(geo, 'km'), keys = flat ? ['km'] : ['west', 'north', 'scale', 'wide']
+    if (!isObj(geo) || !keys.every(key => isNum(geo[key])) || !['km', 'scale', 'wide'].every(key => geo[key] === undefined || geo[key] > 0)) lost('geo는 { "west", "north", "scale", "wide" }나 { "km" }으로 적어야 합니다')
+    else for (const key of Object.keys(geo)) if (key !== 'note' && !keys.includes(key)) warnings.push(`geo: 모르는 항목 "${key}"`)
+  } else if (stations.size) errors.push('통신소가 있는 맵에는 실제 거리를 알 수 있게 geo를 적어야 합니다')
+  if (!Array.isArray(circuits)) lost('circuits는 ["지역", "지역"]의 목록으로 적어야 합니다')
+  else {
+    const posts = postsOf({ regions, scenarios }), seen = new Set()
+    for (const ends of circuits) {
+      if (!isEnds(ends) || ends.length !== 2 || ends[0] === ends[1] || !ends.every(id => land.has(id))) { lost(`회선 ${ends}: 서로 다른 두 지역을 적어야 합니다`); continue }
+      const at = `회선 ${ends.join('-')}`, key = pair(...ends)
+      if (seen.has(key)) lost(`${at}: 중복입니다 (한 번만 적어야 합니다)`)
+      seen.add(key)
+      for (const id of ends) if (!posts.has(id)) warnings.push(`${at}: "${id}"에 통신소가 없어 쓰이지 않습니다`)
+    }
+  }
+  if (sights === undefined) return
+  if (!isObj(sights)) return lost('sights는 { "peaks", "seats" }로 적어야 합니다')
+  for (const key of Object.keys(sights)) if (!['peaks', 'seats', 'note'].includes(key)) warnings.push(`sights: 모르는 항목 "${key}"`)
+  for (const key of ['peaks', 'seats']) {
+    const lists = sights[key] ?? {}, at = `sights.${key}`
+    if (!isObj(lists) || !Object.values(lists).every(x => Array.isArray(x) && x.every(isText))) { lost(`${at}: { "지역": ["지역"] }으로 적어야 합니다`); continue }
+    for (const [from, list] of Object.entries(lists)) {
+      if (!land.has(from) || key === 'peaks' && !peaks.has(from)) lost(`${at}: "${from}"${land.has(from) ? '에 산(peak)이 없습니다' : '은 없는 지역입니다'}`)
+      for (const id of list) if (!peaks.has(id)) lost(`${at}.${from}: "${id}"${land.has(id) ? '에 산(peak)이 없습니다' : '은 없는 지역입니다'}`)
+    }
+  }
+}
+
 function checkBan(ban = [], at, rules, errors) {
   for (const x of ban) if (x !== 'navy' && !Object.hasOwn(rules.tech, x)) errors.push(`${at}: ban에 모르는 항목 "${x}"`)
 }
@@ -352,6 +403,13 @@ function checkScenario(s, { land, water, works, spans, rules, mapBan, errors, wa
     if (f.fuel !== undefined && !(Number.isInteger(f.fuel) && f.fuel >= 0)) errors.push(`${who}: fuel은 0 이상의 정수로 적어야 합니다. 제한이 없으면 적지 않습니다`)
     checkBan(f.ban, who, rules, errors)
     if (f.limit !== undefined) checkLimit(f.limit, { who, tech, rules, errors, lost })
+    if (f.corps !== undefined) {
+      if (!Array.isArray(f.corps) || !f.corps.every(isText)) lost(`${who}: corps는 ["지역"]처럼 id의 목록으로 적어야 합니다`)
+      else {
+        for (const id of new Set(f.corps)) if (!land.has(id)) lost(`${who}: corps에 없는 지역 "${id}"`); else if (!Object.hasOwn(holds, id)) errors.push(`${who}: 군단을 둔 "${id}"를 가지고 있지 않습니다`)
+        if (new Set(f.corps).size < f.corps.length) errors.push(`${who}: corps에 같은 지역을 두 번 적었습니다`)
+      }
+    }
     if (f.wings !== undefined) checkWings(f.wings, { who, holds, tech, land, water, works, rules, errors, warnings, lost })
     for (const [t, level] of Object.entries(tech)) {
       if (!Object.hasOwn(rules.tech, t)) { lost(`${who}: 모르는 기술 "${t}"`); continue }
@@ -411,7 +469,7 @@ export function compileMap(map, rules) {
 
 /** 검사하지 않고 엮기만 한다. 아직 덜 만든 맵을 편집기에서 그릴 때 쓴다. */
 export function sketchMap(map) {
-  const nodes = [...map.regions.map(r => ({ ...r, grain: grade(map, r, 'grain'), industry: grade(map, r, 'industry'), sea: false })), ...(map.seas ?? []).map(s => ({ ...s, sea: true }))]
+  const nodes = [...map.regions.map(r => ({ ...r, grain: grade(map, r, 'grain'), industry: grade(map, r, 'industry'), peak: r.peak ?? null, sea: false })), ...(map.seas ?? []).map(s => ({ ...s, sea: true }))]
   const index = new Map(nodes.map((n, i) => [n.id, i])), near = nodes.map(() => new Map())
   const bridges = (map.bridges ?? []).map(b => ({ name: b.name, ends: b.between.map(id => index.get(id)) }))
   for (const [a, b, type = 'land'] of map.links) {
@@ -422,7 +480,55 @@ export function sketchMap(map) {
   }
   const land = map.regions.map((_, i) => i)
   const zones = (map.zones ?? []).map(z => ({ ...z, regions: land.filter(i => nodes[i].zone === z.id) })).filter(z => z.regions.length)
-  return { id: map.id, rev: map.rev, nodes, land, index, near, zones, bridges, ban: map.ban ?? [], scenarios: map.scenarios ?? [] }
+  // 산 통신소가 있는 지역이면 산을, 아니면 부대 자리를 잇는다.
+  const site = id => index.get(id) + (nodes[index.get(id)].station ? 0 : nodes.length)
+  const pairs = (lists = {}, from) => Object.entries(lists).flatMap(([a, list]) => list.map(b => [index.get(a) + from, index.get(b)].sort((p, q) => p - q).join()))
+  return {
+    id: map.id, rev: map.rev, nodes, land, index, near, zones, bridges, ban: map.ban ?? [], scenarios: map.scenarios ?? [],
+    geo: map.geo ?? null, circuits: (map.circuits ?? []).map(ends => ends.map(site)), sights: map.sights ? new Set([...pairs(map.sights.peaks, 0), ...pairs(map.sights.seats, nodes.length)]) : null
+  }
+}
+
+// ── 통신소 ──────────────────────────────────────────────
+// 자리(site) 번호: 지역 i의 산은 i, 지역 i의 부대 자리는 nodes.length + i다. 산은 peak.at에, 부대는 at에 있다.
+
+/** 산 통신소를 쓰는 맵인지. 아니면 수도와 땅이 이어지는 것만 본다. */
+export const hasRelay = map => map.nodes.some(n => n.station)
+
+/** 지도 좌표 두 곳의 실제 거리(km). geo가 없는 맵에서는 알 수 없으므로 null이다. */
+export function distanceKm({ geo }, p, q) {
+  if (!geo) return null
+  if (geo.km) return Math.hypot(p[0] - q[0], p[1] - q[1]) * geo.km
+  const rad = Math.PI / 180, [a, b] = [p, q].map(([x, y]) => [(geo.west + x / geo.scale / geo.wide) * rad, (geo.north - y / geo.scale) * rad])
+  const h = Math.sin((b[1] - a[1]) / 2) ** 2 + Math.cos(a[1]) * Math.cos(b[1]) * Math.sin((b[0] - a[0]) / 2) ** 2
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)))
+}
+/** 통신소 자리의 지도 좌표 */
+export const siteAt = ({ nodes }, site) => site < nodes.length ? nodes[site].peak.at : nodes[site - nodes.length].at
+/** 두 자리 사이의 실제 거리(km) */
+export const siteGap = (map, a, b) => distanceKm(map, siteAt(map, a), siteAt(map, b))
+
+/** 두 자리가 서로 보이는지. 거리 한계는 따로 본다. sights를 적지 않은 맵에서는 모두 보이고, 적은 맵에서 부대 자리끼리는 보이지 않는다. */
+export const sees = ({ sights }, a, b) => !sights || sights.has(a < b ? `${a},${b}` : `${b},${a}`)
+
+/**
+ * 통신소 규칙에 쓰는 표. 산 통신소가 없는 맵이면 null이다. rules는 시나리오까지 덮어쓴 규칙이다.
+ * sights[자리]는 연구를 모두 마쳤을 때의 한계 거리 안에서 보이는 자리, around[자리]는 맡을 수 있는 지역. 둘 다 [{ to, km }]이고 가까운 순이다.
+ */
+export function relayOf(map, rules) {
+  if (!hasRelay(map)) return null
+  const { nodes, land } = map, size = nodes.length, peaks = land.filter(i => nodes[i].peak), sites = [...peaks, ...land.map(i => size + i)]
+  const reach = rules.relay.reach + Object.values(rules.tech).reduce((sum, t) => sum + Math.max(...t.levels.map(x => x.relayReach ?? 0)), 0)
+  const sights = Array.from({ length: size * 2 }, () => []), around = Array.from({ length: size * 2 }, () => [])
+  sites.forEach((a, n) => {
+    for (const b of sites.slice(n + 1)) if (sees(map, a, b)) {
+      const km = siteGap(map, a, b)
+      if (km <= reach) { sights[a].push({ to: b, km }); sights[b].push({ to: a, km }) }
+    }
+    for (const to of land) { const km = siteGap(map, a, size + to); if (km <= rules.relay.serve || to === a % size) around[a].push({ to, km }) }
+  })
+  for (const list of [...sights, ...around]) list.sort((p, q) => p.km - q.km)
+  return { sights, around }
 }
 
 /** 고른 시나리오. 고르지 않았거나 맵에 없는 id면 권장 시나리오(첫 번째)를, 시나리오가 없는 맵이면 null을 돌려준다. */

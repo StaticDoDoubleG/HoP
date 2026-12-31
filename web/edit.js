@@ -1,6 +1,6 @@
 // 맵을 고치는 계산. 화면과 떨어져 있고, 넘겨받은 맵을 그 자리에서 고친다.
 // 어떤 것을 고쳐도 없는 지역을 가리키는 연결, 다리, 시나리오가 남지 않게 한다.
-import { COLORS, checkMap, hasCarrier, startTech } from '../src/core/map.js'
+import { COLORS, checkMap, hasCarrier, postsOf, startTech } from '../src/core/map.js'
 import { dissolve, middle } from './geometry.js'
 
 const joins = (ends, a, b) => (ends[0] === a && ends[1] === b) || (ends[0] === b && ends[1] === a)
@@ -12,10 +12,12 @@ const trim = (object, key) => { if (object[key] && !Object.keys(object[key]).len
 
 // ── 지역 ────────────────────────────────────────────────
 
-/** 연결, 다리, 시나리오에서 이 지역을 뺀다. */
+/** 연결, 다리, 회선, 시나리오에서 이 지역을 뺀다. */
 function forget(map, id) {
   map.links = map.links.filter(l => !l.slice(0, 2).includes(id))
   if (map.bridges) map.bridges = map.bridges.filter(b => !b.between.includes(id))
+  if (map.circuits) { map.circuits = map.circuits.filter(c => !c.includes(id)); trim(map, 'circuits') }
+  moveSights(map, x => x === id ? null : x)
   for (const s of map.scenarios ?? []) {
     if (s.bridgesDown) s.bridgesDown = s.bridgesDown.filter(e => !e.includes(id))
     for (const f of s.factions) drop(f, id)
@@ -25,10 +27,19 @@ function drop(f, id) {
   delete f.holds[id]
   for (const key of ['capital', 'standby']) if (f[key] === id) delete f[key]
   setWing(f, id, false)
+  setCorps(f, id, false)
+}
+/** 서로 보이는 곳에 적힌 지역을 바꾼다. peak은 산, seat은 지역의 자리를 옮길 곳이고, null을 돌려주면 뺀다. */
+function moveSights(map, peak, seat = peak) {
+  for (const [key, from] of [['peaks', peak], ['seats', seat]]) if (map.sights?.[key]) map.sights[key] = Object.fromEntries(Object.entries(map.sights[key]).flatMap(([a, list]) => {
+    const to = from(a), next = [...new Set(list.map(peak))].filter(b => b !== null && b !== to)
+    return to !== null && next.length ? [[to, next]] : []
+  }))
 }
 
 /**
  * 여러 지역을 keep 하나로 합치고 새 경계를 돌려준다. 이름과 등급은 keep의 것을 쓴다.
+ * 산은 가장 높은 것을 남기고 회선은 합친 지역으로 옮긴다.
  * 바깥 이웃과는 가장 건너기 쉬운 길로 잇고, 병력과 연구 거점은 더하고 비행단은 하나만 남긴다. 한 이웃과 다리가 여럿이면 하나만 남기고, 모두 끊긴 시나리오에서만 끊는다. 두 세력이 나눠 가진 곳은 수도가 있거나 더 많이 가진 쪽이 갖는다.
  */
 export function mergeRegions(map, shape, ids, keep = ids[0]) {
@@ -42,21 +53,28 @@ export function mergeRegions(map, shape, ids, keep = ids[0]) {
   const wars = (map.scenarios ?? []).map(s => {
     const parts = s.factions.map(f => ids.filter(id => Object.hasOwn(f.holds, id))), weight = (f, k) => parts[k].length && parts[k].length + (all.has(f.capital) ? ids.length : 0)
     const best = s.factions.reduce((b, f, k) => weight(f, k) > (b < 0 ? 0 : weight(s.factions[b], b)) ? k : b, -1), f = s.factions[best]
-    return { s, f, troops: f && parts[best].reduce((n, id) => n + f.holds[id], 0), capital: f && all.has(f.capital), standby: f && all.has(f.standby), wing: f?.wings?.some(id => all.has(id)), down: [...spans].filter(([, list]) => list.every(b => (s.bridgesDown ?? []).some(e => joins(e, ...b.between)))).map(([out]) => out) }
+    return { s, f, troops: f && parts[best].reduce((n, id) => n + f.holds[id], 0), capital: f && all.has(f.capital), standby: f && all.has(f.standby), wing: f?.wings?.some(id => all.has(id)), corps: f?.corps?.some(id => all.has(id)), down: [...spans].filter(([, list]) => list.every(b => (s.bridgesDown ?? []).some(e => joins(e, ...b.between)))).map(([out]) => out) }
   })
+  const inside = map.regions.filter(r => all.has(r.id)), top = inside.filter(r => r.peak).sort((a, b) => (b.peak.height ?? 0) - (a.peak.height ?? 0))[0], station = inside.some(r => r.station)
+  const wires = new Map((map.circuits ?? []).map(c => c.map(id => all.has(id) ? keep : id)).filter(([a, b]) => a !== b).map(c => [[...c].sort().join(), c]))
+  moveSights(map, id => !all.has(id) ? id : id === top?.id ? '' : null, id => !all.has(id) ? id : id === keep ? '' : null)
   for (const id of ids) forget(map, id)
+  moveSights(map, id => id || keep)
+  if (wires.size) map.circuits = [...wires.values()]
   const hubs = new Set(map.regions.filter(r => all.has(r.id)).flatMap(r => r.hub ?? []))
   map.regions = map.regions.filter(r => r.id === keep || !all.has(r.id))
   for (const tech of hubs) setHub(map, [keep], tech, true)
+  if (top) Object.assign(map.regions.find(r => r.id === keep), { peak: top.peak, ...(station ? { station } : {}) })
   for (const [out, type] of ways) map.links.push(type === 'land' ? [keep, out] : [keep, out, type])
   for (const [out, [b]] of spans) map.bridges.push({ ...b, between: [keep, out] })
-  for (const { s, f, troops, capital, standby, wing, down } of wars) {
+  for (const { s, f, troops, capital, standby, wing, corps, down } of wars) {
     for (const out of down) s.bridgesDown.push([keep, out])
     if (!f) continue
     f.holds[keep] = troops
     if (capital) f.capital = keep
     if (standby && !capital) f.standby = keep
     if (wing) setWing(f, keep, true)
+    if (corps) setCorps(f, keep, true)
   }
   const parts = shape ? ids.flatMap(id => Object.hasOwn(shape.shapes, id) ? [shape.shapes[id]] : []) : []
   if (!parts.length) return
@@ -147,6 +165,30 @@ export function removeSea(map, id) {
   map.seas = map.seas.filter(s => s.id !== id)
 }
 export function setAt(map, id, at) { [...map.regions, ...(map.seas ?? [])].find(n => n.id === id).at = round(at) }
+
+// ── 통신소 ──────────────────────────────────────────────
+
+/** 산 통신소를 놓거나 뺀다. 산을 적지 않은 지역은 표시 위치를 산으로 본다. 거리를 모르는 맵은 좌표 1을 10km로 적어 둔다. 뺀 곳의 회선도 없앤다. */
+export function setStation(map, ids, on) {
+  for (const r of map.regions) if (ids.includes(r.id)) {
+    delete r.station
+    if (on) { r.peak ??= { at: [...r.at] }; r.station = true }
+  }
+  if (on) map.geo ??= { km: 10 }
+  else if (map.circuits) { const posts = postsOf(map); map.circuits = map.circuits.filter(c => !c.some(id => ids.includes(id) && !posts.has(id))); trim(map, 'circuits') }
+}
+export const circuitOf = (map, a, b) => map.circuits?.some(c => joins(c, a, b)) ?? false
+/** 처음부터 이어진 회선을 놓거나 뺀다. */
+export function setCircuit(map, a, b, on) {
+  map.circuits = (map.circuits ?? []).filter(c => !joins(c, a, b))
+  if (on) map.circuits.push([a, b])
+  trim(map, 'circuits')
+}
+/** 군단급 부대를 두거나 뺀다. f는 시나리오의 세력이다. */
+export function setCorps(f, id, on) {
+  f.corps = [...(f.corps ?? []).filter(x => x !== id), ...(on ? [id] : [])]
+  trim(f, 'corps')
+}
 
 // ── 시나리오 ────────────────────────────────────────────
 
