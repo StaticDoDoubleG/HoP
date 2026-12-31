@@ -213,7 +213,6 @@ GeoJSON으로 만든 맵에는 저절로 적힌다.
 | `combat.entrench` | 방어 진지의 방어력 배수 | 그대로 둔다 | 그대로 둔다 |
 | `air.maxWings` | 한 세력이 둘 수 있는 비행단의 상한. 0이면 상한이 없다 | 그대로 둔다 | 그대로 둔다 |
 | `air.strike` | 폭격의 기본 피해. 종류마다 배율을 곱한다. 한 지역에 놓이는 병력에 맞춘다 | 줄인다 | 늘린다 |
-| `command.afterFall` | 수도를 옮긴 뒤 새 수도에서, 또는 전술망이 끊긴 뒤 임시 수도에서 통제하는 칸 수 | 늘린다 | 그대로 둔다 |
 | `relay.serve`, `relay.reach`, `relay.spacing` | 통신소가 맡는 거리, 회선의 한계 거리, 산 통신소 사이의 간격(km). 실제 거리이므로 구획의 크기와 상관없다 | 넓은 맵에서는 늘린다 | 넓은 맵에서는 늘린다 |
 | `relay.works`, `relay.strength` | 한 턴에 할 수 있는 통신 공사의 수, 통신소를 부수는 데 드는 피해 | 그대로 둔다 | 그대로 둔다 |
 | `victory.share`, `victory.maxRounds` | 이기는 데 필요한 땅의 비율, 라운드 제한 | 판이 길면 낮춘다 | 판이 짧으면 높인다 |
@@ -244,7 +243,7 @@ GeoJSON으로 만든 맵에는 저절로 적힌다.
 | `joint` | 합동 공격 | 맞닿은 부대 둘 이상이 함께 친다 |
 | `follow` | 이동 뒤 진격 | 내 땅에서 1칸 옮긴 부대가 이어서 진격한다 |
 | `jamming` | 전자전 | 폭격과 미사일에 맞서는 상대 방공망을 한 단계 낮게 본다 |
-| `sever` | 전술망 교란 | 둘러싸 수도와 끊은 상대는 `free`가 있어도 끊긴 땅을 통제하지 못한다 |
+| `sever` | 전술망 교란 | 내가 통제하는 땅과 맞닿은 상대 지역의 통신소는 회선이 절반 거리까지만 닿는다. 해저 회선에는 듣지 않는다 |
 | `shell` | 자주포 포격 | 움직이지 않은 부대가 맞닿은 땅을 포격한다 |
 | `rocket` | 다연장로켓 | 2칸까지 포격한다. `shell`이 없어도 된다 |
 | `missile` | 전술 미사일 | 한 턴에 한 번 `fire.missileRange`칸 안의 땅을 친다 |
@@ -271,8 +270,6 @@ GeoJSON으로 만든 맵에는 저절로 적힌다.
 | `highland` | 〃 | 고지에 있는 부대의 전투력 배수 |
 | `sea` | 〃 | 깊은 바다에서의 전투력 배수 |
 | `reach` | 〃 | `march.reach`에 더하는 칸 |
-| `afterFall` | 〃 | 수도를 옮긴 뒤나 전술망이 끊겼을 때 통제하는 칸에 더하는 수. `free`가 있는 단계에도 적어야 전술망이 끊겼을 때 쓰인다 |
-| `free` | 〃 | 1이면 수도를 잃거나 길이 끊겨도 모두 통제한다. 상대의 `sever`에는 끊긴다 |
 | `relayReach` | 〃 | `relay.reach`에 더하는 거리(km) |
 | `relayWorks` | 〃 | `relay.works`에 더하는 공사 수 |
 | `wings` | 공군 | 둘 수 있는 비행단 수. 0이면 산업이 허락하는 만큼 |
@@ -281,11 +278,11 @@ GeoJSON으로 만든 맵에는 저절로 적힌다.
 | `kinds` | 공군 | 띄울 수 있는 편대 종류의 목록. 적지 않으면 `air.kinds`에 처음 적힌 종류만 띄운다 |
 | `block` | 방공망 | 편대 종류마다 줄이는 피해의 비율. `{ "low": 0.75, "mid": 0.5 }`처럼 0~1로 적는다. 적지 않은 종류는 줄지 않는다 |
 
-같은 효과를 여러 기술에 적으면 `power`, `highland`, `sea`는 곱하고 `reach`, `afterFall`, `relayReach`, `relayWorks`는 더한다. 쓰이지 않는 곳에 적으면 검사에서 주의를 준다.
+같은 효과를 여러 기술에 적으면 `power`, `highland`, `sea`는 곱하고 `reach`, `relayReach`, `relayWorks`는 더한다. 쓰이지 않는 곳에 적으면 검사에서 주의를 준다.
 
 배수는 0보다 큰 수로 적고, 칸과 비행단의 수는 0 이상의 정수로 적는다. 먼저 필요한 기술(`needs`)과 고지(`holdHighland`)는 1단계를 연구할 때만 본다.
 
-예전 규칙 `tech`의 `cost`와 `combat`의 `armor`, `artilleryOnHighland`, `airMax`, `carrier`는 `levels`로 옮겼다. 이 값을 바꾼 맵은 검사에서 옮길 곳을 알려 준다. 없어진 `ops`, `combat.airPerWing`, `air.intercept`, `air.kill`, `air.killStep`, 단계의 `ops`, `support`, `strike`, `range`는 맵에 남아 있어도 읽지 않는다.
+예전 규칙 `tech`의 `cost`와 `combat`의 `armor`, `artilleryOnHighland`, `airMax`, `carrier`는 `levels`로 옮겼다. 이 값을 바꾼 맵은 검사에서 옮길 곳을 알려 준다. 없어진 `ops`, `combat.airPerWing`, `air.intercept`, `air.kill`, `air.killStep`, `command`, 단계의 `ops`, `support`, `strike`, `range`, `free`, `afterFall`은 맵에 남아 있어도 읽지 않는다.
 
 **예전 '항모전단'(`carrier`) 기술**이 든 맵은 열 때 저절로 '해군'(`fleet`)으로 바뀐다. 가졌으면 항모를 띄우는 단계까지 연구한 것으로, 금지했으면 그 앞 단계까지만 연구할 수 있는 것으로 읽는다. `rules.tech.carrier`에 고쳐 둔 값은 버린다.
 

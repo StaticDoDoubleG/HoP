@@ -19,7 +19,7 @@ export const PERKS = {
   joint: { name: '합동 공격', text: '맞닿은 부대가 함께 칩니다' },
   follow: { name: '이동 뒤 진격', text: '1칸 옮긴 부대도 진격합니다' },
   jamming: { name: '전자전', text: '상대 방공망을 한 단계 낮춥니다' },
-  sever: { name: '전술망 교란', text: '포위한 상대의 통신을 끊습니다' },
+  sever: { name: '전술망 교란', text: '맞닿은 상대의 회선을 줄입니다' },
   shell: { name: '자주포 포격', text: '맞닿은 땅을 포격합니다' },
   rocket: { name: '다연장로켓', text: '포격이 2칸까지 닿습니다' },
   missile: { name: '전술 미사일', text: '한 턴에 한 번 먼 곳을 칩니다' },
@@ -66,7 +66,7 @@ const FLAG = [x => x === 0 || x === 1, '0이나 1로 적어야 합니다']
 const POSITIVE = [x => isNum(x) && x > 0, '0보다 큰 수로 적어야 합니다'], COUNT = [x => Number.isInteger(x) && x >= 0, '0 이상의 정수로 적어야 합니다']
 const EFFECTS = {
   cost: [x => isNum(x) && x >= 0, '0 이상의 수로 적어야 합니다'], power: POSITIVE, highland: POSITIVE, sea: POSITIVE, score: POSITIVE,
-  reach: COUNT, wings: COUNT, afterFall: COUNT, free: FLAG, relayReach: COUNT, relayWorks: COUNT,
+  reach: COUNT, wings: COUNT, relayReach: COUNT, relayWorks: COUNT,
   name: [isText, '단계의 이름을 적어야 합니다'],
   flights: [x => Number.isInteger(x) && x >= 1, '1 이상의 정수로 적어야 합니다']
 }
@@ -108,8 +108,8 @@ function checkLevels(levels, kinds, at) {
 
 /** 덮어쓴 규칙으로 게임이 끝까지 돌아가는지 본다. */
 function checkRules(rules, at) {
-  const { kinds } = rules.air, value = path => path.split('.').reduce((o, key) => o?.[key], rules)
-  const errors = LIMITS.flatMap(([ok, why, paths]) => paths.filter(path => value(path) !== undefined && !ok(value(path))).map(path => `${at}.${path}: ${why}`))
+  const { kinds } = rules.air, value = path => path.split('.').reduce((o, key) => o[key], rules)
+  const errors = LIMITS.flatMap(([ok, why, paths]) => paths.filter(path => !ok(value(path))).map(path => `${at}.${path}: ${why}`))
   if (!rules.recruit.zoneTiers.every(t => Array.isArray(t) && t.length === 2 && t.every(x => isNum(x) && x >= 0))) errors.push(`${at}.recruit.zoneTiers: [차지한 비율, 더 받는 비율]의 목록으로 적어야 합니다`)
   for (const [id, kind] of Object.entries(kinds)) for (const [key, [ok, why]] of Object.entries(KIND)) if ((Object.hasOwn(kind, key) || key === 'strike' || key === 'name') && !ok(kind[key])) errors.push(`${at}.air.kinds.${id}.${key}: ${why}`)
   for (const [id, { name, needs, levels }] of Object.entries(rules.tech)) {
@@ -144,12 +144,14 @@ function movedTo(at) {
 }
 
 /** 없앤 규칙. 예전 맵에 남아 있으면 버린다. */
-const RETIRED = ['ops', 'combat.airPerWing', 'air.intercept', 'air.kill', 'air.killStep'], RETIRED_EFFECTS = ['ops', 'support', 'strike', 'range']
-/** 단계에서 없앤 효과를 버린다. 기능(perks)을 적지 않은 단계는 원래 규칙의 같은 단계에서 기능과 이름을 물려받는다. */
+const RETIRED = ['ops', 'combat.airPerWing', 'air.intercept', 'air.kill', 'air.killStep', 'command'], RETIRED_EFFECTS = ['ops', 'support', 'strike', 'range', 'free', 'afterFall']
+/** 단계에서 없앤 효과를 버린다. 수도와 끊긴 땅을 통제하던 단계(free, afterFall)는 원래 규칙의 같은 단계에서 통신소 효과와 이름을 물려받는다. 기능(perks)을 적지 않은 단계는 원래 규칙의 같은 단계에서 기능과 이름을 물려받는다. */
 const fitting = (levels, old = []) => levels.map((level, i) => {
   if (!isObj(level)) return level
   const { perks, name } = Object.hasOwn(level, 'perks') ? {} : old[i] ?? {}
-  return { ...(perks ? { perks, ...(name ? { name } : {}) } : {}), ...Object.fromEntries(Object.entries(level).filter(([key]) => !RETIRED_EFFECTS.includes(key))) }
+  const lone = ['free', 'afterFall'].some(key => Object.hasOwn(level, key)), kept = Object.entries(level).filter(([key]) => !RETIRED_EFFECTS.includes(key) && !(lone && key === 'name' && old[i]?.name))
+  const relay = lone ? Object.fromEntries(['name', 'relayReach', 'relayWorks'].flatMap(key => old[i]?.[key] === undefined ? [] : [[key, old[i][key]]])) : {}
+  return { ...(perks ? { perks, ...(name ? { name } : {}) } : {}), ...relay, ...Object.fromEntries(kept) }
 })
 
 /** 기본 규칙에 적혀 있지 않아도 맵이 더할 수 있는 값: 편대 종류의 거리, 범위, 스텔스 */

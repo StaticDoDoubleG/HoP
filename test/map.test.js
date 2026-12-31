@@ -62,7 +62,7 @@ test('규약을 어긴 맵은 이유와 함께 거절한다', () => {
     [m => { m.rules = { tech: { armor: { levels: [{ cost: 5 }, { cost: 5, pwoer: 2 }] } } } }, /armor\.levels의 2단계: 모르는 효과 "pwoer"/],
     [m => { m.rules = { tech: { armor: { levels: [{ cost: 5, power: 0 }] } } } }, /1단계 power: 0보다 큰 수/],
     [m => { m.rules = { tech: { air: { levels: [{ cost: 5, wings: 1.5 }] } } } }, /1단계 wings: 0 이상의 정수/],
-    [m => { m.rules = { tech: { network: { levels: [{ cost: 5, free: true }] } } } }, /1단계 free: 0이나 1/],
+    [m => { m.rules = { tech: { network: { levels: [{ cost: 5, relayWorks: 1.5 }] } } } }, /1단계 relayWorks: 0 이상의 정수/],
     [m => { m.rules = { combat: { armor: 1.4 } } }, /combat\.armor: 바꿀 수 없는 규칙입니다\. tech\.armor\.levels에/],
     [m => { m.rules = { tech: { air: { cost: 9 } } } }, /tech\.air\.cost: 바꿀 수 없는 규칙입니다\. tech\.air\.levels에/],
     [m => { home(m).color = 'pink' }, /색은 blue/],
@@ -320,4 +320,12 @@ test('통신소와 회선, 보이는 곳을 읽는다', () => {
   for (const [change, why] of wrong) { const m = structuredClone(map); change(m); assert.match(checkMap(m, rules).errors.join('\n'), why) }
   map.circuits.push(['home', 'fort'])
   assert.match(checkMap(map, rules).warnings.join(), /"fort"에 통신소가 없어/)
+})
+
+test('수도와 끊긴 땅을 통제하던 예전 규칙은 통신소 규칙으로 읽는다', () => {
+  const map = { ...structuredClone(field), rules: { command: { afterFall: 2 }, tech: { network: { levels: [{ cost: 7, name: '예비 지휘', afterFall: 3 }, { cost: 9, name: '독립 지휘', afterFall: 3, free: 1 }] } } } }
+  assert.deepEqual(checkMap(map, rules).errors, [])
+  const merged = mergeRules(rules, map.rules), [one, two] = merged.tech.network.levels
+  assert.equal(merged.command, undefined)
+  assert.deepEqual([one.cost, one.name, one.perks, two.cost, two.name, two.relayReach, two.free], [7, '통신소 건설', ['relay'], 9, '장거리 중계', 30, undefined])
 })
