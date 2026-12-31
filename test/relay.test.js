@@ -19,7 +19,7 @@ const field = {
   links: [['seoul', 'yongin'], ['yongin', 'yongmun'], ['yongmun', 'low'], ['low', 'hwaak'], ['low', 'close'], ['yongmun', 'hidden'], ['hwaak', 'gapyeong'], ['hwaak', 'gukmang'], ['gukmang', 'gamak'], ['gukmang', 'daeseong'], ['daeseong', 'cheorwon'], ['cheorwon', 'camp'], ['daeseong', 'oseong'], ['oseong', 'enemy'], ['enemy', 'camp'], ['camp', 'hwaak'], ['camp', 'sea'], ['sea', 'isle'], ['oseong', 'gapyeong']],
   circuits: [['seoul', 'yongmun'], ['yongmun', 'hwaak'], ['hwaak', 'daeseong'], ['hwaak', 'gamak'], ['enemy', 'oseong']],
   sights: { peaks: { yongmun: ['hwaak', 'gukmang', 'close'], hwaak: ['daeseong', 'gamak', 'gukmang'], gukmang: ['daeseong', 'gamak'], daeseong: ['oseong'] }, seats: { seoul: ['yongmun', 'close'], enemy: ['oseong'], cheorwon: ['daeseong'], camp: ['oseong'] } },
-  scenarios: [{ id: 'war', name: '전쟁', rules: { victory: { share: 1 } }, factions: [
+  scenarios: [{ id: 'war', name: '전쟁', rules: { victory: { share: 1 }, relay: { strength: 10 } }, factions: [
     { name: '남', color: 'blue', capital: 'seoul', holds: { seoul: 20, yongin: 1, yongmun: 5, hwaak: 5, gapyeong: 1, gukmang: 3, gamak: 3, daeseong: 5, cheorwon: 3, low: 1, hidden: 1, close: 1 }, tech: { signals: 1, network: 1 } },
     { name: '북', color: 'red', capital: 'enemy', holds: { enemy: 20, oseong: 40, camp: 40, isle: 2, sea: 2 } }
   ] }]
