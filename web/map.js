@@ -348,9 +348,9 @@ export function createMap(canvas, { onTap, onTrace, canTrace, onFocus }) {
       const inside = close && r >= 8.5 && textWidth(count, countFont) / 2 <= r * 1.25
       if (picked && !named && p.tag !== '') { free(x, y, 40, 26); later.push(() => p.tag ? pill(p.tag, x, y, p, nameFont) : pill(tally, x, y, p, countFont, wingsOf(p))); continue }
       // 한 명만 지키는 곳은 숫자를 쓰지 않는다. 숫자가 보이면 부대가 있는 곳이다.
-      const counted = (inside || !close && p.major && cam.k * geo.middle >= 8) && (!p.quiet || picked) && count !== '', dim = p.far ? 0.5 : 1, own = counted ? [tally] : []
-      // 병력 옆에 비행단을, 비행단이 없으면 고지를 표시한다. 지역 안에 들어가지 않으면 다가갔을 때 보인다.
-      const crew = [...own, ...wingsOf(p)], hill = [...own, { glyph: 'highland' }]
+      const counted = (inside || !close && p.major && cam.k * geo.middle >= 8) && (!p.quiet || p.wings || picked) && count !== '', dim = p.far ? 0.5 : 1, own = counted ? [tally] : []
+      // 병력 옆에 비행단을, 비행단이 없으면 고지를 표시한다. 병력 없이 비행단만 보이면 빈 기지로 읽히므로 숫자가 먼저다. 지역 안에 들어가지 않으면 다가갔을 때 보인다.
+      const crew = [...own, ...own.length || count === '' ? wingsOf(p) : []], hill = [...own, { glyph: 'highland' }]
       const low = p.wings && r >= 19 && rowWidth(crew, countFont) / 2 <= r * 1.25 ? crew : !p.wings && n.highland && r >= 28 ? hill : own
       if (!low.length && !named || !free(x, y, Math.max(2, rowWidth(low, countFont)), 14)) continue
       if (named) text(n.name, x, y - (low.length ? 9 : 0), nameFont, ink, 0.85 * dim)

@@ -181,7 +181,7 @@ input[type=range]:disabled { opacity: .38 }
 
 /* 진격 결과와 연구 */
 #steps li { display: flex; gap: 16px; padding: 4px 0 }
-#steps b { flex: 1 }
+#steps b { flex: 1 0 auto }
 #steps span { color: var(--on-surface-variant); text-align: right }
 #steps .lose span { color: var(--error) }
 #techs li { display: flex; align-items: center; gap: 16px; min-height: 60px; padding: 6px 0 }
