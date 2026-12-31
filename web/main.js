@@ -59,9 +59,9 @@ const screen = () => document.body.dataset.screen, at = (...names) => names.incl
  * 화면에서만 쓰는 상태: 고른 곳, 진격 경로, 병력, 고른 행동.
  * placing은 새 비행단을 지을 곳을 고르는 중인지, kind는 직접 고른 편대 종류(없으면 가장 알맞은 것), hit는 방금 친 곳, lead는 그곳을 치는 주 버튼(폭격, 포격, 미사일),
  * joint는 합동 공격을 고르는 중일 때의 { to, out }(out은 뺀 부대), dropping은 작전 중에 남은 충원을 놓는 중인지, order는 연구 화면의 순서, began은 지금 차례가 시작된 때, arrive는 내 턴이 막 시작됐는지다.
- * note는 잘못되었거나 나쁜 소식, done은 방금 한 일로 달라진 것, cut은 상대 차례에 내 통신이 끊겼다는 소식이다.
+ * note는 잘못되었거나 나쁜 소식, done은 방금 한 일로 달라진 것, kept는 내 턴을 마칠 때 통제하던 곳이다.
  */
-const ui = { sel: null, path: null, troops: 1, fill: 100, action: null, moving: false, filling: false, placing: false, kind: null, hit: null, lead: null, joint: null, dropping: false, order: null, began: 0, panel: false, note: '', done: '', news: '', lost: [], cut: '', hurry: false, home: null, arrive: false }
+const ui = { sel: null, path: null, troops: 1, fill: 100, action: null, moving: false, filling: false, placing: false, kind: null, hit: null, lead: null, joint: null, dropping: false, order: null, began: 0, panel: false, note: '', done: '', news: '', lost: [], kept: new Set(), hurry: false, home: null, arrive: false }
 const clear = () => Object.assign(ui, { sel: null, path: null, action: null, moving: false, filling: false, placing: false, kind: null, hit: null, joint: null, dropping: false, note: '' })
 
 map = createMap($('map'), {
@@ -111,8 +111,9 @@ function start(saved, test = false) {
   host = new Host({ map: doc.map, rules, options: ctx.options, seed: Date.now() >>> 0, saved: saved?.game, seats: Array.from({ length: count }, (_, i) => i === me ? 'human' : level) })
   ctx = host.ctx
   clear()
-  Object.assign(ui, { panel: false, news: '', lost: [], cut: '', hurry: false, home: null, arrive: false })
+  Object.assign(ui, { panel: false, news: '', lost: [], hurry: false, home: null, arrive: false })
   host.join(me, receive)
+  ui.kept = held()[me]
   prepare()
   document.body.dataset.screen = 'game'
   render()
@@ -153,6 +154,7 @@ function receive(msg) {
 function send(cmd) {
   const before = seq
   ui.done = ''
+  if (cmd.type === 'end') ui.kept = held()[me]
   host.receive(me, { t: 'cmd', seq, cmd })
   if (seq === before) return
   const done = ui.done
@@ -176,9 +178,10 @@ function happen(e) {
     // 남북에 이름이 같은 곳이 있다. 겹치는 이름은 한 번만 쓰고 수로 알린다.
     const count = ui.lost.length, names = [...new Set(ui.lost.map(place))]
     ui.note = !count ? '' : count > 3 || names.length < count ? `${names.slice(0, 2).join(', ')} 등 ${count}곳을 빼앗겼습니다` : `${josa(names.join(', '), '을', '를')} 빼앗겼습니다`
-    if (ui.cut && [...ctx.map.nodes.keys()].some(i => view.owner[i] === me && !view.loose[i] && !held()[me].has(i))) ui.note = ui.note ? `${ui.note}. ${ui.cut}` : ui.cut
+    // 끊긴 뒤에 더 빼앗기거나 수도가 옮겨 갈 수 있으므로 지금 남은 수를 센다. 새 수도를 고를 때는 따로 안내한다.
+    const cut = view.seats[me].capital === null ? 0 : [...ui.kept].filter(i => view.owner[i] === me && !node(i).sea && !held()[me].has(i)).length
+    if (cut) ui.note = `${ui.note && `${ui.note}. `}${cut}곳이 수도와 통신이 끊겼습니다`
     ui.lost = []
-    ui.cut = ''
     ui.arrive = true
     prepare()
   } else if (e.type === 'battle') {
@@ -197,8 +200,7 @@ function happen(e) {
   else if (e.type === 'severed') {
     // 둘러싼 곳이 수도가 아닐 수도 있으므로 무엇을 포위했는지는 적지 않는다.
     const text = e.seat === me ? `${e.count}곳이 수도와 통신이 끊겼습니다` : `${title(e.seat)} ${e.count}곳이 수도 ${josa(place(e.region), '과', '와')} 통신이 끊겼습니다`
-    if (e.seat === me) ui.cut = text
-    else if (e.by === me) ui.done = text
+    if (e.by === me) ui.done = text
     tell(text, 1500)
   } else if (e.type === 'relocated') tell(`${who} 임시 수도 ${josa(place(e.region), '으로', '로')} 옮겼습니다`, 1200)
   else if (e.type === 'capital') tell(`${who} ${josa(place(e.region), '을', '를')} 새 수도로 정했습니다`, 900)
