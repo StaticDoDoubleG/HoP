@@ -2,7 +2,7 @@
 
 `maps/korea-draft.json`의 구획, 가중치, 지형을 어떻게 정했는지 적는다. 구획은 **시군 341곳**이고 가중치는 **시도 30개**에 매겼다. 모두 게임용 값이며 통계를 그대로 옮긴 것이 아니다.
 
-구획과 지형은 `tools/korea-map.py`가 실제 자료로 만든다. 가중치, 바다, 규칙, 시나리오는 손으로 적는다.
+구획과 지형은 `tools/korea-map.py`가, 산과 통신소는 `tools/korea-relay.py`가 실제 자료로 만든다. 가중치, 바다, 규칙, 시나리오는 손으로 적는다.
 
 ## 시도별 가중치
 
@@ -118,20 +118,63 @@
 - **바다**: 서한만, 서해 북부, 경기만, 서해 중부, 서해 남부, 남해 서부, 남해 동부, 동해 남부, 동해 중부, 동한만, 동해 북부다. 서해와 남해는 얕아 잠수함만, 동해 쪽 네 곳은 깊어 항모까지 허용했다. 해안이 10km를 넘는 시군은 모두 앞바다와 이었다. 개성은 한강 하구에만 닿아 있어 잇지 않았다.
 - 맞닿은 경계가 1km보다 짧아 잇지 않은 곳이 13쌍 있다: 구리–하남, 당진–평택, 의왕–안산, 창녕–고령, 무산–대홍단, 보천–대홍단, 사리원–은천, 신평–수안, 철산–선천, 청단–강령, 평양–성천, 황주–봉산, 황주–상원
 
+## 통신소
+
+**산 통신소는 지형으로 계산해 고른 것이다. 실제 군 통신소의 위치는 조사하지 않았고, 이 배치와 관련이 없다.** `tools/korea-relay.py`가 계산한다.
+
+| 항목 | 개수 | 기준 |
+|---|---|---|
+| 산 | 341 | 지역마다 가장 높은 곳. 약 120m 간격의 높이 자료로 찾았다 |
+| 이름을 적은 산 | 212 | 가장 높은 곳에서 1.6km 안에 이름 있는 봉우리가 있다. 나머지는 이름을 비웠다. 북한에 많다 |
+| 서로 보이는 산 | 5,517쌍 | 110km 안에서 전파가 지날 자리가 트여 있다 |
+| 지역에서 보이는 산 | 2,117쌍 | 〃 |
+| 처음 있는 산 통신소 | 북한 38, 남한 36 | 아래 순서로 골랐다 |
+| 처음 이어진 회선 | 북한 43, 남한 41 | 〃 |
+
+- **높이 자료의 잘못**: 평지나 바닷가에 수백~수천 m로 솟은 칸이 1,142곳 있어 둘레의 높이로 바꿨다. 고지와 고개를 가린 자료에도 이런 칸이 있지만, 고쳐서 다시 재도 고지와 고개는 하나도 달라지지 않았다.
+- **보이는지 따지는 법**: 안테나 높이 30m, 전파 7GHz, 지구 반지름 4/3배로 잡고 첫째 프레넬 영역의 60%가 100m마다 비어 있는지 보았다. 나무와 건물은 따지지 않았다. 대성산과 화악산(26km), 화악산과 용문산(48km)은 보이고 대성산과 용문산(74km)은 산에 막힌다.
+- **부대 자리**: 지역의 표시 위치로 계산했다. 실제 부대 자리가 아니므로, 제 지역의 산은 늘 보이는 것으로 했다.
+- **통신소를 고른 순서**
+  1. 수도에서 보이는 산부터 시작해, 이미 고른 통신소에서 80km 안에 보이는 산으로 넓힌다.
+  2. 45km 안에 아직 맡지 못한 지역이 많고, 사령부와 비행단에서 보이고, 높은 산을 먼저 고른다. 통신소끼리는 25km 넘게 떨어뜨린다.
+  3. 남한 전방에는 대성산, 화악산, 용문산, 감악산을 꼭 넣었다.
+  4. 하나를 잃을 때 통신소 4곳 이상이 함께 떨어지면 다른 길을 잇고, 길이 없으면 사이에 통신소를 하나 더 둔다.
+- **하나를 잃으면**: 끊기는 지역은 가운뎃값이 북한 3곳, 남한 2곳이다. 가장 많은 곳은 북한 부전 25곳, 남한 장성 21곳이다. 화악산을 잃으면 대성산은 끊기고 용문산은 다른 길로 이어진다.
+- **해저 회선**: 한라산과 성인봉은 80km 안에 보이는 산이 없다. 가장 가까운 통신소인 두륜산(124km), 일월산(175km)과 이었다. 실제 해저 케이블의 자리가 아니다.
+- 세포는 25km 간격 안에 다른 통신소가 있어, 부대에서 보이는 산 통신소가 없는 채로 시작한다.
+
+### 사령부와 군단
+
+현대 한국 시나리오의 `corps`다. 공개된 자료로 시군까지 확인한 곳만 넣었다. 검색 결과의 요약으로 확인했고, 오래된 자료가 섞여 있어 지금과 다를 수 있다.
+
+| 남한 | 근거 | | 북한 | 근거 |
+|---|---|---|---|---|
+| 고양 | 1군단 ([나무위키](https://en.namu.wiki/w/%EC%A0%9C1%EA%B5%B0%EB%8B%A8)) | | 금강 | 1군단. 예전에는 회양 ([위키백과](https://en.wikipedia.org/wiki/I_Corps_(North_Korea))) |
+| 춘천 | 2군단 ([위키백과](https://en.wikipedia.org/wiki/II_Corps_(South_Korea))) | | 평산 | 2군단 ([위키백과](https://en.wikipedia.org/wiki/II_Corps_(North_Korea))) |
+| 포천 | 5군단 ([경기신문](https://www.kgnews.co.kr/mobile/article.html?no=735223)) | | 남포 | 3군단 ([위키백과](https://en.wikipedia.org/wiki/III_Corps_(North_Korea))) |
+| 이천 | 7기동군단 ([경인일보](https://www.kyeongin.com/article/1758713)) | | 해주 | 4군단 ([위키백과](https://en.wikipedia.org/wiki/IV_Corps_(North_Korea))) |
+| 안양 | 수도군단 (검색 요약에 나온 지역 기사) | | 세포 | 5군단 ([위키백과](https://en.wikipedia.org/wiki/V_Corps_(North_Korea))) |
+| 용인 | 지상작전사령부 ([위키백과](https://en.wikipedia.org/wiki/Republic_of_Korea_Army_Ground_Operations_Command)) | | 함흥 | 7군단 ([위키백과](https://en.wikipedia.org/wiki/VII_Corps_(North_Korea))) |
+| 계룡 | 육군본부 ([위키백과](https://en.wikipedia.org/wiki/Republic_of_Korea_Army)) | | 염주 | 8군단 ([GlobalSecurity](https://www.globalsecurity.org/military/world/dprk/kpa-orbat-corps.htm)) |
+| | | | 청진 | 9군단 ([위키백과](https://en.wikipedia.org/wiki/IX_Corps_(North_Korea))) |
+| | | | 덕천 | 11군단 ([위키백과](https://en.wikipedia.org/wiki/XI_Corps_(North_Korea))) |
+
+남한 3군단과 북한의 나머지 군단은 사령부가 있는 시군을 확인하지 못해 넣지 않았다.
+
 ## 자료와 이용 조건
 
 | 자료 | 쓴 곳 | 이용 조건 |
 |---|---|---|
-| [Overture Maps](https://overturemaps.org) 2026-12-16.0. OpenStreetMap에서 나온 자료 | 남한 시군구와 남북한 도 경계(`divisions`), 해안선과 주변국(`base/land`), 강(`base/water`), 도로(`transportation`) | ODbL |
+| [Overture Maps](https://overturemaps.org) 2026-12-16.0. OpenStreetMap에서 나온 자료 | 남한 시군구와 남북한 도 경계(`divisions`), 해안선, 주변국, 산의 이름(`base/land`), 강(`base/water`), 도로(`transportation`) | ODbL |
 | [FAO GAUL 2024](https://data.apps.fao.org/?lang=en) | 북한 시군 경계 | CC BY 4.0 |
-| [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) | 고지와 고개를 가리는 높이 | 아래 참고 |
+| [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) | 고지와 고개, 산과 가시거리를 가리는 높이 | 아래 참고 |
 
 - **Overture Maps, OpenStreetMap**: 화면에 출처를 표시한다. 경계 파일을 고쳐 배포하면 같은 조건으로 공개해야 한다.
 - **FAO GAUL**: 다음처럼 인용한다.
 
   > FAO. 2024. Global Administrative Unit Layers (GAUL). [Accessed on 30 December 2026]. https://data.apps.fao.org/?lang=en. Licence: CC-BY-4.0
 
-- **AWS Terrain Tiles**: 높이 자료는 저장소에 넣지 않고 고지와 고개를 가리는 데만 썼다. 원자료마다 출처 표시 조건이 다르다고 알고 있으나 공식 안내를 작업 환경에서 열지 못해 확인하지 못했다.
+- **AWS Terrain Tiles**: 높이 자료는 저장소에 넣지 않고 고지와 고개, 산과 가시거리를 계산하는 데만 썼다. 원자료마다 출처 표시 조건이 다르다고 알고 있으나 공식 안내를 작업 환경에서 열지 못해 확인하지 못했다.
 
 ## 한계
 

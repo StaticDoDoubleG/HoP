@@ -4,6 +4,7 @@
 # 자료: 남한 시군구·도 경계·해안선·강·도로는 Overture Maps(ODbL), 북한 시군은 FAO GAUL 2024(CC BY 4.0), 높이는 AWS Terrain Tiles
 # 사용법: pip install pyarrow shapely pyshp pillow
 #         python3 tools/korea-map.py <내려받은 자료를 둘 폴더>
+# 돌린 뒤에는 산과 통신소를 다시 계산하도록 tools/korea-relay.py도 돌린다.
 import json, math, sys, time, urllib.request, zipfile
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -350,17 +351,23 @@ def write_shape(shapes, around):
     print('점', sum(len(r) for s in shapes.values() for r in s), '주변 땅', sum(map(len, around)), '크기', file.stat().st_size)
 
 def write_game(regions, links, bridges):
-    """구획만 바꿔 쓴다. 바다와 잇는 연결, 지역에 더 적은 연구 거점과 등급은 손으로 적은 것이라 남긴다."""
+    """구획만 바꿔 쓴다. 바다와 잇는 연결, 지역에 더 적은 연구 거점과 등급은 손으로 적은 것이라 남긴다. 산과 통신소는 tools/korea-relay.py가 다시 만든다."""
     game = json.loads(GAME.read_text(encoding='utf-8'))
     made, kept = {'id', 'name', 'zone', 'at', 'highland'}, {r['id']: r for r in game['regions']}
     regions = [{**r, **{k: v for k, v in kept.get(r['id'], {}).items() if k not in made}} for r in regions]
     seas = {s['id'] for s in game['seas']}
     game.update(regions=regions, links=links + [x for x in game['links'] if seas & set(x[:2])], bridges=bridges)
+    GAME.write_text('{\n  ' + ',\n  '.join(line(k, v)[1] for k, v in game.items()) + '\n}\n', encoding='utf-8')
+
+def line(key, value):
+    """맵의 항목 하나를 적을 글. 지역이나 연결은 한 줄에 여러 개씩 적는다. → (항목, 글)"""
     flat = lambda v: json.dumps(v, ensure_ascii=False).replace('{', '{ ').replace('}', ' }')
-    rows = lambda items, per: '[\n' + ',\n'.join('    ' + ', '.join(map(flat, items[k:k + per])) for k in range(0, len(items), per)) + '\n  ]'
-    per = {'regions': 1, 'links': 6, 'bridges': 2, 'zones': 1, 'seas': 1}
-    text = [f'  "{k}": ' + (rows(v, per[k]) if k in per else json.dumps(v, ensure_ascii=False, indent=2).replace('\n', '\n  ')) for k, v in game.items()]
-    GAME.write_text('{\n' + ',\n'.join(text) + '\n}\n', encoding='utf-8')
+    per = {'regions': 1, 'links': 6, 'bridges': 2, 'zones': 1, 'seas': 1, 'circuits': 6}.get(key)
+    if per: text = '[\n' + ',\n'.join('    ' + ', '.join(map(flat, value[k:k + per])) for k in range(0, len(value), per)) + '\n  ]'
+    elif key == 'geo': text = flat(value)
+    elif key == 'sights': text = '{\n' + ',\n'.join(f'    "{a}": {{\n' + ',\n'.join(f'      "{k}": {json.dumps(v, separators=(",", ":"))}' for k, v in b.items()) + '\n    }' for a, b in value.items()) + '\n  }'
+    else: text = json.dumps(value, ensure_ascii=False, indent=2).replace('\n', '\n  ')
+    return key, f'"{key}": {text}'
 
 def step(name, start=[time.time()]):
     print(f'{time.time() - start[0]:5.0f}초  {name}', file=sys.stderr, flush=True)
