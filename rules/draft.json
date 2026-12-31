@@ -23,7 +23,7 @@
       { "cost": 6,  "name": "고지 점령", "perks": ["highland"] },
       { "cost": 10, "name": "합동 공격", "perks": ["joint"] },
       { "cost": 16, "name": "이동 뒤 진격", "perks": ["follow"] },
-      { "cost": 24, "name": "전자전", "perks": ["jamming"] }
+      { "cost": 24, "name": "전자전", "perks": ["jamming", "sever"] }
     ] },
     "artillery": { "name": "화력", "needs": [], "levels": [
       { "cost": 8,  "name": "고지 포병", "highland": 1.25, "perks": ["highland"] },
@@ -57,8 +57,8 @@
     ] },
     "network":   { "name": "지휘 통신망", "needs": ["signals"], "holdHighland": 1, "levels": [
       { "cost": 10, "name": "예비 지휘", "afterFall": 3 },
-      { "cost": 14, "name": "독립 지휘", "free": 1 },
-      { "cost": 20, "name": "지하 지휘소", "free": 1, "perks": ["bunker"] }
+      { "cost": 14, "name": "독립 지휘", "afterFall": 3, "free": 1 },
+      { "cost": 20, "name": "지하 지휘소", "afterFall": 3, "free": 1, "perks": ["bunker"] }
     ] },
     "engineer":  { "name": "공병", "needs": [], "levels": [
       { "cost": 6,  "name": "빠른 복구", "perks": ["repair"] },

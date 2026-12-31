@@ -177,14 +177,67 @@ export const holdings = (state, seat) => state.owner.flatMap((o, i) => o === sea
  * 중앙의 통제를 받는 곳. 수도나 준비한 임시 수도에서 내 땅과 내 바다로 이어져 있고 잔류 세력이 아니어야 한다.
  * 그래서 수도가 포위되어도 임시 수도를 준비했으면 나머지 땅은 계속 싸운다.
  * 통제 밖의 병력은 제자리 방어만 하고, 충원·연구·영토 계산에서 빠진다.
- * 지휘 통신망을 free가 있는 단계까지 연구하면 떨어져 있어도 모두 통제한다.
+ * 지휘 통신망을 free가 있는 단계까지 연구하면 떨어져 있어도 모두 통제한다. 다만 전술망을 교란하는 상대가 둘러싸면 끊긴다.
  */
 export function commanded(ctx, state, seat) {
+  const held = linked(ctx, state, seat)
+  for (const i of severed(ctx, state, seat, held).keys()) held.delete(i)
+  return held
+}
+
+/** 교란을 따지지 않고 통제하는 곳 */
+function linked(ctx, state, seat) {
   const mine = holdings(state, seat), { capital, standby } = state.seats[seat]
-  if (isUnbound(ctx, state, seat)) return new Set(mine)
+  if (isFree(state, seat)) return new Set(mine)
+  if (isUnbound(ctx, state, seat)) return new Set(mine.filter(i => !state.loose[i]))
   if (capital === null) return new Set()
   const reach = [capital, standby].filter(i => i !== null).map(from => distances(ctx.map, from, i => state.owner[i] === seat && !state.loose[i]))
   return new Set(mine.filter(i => reach.some(dist => dist[i] < Infinity)))
+}
+
+/**
+ * 전술망 교란(sever)으로 통제가 끊긴 곳 → 끊은 세력. 상태에 적어 두지 않고 그때그때 따지므로 포위를 풀면 바로 돌아온다.
+ * 수도에서 이어진 묶음과 나머지 묶음 가운데 하나라도 맞닿은 남의 땅이 모두 한 상대의 것이면 그 나머지 묶음이 끊긴다.
+ * 임시 수도가 있는 묶음은 그 둘레만 남는다. 땅이 없는 묶음은 끊기지 않는다.
+ */
+function severed(ctx, state, seat, held = linked(ctx, state, seat)) {
+  const cut = new Map(), { capital, standby } = state.seats[seat], { near, nodes } = ctx.map
+  if (capital === null || isFree(state, seat)) return cut
+  const jammers = state.seats.flatMap((s, i) => i !== seat && s.alive && perk(ctx, state, i, 'sever') ? [i] : [])
+  if (!jammers.length) return cut
+  const own = i => state.owner[i] === seat && !state.loose[i], seen = new Set()
+  const group = from => {
+    const list = [from]
+    seen.add(from)
+    for (const i of list) for (const j of near[i].keys()) if (!seen.has(j) && own(j)) { seen.add(j); list.push(j) }
+    return list
+  }
+  /** 이 묶음을 혼자 둘러싼 상대. 없으면 undefined다. */
+  const encloser = list => {
+    const around = new Set(list.flatMap(i => [...near[i].keys()].filter(j => !nodes[j].sea && state.owner[j] !== seat).map(j => state.owner[j])))
+    return around.size === 1 ? jammers.find(x => around.has(x)) : undefined
+  }
+  const by = encloser(group(capital))
+  for (const start of holdings(state, seat)) {
+    if (seen.has(start) || state.loose[start]) continue
+    const list = group(start), who = by ?? encloser(list)
+    if (who === undefined || list.every(i => nodes[i].sea)) continue
+    const reach = ctx.rules.command.afterFall + added(ctx, state, seat, 'afterFall'), dist = standby !== null && list.includes(standby) ? distances(ctx.map, standby, own) : null
+    for (const i of list) if (held.has(i) && !(dist?.[i] <= reach)) cut.set(i, who)
+  }
+  return cut
+}
+
+/** seat가 b를 차지하면 상대가 전술망 교란으로 새로 통제를 잃을 땅의 수. b는 빼고 센다. b가 중립이면 둘러싸이는 모든 상대를 센다. */
+export function cutBy(ctx, state, seat, b) {
+  const def = state.owner[b]
+  if (def === seat || !perk(ctx, state, seat, 'sever') || state.seats[def]?.capital === b) return 0
+  const next = { ...state, owner: state.owner.with(b, seat), loose: state.loose.with(b, false) }
+  return sum(state.seats.map((s, i) => {
+    if (i === seat || !s.alive || (def !== NEUTRAL && i !== def)) return 0
+    const before = severed(ctx, state, i)
+    return [...severed(ctx, next, i).keys()].filter(j => !before.has(j) && !ctx.map.nodes[j].sea).length
+  }))
 }
 
 const landOf = (ctx, set) => [...set].filter(i => !ctx.map.nodes[i].sea)
@@ -700,6 +753,8 @@ function endTurn(ctx, state, events) {
 
 function capture(ctx, state, seat, b, events) {
   const def = state.owner[b]
+  // 교란으로 끊겨 있던 곳은 수도가 넘어가도 돌아오지 않고 잔류 세력으로 남는다.
+  if (def !== NEUTRAL && state.seats[def].capital === b && perk(ctx, state, seat, 'sever')) for (const i of severed(ctx, state, def).keys()) state.loose[i] = true
   state.owner[b] = seat
   state.loose[b] = state.cleared[b] = state.dug[b] = false
   if (def === NEUTRAL) return
@@ -799,12 +854,13 @@ const commands = {
     if (to !== undefined && !isFree(state, seat)) return '샌드박스에서만 단계를 바로 정할 수 있습니다'
     const error = to === undefined ? researchError(ctx, state, seat, tech) : closedError(ctx, state, seat, tech)
     if (error) return error
-    const s = state.seats[seat], { levels } = ctx.rules.tech[tech], now = level(state, seat, tech), next = to === undefined ? now + 1 : to
+    const s = state.seats[seat], { levels } = ctx.rules.tech[tech], now = level(state, seat, tech), next = to === undefined ? now + 1 : to, unbound = isUnbound(ctx, state, seat)
     if (!Number.isInteger(next) || next < 0 || next > levels.length) return `0단계부터 ${levels.length}단계까지 정할 수 있습니다`
     if (!isFree(state, seat)) s.points -= techCost(ctx, state, seat, tech)
     if (next) s.tech[tech] = next
     else delete s.tech[tech]
-    if (isUnbound(ctx, state, seat)) for (const i of holdings(state, seat)) state.loose[i] = false
+    // 모두 통제하는 단계에 막 닿았을 때만 잔류 세력이 돌아온다.
+    if (!unbound && isUnbound(ctx, state, seat)) for (const i of holdings(state, seat)) state.loose[i] = false
     countUnbuilt(ctx, state, seat)
     events.push({ type: 'research', seat, tech, level: next })
   },
@@ -962,11 +1018,26 @@ const commands = {
   }
 }
 
+/** 상대의 통제를 끊을 수 있는 명령 */
+const CUTTING = new Set(['march', 'joint', 'take', 'strike', 'research'])
+
+/** 이 명령으로 전술망이 새로 끊긴 세력을 알린다. 수도를 빼앗긴 세력은 그 사건으로 알리므로 뺀다. */
+function cutEvents(ctx, before, after) {
+  if (!after.seats.some((s, i) => s.alive && perk(ctx, after, i, 'sever'))) return []
+  return after.seats.flatMap((s, seat) => {
+    if (!s.alive || s.capital === null || s.capital !== before.seats[seat].capital) return []
+    const old = severed(ctx, before, seat), fresh = [...severed(ctx, after, seat)].filter(([i]) => !old.has(i) && !ctx.map.nodes[i].sea)
+    return fresh.length ? [{ type: 'severed', seat, by: fresh[0][1], region: s.capital, count: fresh.length }] : []
+  })
+}
+
 export function apply(ctx, state, seat, cmd) {
   if (state.phase === 'over') return { error: '이미 끝난 게임입니다' }
   if (seat !== state.turn) return { error: '내 차례가 아닙니다' }
   if (!cmd || !Object.hasOwn(commands, cmd.type)) return { error: '알 수 없는 명령입니다' }
   const draft = structuredClone(state), events = []
   const error = commands[cmd.type](ctx, draft, seat, cmd, events)
-  return error ? { error } : { state: draft, events }
+  if (error) return { error }
+  if (CUTTING.has(cmd.type) && draft.phase !== 'over') events.push(...cutEvents(ctx, state, draft))
+  return { state: draft, events }
 }
