@@ -1,7 +1,7 @@
 // 컴퓨터 세력. 사람과 같은 상태(view)를 보고 같은 명령만 낸다. 난이도는 profiles의 숫자로만 조절한다.
 // 난이도 'idle'은 샌드박스에서 상대를 세워 둘 때 쓴다. 충원 병력만 수도에 놓고 턴을 마친다.
 import { distances } from '../core/map.js'
-import { NEUTRAL, bestStrike, bridgeError, canBase, commandMap, cutBy, entryError, fuelOf, has, holdings, income, isUnbound, joiners, jointPlan, kindsOf, level, marchPlan, marcher, movable, missilePlan, moveReach, perk, researchError, shellPlan, sorties, strikePlan, strikeRange, strikers, techCost, wingAt } from '../core/game.js'
+import { NEUTRAL, bestStrike, bridgeError, canBase, canCapital, commandMap, cutBy, doomed, entryError, fuelOf, has, holdings, income, isUnbound, joiners, jointPlan, kindsOf, level, marchPlan, marcher, movable, missilePlan, moveReach, perk, researchError, shellPlan, sorties, strikePlan, strikeRange, strikers, techCost, wingAt } from '../core/game.js'
 
 export const profiles = {
   // guard: 수도 수비량(1이면 가장 큰 위협을 겨우 막는 병력). noise: 판단 흔들림. act: 한 턴에 움직이는 부대와 비행단의 비율.
@@ -18,6 +18,9 @@ export function decide(ctx, view, seat, skill, random, salt = 0) {
   // 전술망을 교란하는 상대가 있으면 수도를 둘러싸이지 않게 하고, 끊겼으면 다시 잇는다.
   w.jammed = view.seats.some((s, i) => i !== seat && s.alive && perk(ctx, view, i, 'sever'))
   w.jammer = perk(ctx, view, seat, 'sever')
+  // 빼앗으면 바로 이기는 상대 수도. 내가 그런 처지면 수도를 지키고 포위를 푸는 일이 먼저다.
+  w.prey = new Set(view.seats.flatMap((s, i) => i !== seat && doomed(ctx, view, i) ? [s.capital] : []))
+  w.pinned = doomed(ctx, view, seat) && holdings(view, seat).some(i => i !== w.me.capital && !ctx.map.nodes[i].sea)
   // 상대가 하나만 남으면 그 수도로 병력을 모은다. 여럿이 겨룰 때 한쪽에 힘을 쏟으면 다른 세력이 이득을 본다.
   w.duel = view.seats.filter(s => s.alive).length === 2
   if (view.phase === 'pick') return pick(w)
@@ -53,7 +56,7 @@ function pick(w) {
 }
 
 function newCapital(w) {
-  const own = holdings(w.view, w.seat).filter(i => !node(w, i).sea)
+  const own = holdings(w.view, w.seat).filter(i => canCapital(w.ctx, w.view, w.seat, i))
   const near = i => [i, ...neighbors(w, i).filter(j => w.view.owner[j] === w.seat)]
   return max(own, i => near(i).reduce((s, j) => s + w.view.troops[j] + worth(node(w, j)), 0) - threat(w, i))
 }
@@ -161,7 +164,7 @@ function threat(w, i) {
 
 function guardNeed(w) {
   const { combat } = w.ctx.rules
-  return Math.max(1, Math.ceil(threat(w, w.me.capital) / (combat.defense * combat.capital) * w.profile.guard * (w.jammed ? 1.5 : 1)))
+  return Math.max(1, Math.ceil(threat(w, w.me.capital) / (combat.defense * combat.capital) * (w.pinned ? 1 : w.profile.guard) * (w.jammed ? 1.5 : 1)))
 }
 
 function spare(w, i) {
@@ -192,21 +195,21 @@ function tighten(w, i) {
 /** 둘레를 마저 차지하면 크게 끊을 수 있는데 수도부터 빼앗는 것인지. 끊지 않고 빼앗으면 임시 수도가 나머지를 모두 이어받는다. */
 function hasty(w, k) {
   const s = w.view.seats[k]
-  if (!w.jammer || !w.profile.plan || s.standby === null && !isUnbound(w.ctx, w.view, k)) return false
+  if (!w.jammer || !w.profile.plan || w.prey.has(s.capital) || s.standby === null && !isUnbound(w.ctx, w.view, k)) return false
   const left = ringOf(w, s.capital).filter(j => w.view.owner[j] !== w.seat)
   return left.length > 0 && w.held[k].size > 30
 }
 
-/** 끊긴 전술망을 다시 잇는 데 보태는 값. 수도 쪽과 끊긴 땅에 함께 닿은 곳이 가장 값지다. */
+/** 끊긴 전술망을 다시 잇는 데 보태는 값. 수도 쪽과 끊긴 땅에 함께 닿은 곳이 가장 값지고, 수도를 잃으면 질 때는 무엇보다 값지다. */
 function relink(w, i) {
-  if (!w.jammed || w.me.capital === null) return 0
+  if (!w.jammed && !w.pinned || w.me.capital === null) return 0
   if (!w.core) {
     const own = j => w.view.owner[j] === w.seat && !w.view.loose[j], dist = distances(w.ctx.map, w.me.capital, own)
-    w.lone = new Set(holdings(w.view, w.seat).filter(j => own(j) && !w.mine.has(j)))
+    w.lone = new Set(holdings(w.view, w.seat).filter(j => w.pinned ? dist[j] === Infinity : own(j) && !w.mine.has(j)))
     w.core = new Set(w.lone.size ? holdings(w.view, w.seat).filter(j => dist[j] < Infinity) : [])
   }
   const near = w.lone.size ? neighbors(w, i) : []
-  return near.some(j => w.core.has(j)) ? (near.some(j => w.lone.has(j)) ? 9 : 3) : 0
+  return near.some(j => w.core.has(j)) ? (w.lone.has(i) || near.some(j => w.lone.has(j)) ? 9 : 3) * (w.pinned ? 4 : 1) : 0
 }
 
 function measure(w, i) {
@@ -217,7 +220,7 @@ function measure(w, i) {
   if (!isEnemy(w, i)) return worth(n) + (w.shares.get(n.zone) ?? 0) + net
   // 상대가 하나면 그 수도에 가까울수록 값지다. 그래야 병력이 한 방향으로 모여 전선을 뚫는다.
   const { capital } = view.seats[owner], near = capital === null || !w.duel ? 0 : Math.max(0, 1 - ctx.map.dist[capital][i] / 8)
-  return worth(n) + (w.shares.get(n.zone) ?? 0) + 1.5 + near * 4 + (capital === i ? (hasty(w, owner) ? -4 : 8) : 0) + net
+  return worth(n) + (w.shares.get(n.zone) ?? 0) + 1.5 + near * 4 + (capital === i ? (w.prey.has(i) ? 80 : hasty(w, owner) ? -4 : 8) : 0) + net
 }
 
 /** 곳마다 이번 턴에 정해지는 판단의 흔들림 */
@@ -276,11 +279,25 @@ function bestMarch(w, from, troops) {
 
 const isFront = (w, i) => neighbors(w, i).some(j => isTarget(w, j) && (isEnemy(w, j) || !entryError(w.ctx, w.view, w.seat, i, j)))
 
-/** 병력을 더해 진격의 값이 가장 많이 오르는 전선에 놓는다. 먼저 셋으로 나눈 만큼 놓아 보고, 그걸로 모자라면 한곳에 모은다. */
+/** 진격이나 합동 공격을 명령으로 바꾼다. */
+const assault = x => x.from ? { type: 'joint', to: x.to, from: x.from } : { type: 'march', path: x.path, troops: x.troops }
+
+/** 빼앗으면 바로 이기는 수도를 치는 진격. more는 부대에 더할 병력이다. 난이도와 상관없이 모든 부대가 나선다. */
+function finishing(w, more = 0) {
+  if (!w.prey.size) return null
+  const all = { ...w, profile: { ...w.profile, act: 1, guard: 0 }, pinned: false }, reach = moveReach(w.ctx, w.view, w.seat) + 1
+  const near = [...w.mine].filter(i => [...w.prey].some(c => w.ctx.map.dist[i][c] <= reach))
+  const found = near.flatMap(i => { const n = spare(all, i) + more, x = n > 0 && bestMarch(all, i, n); return x && x.path.some(c => w.prey.has(c)) ? [x] : [] })
+  return max(found, x => x.score) ?? (more ? null : gang(all, w.prey))
+}
+
 /** 병력이 없어 쉬는 내 비행단이 있는 곳 */
 const emptyBase = w => w.me.wings.find(x => !w.view.troops[x.at] && w.mine.has(x.at))?.at
 
+/** 병력을 더해 진격의 값이 가장 많이 오르는 전선에 놓는다. 먼저 셋으로 나눈 만큼 놓아 보고, 그걸로 모자라면 한곳에 모은다. */
 function deploy(w) {
+  const last = finishing(w, w.me.pool)
+  if (last) return { type: 'deploy', region: last.path[0], troops: w.me.pool }
   const base = emptyBase(w)
   if (base !== undefined) return { type: 'deploy', region: base, troops: Math.min(w.me.pool, w.ctx.rules.march.garrison) }
   const { capital, pool } = w.me, lack = guardNeed(w) - w.view.troops[capital]
@@ -303,6 +320,8 @@ function deploy(w) {
 
 /** 공습하고, 치고, 다리와 임시 수도를 챙긴 다음 남은 부대를 전선으로 옮긴다. */
 function operate(w) {
+  const last = finishing(w)
+  if (last) return assault(last)
   const { profile } = w, strike = bombard(w) ?? launch(w) ?? barrage(w, true)
   if (strike) return strike
   const best = max([...w.mine].flatMap(i => {
@@ -310,7 +329,7 @@ function operate(w) {
     return found ? [found] : []
   }), x => x.score)
   const joint = profile.plan ? gang(w) : null, attack = joint && joint.score > (best?.score ?? 0) ? joint : best
-  if (attack && attack.score > 0) return attack.from ? { type: 'joint', to: attack.to, from: attack.from } : { type: 'march', path: attack.path, troops: attack.troops }
+  if (attack && attack.score > 0) return assault(attack)
   return barrage(w) ?? reinforce(w) ?? (profile.plan && (cutBridge(w) ?? prepareCapital(w) ?? repairBridge(w)) || null) ?? regroup(w) ?? { type: 'end' }
 }
 
@@ -348,11 +367,12 @@ function reinforce(w) {
   return region === undefined || region === null ? null : { type: 'deploy', region, troops: me.pool }
 }
 
-/** 한 부대로는 못 이기는 적을 맞닿은 여러 부대가 차례로 쳐서 이길 수 있으면 첫 공격을 돌려준다. 가장 센 부대가 마지막에 들어간다. */
-function gang(w) {
+/** 한 부대로는 못 이기는 적을 맞닿은 여러 부대가 차례로 쳐서 이길 수 있으면 첫 공격을 돌려준다. 가장 센 부대가 마지막에 들어간다. only를 적으면 그곳만 친다. */
+function gang(w, only) {
   const { ctx, view, seat, held } = w, options = []
-  if (perk(ctx, view, seat, 'joint')) return together(w)
+  if (perk(ctx, view, seat, 'joint')) return together(w, only)
   for (const [to, units] of fronts(w)) {
+    if (only && !only.has(to)) continue
     let left = view.troops[to], lost = 0
     const [last, ...rest] = units, first = []
     if (!isEnemy(w, to) || !rest.length) continue
@@ -369,10 +389,10 @@ function gang(w) {
 }
 
 /** 합동 공격. 센 부대부터 이길 만큼만 모은다. 한 부대로 이기는 곳도 함께 치면 덜 잃을 때가 있다. */
-function together(w) {
+function together(w, only) {
   const { ctx, view, seat, held, mine } = w, options = []
   for (const [to, units] of fronts(w)) {
-    if (units.length < 2 || !view.troops[to]) continue
+    if (only && !only.has(to) || units.length < 2 || !view.troops[to]) continue
     const able = new Set(joiners(ctx, view, seat, to, mine).map(x => x.at)), list = units.filter(u => able.has(u.i)).map(u => ({ at: u.i, troops: u.n }))
     for (let k = 2; k <= list.length; k++) {
       const from = list.slice(0, k), { error, win, lost, stay } = jointPlan(ctx, view, seat, to, from, held)

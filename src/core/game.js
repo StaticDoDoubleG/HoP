@@ -198,9 +198,9 @@ function linked(ctx, state, seat) {
 /**
  * 전술망 교란(sever)으로 통제가 끊긴 곳 → 끊은 세력. 상태에 적어 두지 않고 그때그때 따지므로 포위를 풀면 바로 돌아온다.
  * 수도에서 이어진 묶음과 나머지 묶음 가운데 하나라도 맞닿은 남의 땅이 모두 한 상대의 것이면 그 나머지 묶음이 끊긴다.
- * 임시 수도가 있는 묶음은 그 둘레만 남는다. 땅이 없는 묶음은 끊기지 않는다.
+ * 임시 수도가 있는 묶음은 그 둘레만 남는다. whole이면 그 둘레까지 넣는다. 땅이 없는 묶음은 끊기지 않는다.
  */
-function severed(ctx, state, seat, held = linked(ctx, state, seat)) {
+function severed(ctx, state, seat, held = linked(ctx, state, seat), whole = false) {
   const cut = new Map(), { capital, standby } = state.seats[seat], { near, nodes } = ctx.map
   if (capital === null || isFree(state, seat)) return cut
   const jammers = state.seats.flatMap((s, i) => i !== seat && s.alive && perk(ctx, state, i, 'sever') ? [i] : [])
@@ -222,11 +222,26 @@ function severed(ctx, state, seat, held = linked(ctx, state, seat)) {
     if (seen.has(start) || state.loose[start]) continue
     const list = group(start), who = by ?? encloser(list)
     if (who === undefined || list.every(i => nodes[i].sea)) continue
-    const reach = ctx.rules.command.afterFall + added(ctx, state, seat, 'afterFall'), dist = standby !== null && list.includes(standby) ? distances(ctx.map, standby, own) : null
+    const reach = ctx.rules.command.afterFall + added(ctx, state, seat, 'afterFall'), dist = !whole && standby !== null && list.includes(standby) ? distances(ctx.map, standby, own) : null
     for (const i of list) if (held.has(i) && !(dist?.[i] <= reach)) cut.set(i, who)
   }
   return cut
 }
+
+/** 수도와 통신이 끊긴 땅과 닿는 땅의 수. 임시 수도 둘레처럼 아직 움직여도 수도와 끊겼으면 끊긴 땅이다. */
+function reachOf(ctx, state, seat) {
+  const held = linked(ctx, state, seat), cut = severed(ctx, state, seat, held, true), land = landOf(ctx, holdings(state, seat))
+  const near = land.filter(i => held.has(i) && !cut.has(i)).length
+  return { near, cut: land.length - near }
+}
+/** 수도를 빼앗기면 지는지. 끊긴 땅이 더 많거나 수도 말고는 통신이 닿는 땅이 없으면 진다. */
+const falls = ({ near, cut }) => cut > near || near <= 1
+
+/** 지금 수도를 빼앗기면 바로 지는지. 임시 수도나 독립 지휘가 있어도 같다. */
+export const doomed = (ctx, state, seat) => state.seats[seat].alive && state.seats[seat].capital !== null && falls(reachOf(ctx, state, seat))
+
+/** 새 수도로 정할 수 있는 곳인지. 잔류 세력이 아닌 땅이 있으면 그 가운데서만 고른다. */
+export const canCapital = (ctx, state, seat, i) => ctx.map.land.includes(i) && state.owner[i] === seat && (!state.loose[i] || landOf(ctx, holdings(state, seat)).every(j => state.loose[j]))
 
 /**
  * seat가 b를 차지하면 전술망 교란으로 새로 끊기는 세력마다 [{ seat, count }]. count는 새로 통제를 잃을 땅의 수고 b는 뺀다.
@@ -656,7 +671,8 @@ const endless = state => state.options.sandbox !== null && !!state.seats[state.o
 
 function checkVictory(ctx, state, events) {
   const alive = state.seats.flatMap((s, i) => s.alive ? [i] : [])
-  if (alive.length === 1) return finish(state, alive[0], 'last', events)
+  // 통신이 끊긴 채 수도를 빼앗겨 진 것이면 까닭을 따로 알린다.
+  if (alive.length === 1) return finish(state, alive[0], events.findLast(e => e.type === 'eliminated')?.region === undefined ? 'last' : 'capital', events)
   if (endless(state)) return
   const goal = Math.ceil(ctx.map.land.length * ctx.rules.victory.share)
   const seat = alive.find(s => landOf(ctx, commanded(ctx, state, s)).length >= goal)
@@ -753,21 +769,31 @@ function endTurn(ctx, state, events) {
   beginTurn(ctx, state, events)
 }
 
+/** 세력을 탈락시킨다. 남은 땅은 중립이 되고 병력은 그 자리에 남는다. 바다는 비운다. */
+function eliminate(ctx, state, def, events, why = {}) {
+  Object.assign(state.seats[def], { alive: false, capital: null, standby: null, pool: 0, carry: 0, wings: [], unbuilt: 0 })
+  for (const i of holdings(state, def)) {
+    state.owner[i] = NEUTRAL
+    state.loose[i] = state.dug[i] = false
+    if (ctx.map.nodes[i].sea) state.troops[i] = 0
+  }
+  for (const x of state.bridges) if (x.by === def) Object.assign(x, { by: null, left: 0 })
+  events.push({ type: 'eliminated', seat: def, ...why })
+}
+
 function capture(ctx, state, seat, b, events) {
-  const def = state.owner[b]
-  // 교란으로 끊겨 있던 곳은 수도가 넘어가도 돌아오지 않고 잔류 세력으로 남는다.
-  if (def !== NEUTRAL && state.seats[def].capital === b && perk(ctx, state, seat, 'sever')) for (const i of severed(ctx, state, def).keys()) state.loose[i] = true
+  const def = state.owner[b], fall = def !== NEUTRAL && state.seats[def].capital === b, reach = fall && reachOf(ctx, state, def)
+  // 교란으로 끊겨 있던 곳은 수도가 넘어가도 돌아오지 않고 잔류 세력으로 남는다. 그래서 새 수도도 되지 못한다.
+  if (fall) for (const i of severed(ctx, state, def, undefined, true).keys()) state.loose[i] = true
   state.owner[b] = seat
   state.loose[b] = state.cleared[b] = state.dug[b] = false
   if (def === NEUTRAL) return
   const d = state.seats[def]
   loseWing(state, def, b)
-  if (d.standby === b) d.standby = null
-  if (!holdings(state, def).some(i => !ctx.map.nodes[i].sea)) {
-    Object.assign(d, { alive: false, capital: null, standby: null, pool: 0, carry: 0, wings: [], unbuilt: 0 })
-    for (const i of holdings(state, def)) { state.owner[i] = NEUTRAL; state.troops[i] = 0; state.dug[i] = false }
-    events.push({ type: 'eliminated', seat: def })
-  } else if (d.capital === b) {
+  if (d.standby === b || fall && state.loose[d.standby]) d.standby = null
+  if (!landOf(ctx, holdings(state, def)).length) eliminate(ctx, state, def, events)
+  else if (fall && falls(reach)) eliminate(ctx, state, def, events, { region: b, cut: reach.cut })
+  else if (fall) {
     d.capital = d.standby
     d.standby = null
     if (d.capital !== null) return events.push({ type: 'relocated', seat: def, region: d.capital })
@@ -823,6 +849,7 @@ const commands = {
   capital(ctx, state, seat, { region }, events) {
     if (state.phase !== 'capital') return '지금은 수도를 정할 수 없습니다'
     if (!ctx.map.land.includes(region) || state.owner[region] !== seat) return '내 지역이 아닙니다'
+    if (!canCapital(ctx, state, seat, region)) return '통신이 끊긴 곳은 수도로 정할 수 없습니다'
     state.seats[seat].capital = region
     // 새 수도와 가까운 내 땅만 다시 통제한다. 나머지는 병력을 보내 되찾아야 한다.
     const reach = ctx.rules.command.afterFall + added(ctx, state, seat, 'afterFall')
@@ -946,7 +973,8 @@ const commands = {
       if (own) { state.loose[to] = false; state.troops[to] += stay }
       else {
         events.push({ type: 'battle', seat, ...step })
-        state.troops[to] = win ? stay : state.troops[to] - lost[1]
+        // 이 진격으로 상대가 탈락해 비운 바다에서는 줄일 병력이 없다.
+        state.troops[to] = win ? stay : Math.max(0, state.troops[to] - lost[1])
         if (win) capture(ctx, state, seat, to, events)
       }
       if ((own || win) && !isFree(state, seat)) state.tired[to] += stay

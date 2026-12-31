@@ -537,7 +537,7 @@ function drawGame(steps) {
   const s = view.seats[me], i = ui.sel, list = actions(), action = list.find(a => a.cmd && JSON.stringify(a.cmd) === ui.action)
   const note = (text, bad = false) => ui.note ? [ui.note, true] : action ? [action.tell, false] : [text, bad]
   if (view.phase === 'over') {
-    const won = view.winner === me, who = josa(title(view.winner), '이', '가').replace(/^나가$/, '내가'), why = { share: `전체 지역의 ${Math.round(ctx.rules.victory.share * 100)}%를 차지했습니다`, last: '끝까지 살아남았습니다', rounds: '가장 많은 지역을 차지한 채 마지막 라운드가 끝났습니다' }[view.reason]
+    const won = view.winner === me, who = josa(title(view.winner), '이', '가').replace(/^나가$/, '내가'), why = { share: `전체 지역의 ${Math.round(ctx.rules.victory.share * 100)}%를 차지했습니다`, last: '끝까지 살아남았습니다', capital: '통신이 끊긴 상대의 수도를 점령했습니다', rounds: '가장 많은 지역을 차지한 채 마지막 라운드가 끝났습니다' }[view.reason]
     head(won ? '승리했습니다' : '패배했습니다', `${who} ${why}`)
     return main({ label: '처음으로', run: quit })
   }
